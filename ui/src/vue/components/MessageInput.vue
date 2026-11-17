@@ -654,6 +654,7 @@ import { highlightSegments } from "../../utils/fileSearch";
 import { SLASH_COMMANDS, slashCommandsForConversation } from "../../utils/slashCommands";
 import { composerDispatch, composerSessionID, guardComposerClear } from "./composerDispatch";
 import { isImeComposing } from "../../utils/imeComposing";
+import { pastedHtmlToText } from "../../utils/pasteHtml";
 import RecordButton from "./RecordButton.vue";
 import RecordingPanel from "./RecordingPanel.vue";
 import type { RecordingDestination, RecordingMode, RecordingPreparation } from "./recordingDestination";
@@ -1338,6 +1339,11 @@ function handlePaste(event: ClipboardEvent) {
       }
     }
   }
+  const text = pastedHtmlToText(event.clipboardData?.getData("text/html") ?? "");
+  if (text === null) return;
+  event.preventDefault();
+  // insertText keeps native undo and fires the input event v-model listens to.
+  document.execCommand("insertText", false, text);
 }
 
 function handleDragOver(event: DragEvent) {
