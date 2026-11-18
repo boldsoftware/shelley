@@ -245,27 +245,35 @@ func Run(args []string) {
 	}
 }
 
-func buildChatRequestBody(prompt, model, cwd string, disableNotifications bool, targetConversationID string) map[string]any {
-	reqBody := map[string]any{"message": prompt}
-	if model != "" {
-		reqBody["model"] = model
-	}
-	if cwd != "" {
-		reqBody["cwd"] = cwd
-	}
-	if disableNotifications {
-		reqBody["conversation_options"] = map[string]any{"disable_notifications": true}
+// chatRequestWire is the body of a chat request (server.ChatRequest).
+type chatRequestWire struct {
+	Message              string                   `json:"message"`
+	Model                string                   `json:"model,omitempty"`
+	Cwd                  string                   `json:"cwd,omitempty"`
+	ConversationOptions  *conversationOptionsWire `json:"conversation_options,omitempty"`
+	SenderConversationID string                   `json:"sender_conversation_id,omitempty"`
+	Source               string                   `json:"source,omitempty"`
+}
+
+// buildChatRequest returns req with its sender filled in for a message to
+// targetConversationID ("" for a new conversation).
+func buildChatRequest(req chatRequestWire, targetConversationID string) chatRequestWire {
+	// A program that names itself is the sender. The environment is no guide
+	// then: a timer or a tmux session started long ago may still carry the ID
+	// of a conversation that has nothing to do with this message.
+	if req.Source != "" {
+		return req
 	}
 
 	// Commands run by Shelley tools know which conversation launched them.
 	// Carry that provenance when they chat into a different conversation; the
-	// server validates that sender and target are a direct managed-child/parent
-	// pair before recording any label.
+	// server labels a direct managed-child/parent pair as such, and any other
+	// sender as automated.
 	senderConversationID := os.Getenv("SHELLEY_CONVERSATION_ID")
 	if targetConversationID != "" && senderConversationID != "" && senderConversationID != targetConversationID {
-		reqBody["sender_conversation_id"] = senderConversationID
+		req.SenderConversationID = senderConversationID
 	}
-	return reqBody
+	return req
 }
 
 func cmdChat(cc *clientConfig, args []string) {
@@ -282,6 +290,7 @@ func cmdChat(cc *clientConfig, args []string) {
 	fs.Var(&tags, "tag", "Tag to add to the conversation (repeatable)")
 	ephemeral := fs.Bool("ephemeral", false, "Wait for end of turn, then archive the conversation (for cron-style cleanup)")
 	noNotify := fs.Bool("disable-notifications", false, "Disable end-of-turn notifications for this conversation (new conversations only)")
+	from := fs.String("from", "", "Name of the program sending the message (a timer, a watcher, a script); marks it as automated rather than typed by the user")
 	fs.Parse(args)
 
 	if *prompt == "" {
@@ -311,10 +320,13 @@ func cmdChat(cc *clientConfig, args []string) {
 		}
 	}
 
-	reqBody := buildChatRequestBody(*prompt, *model, effectiveCwd, *noNotify, *convID)
-	if conversationOptions != nil {
-		reqBody["conversation_options"] = conversationOptions
-	}
+	reqBody := buildChatRequest(chatRequestWire{
+		Message:             *prompt,
+		Model:               *model,
+		Cwd:                 effectiveCwd,
+		ConversationOptions: conversationOptions,
+		Source:              *from,
+	}, *convID)
 
 	var apiURL string
 	if *convID != "" {
@@ -736,7 +748,7 @@ Flags:
 Subcommands:
   chat -p PROMPT [-c CONVERSATION_ID] [-model MODEL] [-cwd DIR]
        [-reasoning LEVEL] [-tool NAME=on|off ...] [-no-tools]
-       [-tag TAG ...] [-ephemeral] [-disable-notifications]
+       [-tag TAG ...] [-ephemeral] [-disable-notifications] [-from NAME]
       Send a message. Creates a new conversation unless -c is given.
       Prints JSON with conversation_id to stdout.
       -reasoning accepts off, minimal, low, medium, high, xhigh, or max.
@@ -750,6 +762,9 @@ Subcommands:
       after themselves).
       With -disable-notifications, disables end-of-turn notifications (push,
       email, discord, ntfy) for the conversation. New conversations only.
+      With -from, names the program sending the message (a timer, a watcher,
+      a script). The message is recorded and shown as automated rather than
+      as typed by the user, and the model is told who sent it.
 
   read [-wait] [-full | -usage] CONVERSATION_ID
       Read all messages in a conversation as JSON lines.

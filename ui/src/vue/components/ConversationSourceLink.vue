@@ -2,14 +2,9 @@
      slug. Names arrive asynchronously and can change; the href always uses the
      stable conversation ID. -->
 <template>
-  <a
-    :href="`/c/${encodeURIComponent(source.conversationId)}`"
-    :title="
-      source.relationship === 'parent' ? 'Open parent conversation' : 'Open subagent conversation'
-    "
-    @click="open"
-    >{{ slug }}</a
-  >
+  <a :href="`/c/${encodeURIComponent(source.conversationId)}`" :title="title" @click="open">{{
+    slug
+  }}</a>
   <span v-if="profile && profile !== 'Default'" class="sender-profile msg-modelchange-chip msg-modelchange-to">+{{ profile }}</span>
 </template>
 
@@ -18,7 +13,22 @@ import { computed, inject } from "vue";
 import type { ConversationMessageSource } from "../../utils/messageSource";
 import { ConversationsListKey, navigateToConversationSlug } from "../composables/subagentLive";
 
-const props = defineProps<{ source: ConversationMessageSource }>();
+// The relationship is absent when the sender is neither the parent nor a
+// subagent of the conversation the message is in.
+const props = defineProps<{
+  source: Omit<ConversationMessageSource, "relationship"> & {
+    relationship?: ConversationMessageSource["relationship"];
+  };
+}>();
+const title = computed(() => {
+  switch (props.source.relationship) {
+    case "parent":
+      return "Open parent conversation";
+    case "subagent":
+      return "Open subagent conversation";
+  }
+  return "Open conversation";
+});
 const conversations = inject(ConversationsListKey, null);
 const sender = computed(() => conversations?.value.find((c) => c.conversation_id === props.source.conversationId));
 const slug = computed(() => sender.value?.slug || props.source.slug || props.source.conversationId);

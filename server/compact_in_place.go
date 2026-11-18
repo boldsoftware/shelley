@@ -446,7 +446,8 @@ func collapseSplitPlan(rows [][]contextItem, parts []collapsePart) string {
 }
 
 // carriesTask reports whether it is a message from the user (or the parent
-// agent), or a note or summary from an earlier compaction. They carry the
+// agent, or a program the user set up to send it), or a note or summary from
+// an earlier compaction. They carry the
 // task and its rules, so the index marks them: a note that covers one must
 // keep what of it still matters.
 func carriesTask(it contextItem) (bool, error) {
@@ -462,7 +463,7 @@ func carriesTask(it contextItem) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("message %s: %w", itemID(it), err)
 	}
-	return tag == "" || tag == "parent_message", nil
+	return tag == "" || tag == "parent_message" || tag == "automated_message", nil
 }
 
 // splitRows groups items into the index's rows, and returns the index of the

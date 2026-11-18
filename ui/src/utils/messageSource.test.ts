@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { messageSource, parseLegacyBackgroundJobNotice, actionReportSource } from "./messageSource";
+import {
+  messageSource,
+  parseLegacyBackgroundJobNotice,
+  actionReportSource,
+  automatedSource,
+  automatedHeadline,
+} from "./messageSource";
 
 for (const relationship of ["subagent", "parent"] as const) {
   const data = {
@@ -186,3 +192,25 @@ assert.deepEqual(
 assert.equal(actionReportSource({ action_run_id: "" }), null);
 assert.equal(actionReportSource({ action_run_id: "r1" }), null, "only reports");
 assert.equal(actionReportSource({ background_job_id: "1" }), null);
+
+// A program's message carries its name, and the conversation whose tools ran
+// it when there is one; it is not a message from a parent or subagent.
+const fromTimer = '{"automated_source":"slack-watch","Text":"3 new items"}';
+assert.deepEqual(automatedSource(fromTimer), { name: "slack-watch" });
+assert.deepEqual(
+  automatedSource({ automated_source: "circus", automated_conversation_id: "cABC123" }),
+  { name: "circus", conversationId: "cABC123" },
+);
+assert.equal(messageSource(fromTimer), null);
+for (const typed of [null, "", "{}", { automated_source: "" }, { live_delivery_id: "d1" }]) {
+  assert.equal(automatedSource(typed), null);
+}
+
+// The card already names the sender, so a leading "[name]" tag is dropped.
+assert.equal(automatedHeadline("slack-watch", "[slack-watch] Automated wake"), "Automated wake");
+assert.equal(
+  automatedHeadline("slack-watch", "[self-wake] check #ship"),
+  "[self-wake] check #ship",
+);
+assert.equal(automatedHeadline("slack-watch", "[slack-watch]"), "[slack-watch]");
+assert.equal(automatedHeadline("timer", "plain text"), "plain text");

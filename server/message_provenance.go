@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
@@ -77,6 +79,76 @@ type interruptedSubagentUserData struct {
 	Resume  bool   `json:"resume_interrupted_subagent,omitempty"`
 	Nudge   bool   `json:"subagent_work_nudge,omitempty"`
 	Text    string `json:"Text"`
+}
+
+// automatedUserData marks a message that a program sent through the chat API:
+// a timer, a watcher, a script, or a command another conversation's tools
+// ran. Nobody typed it, and unlike senderMessageUserData its sender need not
+// be related to the conversation.
+type automatedUserData struct {
+	// Source is the sender's name for itself, such as "slack-watch".
+	Source string `json:"automated_source"`
+	// ConversationID is the conversation whose tools ran the command, if any.
+	ConversationID string `json:"automated_conversation_id,omitempty"`
+	// Text duplicates the message for full-text search, as in
+	// senderMessageUserData.
+	Text string `json:"Text"`
+}
+
+// maxAutomatedSourceLen bounds a name that is shown in a card header.
+const maxAutomatedSourceLen = 64
+
+// cleanAutomatedSource trims a chat request's source and rejects one that
+// would not read as a name.
+func cleanAutomatedSource(source string) (string, error) {
+	source = strings.TrimSpace(source)
+	if utf8.RuneCountInString(source) > maxAutomatedSourceLen {
+		return "", fmt.Errorf("source is longer than %d characters", maxAutomatedSourceLen)
+	}
+	for _, r := range source {
+		if unicode.IsControl(r) {
+			return "", errors.New("source contains a control character")
+		}
+	}
+	return source, nil
+}
+
+// automatedUserData returns the mark for a chat message that a program sent
+// and that senderUserData did not claim. Any client may name a source: the
+// mark only takes away the standing of a message the user typed. Without a
+// name, a message is still automated when the trusted local CLI says a
+// command run by another conversation's tools sent it; that conversation's
+// slug is then the source.
+func (s *Server) automatedUserData(ctx context.Context, target generated.Conversation, source, senderConversationID string) (*automatedUserData, error) {
+	if !provenanceEligibleConversation(target) {
+		return nil, nil
+	}
+	data := automatedUserData{Source: source}
+	if isLocalCLIRequest(ctx) && senderConversationID != "" && senderConversationID != target.ConversationID {
+		var sender generated.Conversation
+		err := s.db.Queries(ctx, func(q *generated.Queries) error {
+			var err error
+			sender, err = q.GetConversation(ctx, senderConversationID)
+			return err
+		})
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+		case err != nil:
+			return nil, fmt.Errorf("load chat sender %s: %w", senderConversationID, err)
+		default:
+			data.ConversationID = senderConversationID
+			if data.Source == "" {
+				data.Source = derefString(sender.Slug)
+			}
+			if data.Source == "" {
+				data.Source = senderConversationID
+			}
+		}
+	}
+	if data.Source == "" {
+		return nil, nil
+	}
+	return &data, nil
 }
 
 func provenanceEligibleConversation(conversation generated.Conversation) bool {
@@ -181,6 +253,14 @@ func provenanceTag(rawUserData []byte) (string, []xml.Attr, error) {
 		var action actionUserData
 		if err := json.Unmarshal(rawUserData, &action); err == nil && action.ActionRunID != "" {
 			return "project_action", []xml.Attr{{Name: xml.Name{Local: "run_id"}, Value: action.ActionRunID}}, nil
+		}
+		var automated automatedUserData
+		if err := json.Unmarshal(rawUserData, &automated); err == nil && automated.Source != "" {
+			attrs := []xml.Attr{{Name: xml.Name{Local: "source"}, Value: automated.Source}}
+			if automated.ConversationID != "" {
+				attrs = append(attrs, xml.Attr{Name: xml.Name{Local: "conversation_id"}, Value: automated.ConversationID})
+			}
+			return "automated_message", attrs, nil
 		}
 		var mcpN mcpNoticeUserData
 		if err := json.Unmarshal(rawUserData, &mcpN); err == nil && mcpN.MCPServerChange != "" {

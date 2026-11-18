@@ -134,6 +134,16 @@ assert.equal(
 assert.equal(isTypedUserMessage(fromSubagent), false);
 assert.equal(isVisibleConversationMessage(human, "brief"), true);
 assert.equal(isVisibleConversationMessage(fromSubagent, "brief"), false);
+// A timer's wake-up is not something the user said, so the brief view, which
+// shows the exchange between the user and the agent, leaves it out.
+const fromTimer = message({
+  message_id: "from-timer",
+  type: "user",
+  user_data: JSON.stringify({ automated_source: "slack-watch", Text: "3 new items" }),
+  llm_data: JSON.stringify({ Role: 0, Content: [{ Type: 2, Text: "3 new items" }] }),
+});
+assert.equal(isVisibleConversationMessage(fromTimer, "brief"), false);
+assert.equal(isVisibleConversationMessage(fromTimer, "all"), true);
 assert.equal(isVisibleConversationMessage(final, "brief"), false);
 assert.equal(isVisibleConversationMessage(toolResult, "brief"), false);
 assert.equal(

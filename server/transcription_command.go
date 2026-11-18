@@ -447,7 +447,9 @@ func queuedUserDataWithMessageText(raw json.RawMessage, text string) (json.RawMe
 	if err := json.Unmarshal(raw, &data); err != nil {
 		return nil, err
 	}
-	if _, ok := data["sender_conversation_id"]; !ok {
+	_, fromConversation := data["sender_conversation_id"]
+	_, automated := data["automated_source"]
+	if !fromConversation && !automated {
 		return raw, nil
 	}
 	data["Text"] = text

@@ -12,8 +12,10 @@ If the task is obvious and straightforward, such as a bash command, you might sc
 Name shelley-calling units `shelley-<name>.{service,timer}`. The service ExecStart should invoke:
 
 ```
-shelley client chat -p '<prompt>' -cwd '<working_directory>'
+shelley client chat -from '<unit name>' -p '<prompt>' -cwd '<working_directory>'
 ```
+
+`-from` names the sender, so the message is recorded and shown as automated rather than as typed by the user. Pass it on every `shelley client chat` that a timer, a script or another program runs.
 
 Each timer firing creates a new conversation. To wake up your own conversation instead, add `-c $SHELLEY_CONVERSATION_ID`.
 
@@ -28,5 +30,5 @@ messages the current conversation. Use double quotes so the invoking shell
 expands `$SHELLEY_CONVERSATION_ID`; tmux's server environment may be stale.
 
 ```bash
-tmux new-session -d "sleep 3600 && shelley client chat -c $SHELLEY_CONVERSATION_ID -p 'Resume: <what next>'"
+tmux new-session -d "sleep 3600 && shelley client chat -from wake-up -c $SHELLEY_CONVERSATION_ID -p 'Resume: <what next>'"
 ```

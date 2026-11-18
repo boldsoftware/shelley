@@ -162,7 +162,7 @@
     >
       <div class="message-content message-content-entities" data-testid="message-content">
         <div
-          v-if="authorEmail && !sender"
+          v-if="authorEmail && !sender && !automated"
           class="message-author-email"
           data-testid="message-author-email"
         >
@@ -218,6 +218,14 @@
             <ConversationMessageCard
               v-if="entityIndex === 0"
               :source="conversationSender"
+              :text="messageText"
+            />
+          </template>
+
+          <template v-else-if="automated">
+            <ConversationMessageCard
+              v-if="entityIndex === 0"
+              :source="automated"
               :text="messageText"
             />
           </template>
@@ -347,6 +355,7 @@ import {
   mcpNoticeSource,
   actionReportSource,
   subagentRestartSource,
+  automatedSource,
 } from "../../utils/messageSource";
 import { slackEventOf } from "../../utils/slack";
 import ConversationMessageCard from "./ConversationMessageCard.vue";
@@ -489,6 +498,10 @@ const jobNotice = computed(() =>
 // Messages from another conversation render as a tool card.
 const conversationSender = computed(() =>
   sender.value && "conversationId" in sender.value ? sender.value : null,
+);
+// Messages a program sent (a timer, a watcher, a script) use the same card.
+const automated = computed(() =>
+  isUser.value && !isDistilledUser.value ? automatedSource(props.message.user_data) : null,
 );
 // Project action reports render as the run's card.
 const actionReport = computed(() =>
@@ -744,7 +757,13 @@ const hasRenderableContent = computed(() => {
 
 // ---- Message container classes ----
 const messageClasses = computed(() => {
-  if (jobNotice.value || conversationSender.value || actionReport.value || interruptedChild.value) {
+  if (
+    jobNotice.value ||
+    conversationSender.value ||
+    automated.value ||
+    actionReport.value ||
+    interruptedChild.value
+  ) {
     return "message message-tool message-tool-card";
   }
   if (isUser.value && !isDistilledUser.value) {

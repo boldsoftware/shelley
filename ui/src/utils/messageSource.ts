@@ -95,6 +95,33 @@ export function subagentRestartSource(userData: unknown) {
     : null;
 }
 
+// An automated message is one a program sent through the chat API: a timer, a
+// watcher, a script, or a command another conversation's tools ran.
+export interface AutomatedMessageSource {
+  // The sender's name for itself, such as "slack-watch".
+  name: string;
+  // The conversation whose tools ran the command, when one did.
+  conversationId?: string;
+}
+
+// automatedSource identifies a message a program sent. Like mcpNoticeSource
+// it is separate from messageSource so the MessageSource union stays unchanged.
+export function automatedSource(userData: unknown): AutomatedMessageSource | null {
+  const parsed = parseUserData(userData);
+  if (!parsed) return null;
+  const { automated_source: name, automated_conversation_id: conversationId } = parsed;
+  if (typeof name !== "string" || !name) return null;
+  return typeof conversationId === "string" && conversationId ? { name, conversationId } : { name };
+}
+
+// automatedHeadline drops a leading "[name]" tag naming the sender, which the
+// card already shows; text that is only the tag stays.
+export function automatedHeadline(name: string, text: string): string {
+  const tag = `[${name}]`;
+  const rest = text.startsWith(tag) ? text.slice(tag.length).trim() : "";
+  return rest || text;
+}
+
 // mcpNoticeSource identifies a notice that the registered MCP servers changed
 // while the agent was working. It is separate from messageSource so the
 // MessageSource union (and its consumers) stay unchanged.

@@ -1214,6 +1214,10 @@ type ChatRequest struct {
 	ConversationOptions  *ChatOptions `json:"conversation_options,omitempty"`
 	Queue                bool         `json:"queue,omitempty"`
 	SenderConversationID string       `json:"sender_conversation_id,omitempty"`
+	// Source names the program that sent the message (a timer, a watcher, a
+	// script) when the user did not type it. The message is then recorded
+	// and shown as automated, and the model sees it in <automated_message>.
+	Source string `json:"source,omitempty"`
 	// Skills names composer-selected skills mentioned before the message.
 	Skills []string `json:"skills,omitempty"`
 	// AppContext is what views (MCP Apps and output_html) asked the model
@@ -1259,6 +1263,11 @@ func (s *Server) handleChatConversation(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if !s.checkConversationRequest(w, r, conversationID, "chat") {
+		return
+	}
+	source, err := cleanAutomatedSource(req.Source)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	if req.ConversationOptions != nil &&
@@ -1315,6 +1324,27 @@ func (s *Server) handleChatConversation(w http.ResponseWriter, r *http.Request, 
 	if err != nil {
 		s.internalError(w, "Failed to resolve chat sender", err, "conversationID", conversationID)
 		return
+	}
+	var automated *automatedUserData
+	if senderUserData == nil {
+		automated, err = s.automatedUserData(ctx, *existing, source, req.SenderConversationID)
+		if err != nil {
+			s.internalError(w, "Failed to resolve chat sender", err, "conversationID", conversationID)
+			return
+		}
+	}
+	// markSender stamps the turn with who sent the message, when that is not
+	// the user. It runs once the message text is final.
+	markSender := func(ctx context.Context) context.Context {
+		switch {
+		case senderUserData != nil:
+			senderUserData.Text = req.Message
+			return contextWithTurnUserData(ctx, *senderUserData)
+		case automated != nil:
+			automated.Text = req.Message
+			return contextWithTurnUserData(ctx, *automated)
+		}
+		return ctx
 	}
 
 	skillCwd := derefString(existing.Cwd)
@@ -1597,10 +1627,7 @@ func (s *Server) handleChatConversation(w http.ResponseWriter, r *http.Request, 
 	// The command itself is control input: it is never persisted as an LLM
 	// message and is replaced by the finished transcript before queue drain.
 	if isTranscription {
-		if senderUserData != nil {
-			senderUserData.Text = req.Message
-			ctx = contextWithTurnUserData(ctx, *senderUserData)
-		}
+		ctx = markSender(ctx)
 		s.queueTranscription(ctx, w, manager, transcriptionPath, transcriptionContext, modelID)
 		return
 	}
@@ -1665,10 +1692,7 @@ func (s *Server) handleChatConversation(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	req.Message = newMsg
-	if senderUserData != nil {
-		senderUserData.Text = req.Message
-		ctx = contextWithTurnUserData(ctx, *senderUserData)
-	}
+	ctx = markSender(ctx)
 
 	// Create user message
 	userMessage := llm.Message{
@@ -1781,6 +1805,11 @@ func (s *Server) newConversation(w http.ResponseWriter, r *http.Request, req New
 		}
 		assistant := db.AssistantProfile
 		*profile = &assistant
+	}
+	source, err := cleanAutomatedSource(req.Source)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 	if !s.prepareProjectConversation(w, r, &req) {
 		return
@@ -1960,6 +1989,11 @@ func (s *Server) newConversation(w http.ResponseWriter, r *http.Request, req New
 	}
 	if slashResult.Handled && slashResult.Message != "" {
 		req.Message = slashResult.Message
+	}
+	// A program that starts a conversation says so, as in
+	// handleChatConversation.
+	if source != "" {
+		ctx = contextWithTurnUserData(ctx, automatedUserData{Source: source, Text: req.Message})
 	}
 
 	// Create user message

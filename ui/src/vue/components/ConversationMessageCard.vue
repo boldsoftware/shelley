@@ -1,7 +1,8 @@
 <!-- A message delivered from another conversation (a subagent's message_parent,
-     or a parent's message to its subagent), rendered as a tool card: the
-     sender's slug, a tag ("from parent", or "message" from a subagent), and
-     the first line. A message that fits on one short line shows in full in
+     or a parent's message to its subagent) or sent by a program (a timer, a
+     watcher, a script), rendered as a tool card: the sender's slug or name, a
+     tag ("from parent" or "message" from a subagent; a program's name just
+     ends in a colon, behind ✉️ rather than the subagent ⚡), and the first line. A message that fits on one short line shows in full in
      the header; longer ones expand into the verbatim text, shown like other
      tool cards' details, with URLs linked. -->
 <template>
@@ -11,12 +12,14 @@
       @click="expandable && (isExpanded = !isExpanded)"
     >
       <div class="tool-summary conversation-message-card-summary">
-        <span class="tool-emoji">⚡</span>
+        <span class="tool-emoji">{{ "name" in source ? "✉️" : "⚡" }}</span>
         <div class="conversation-message-card-line">
           <span class="tool-command conversation-message-card-slug" @click.stop>
-            <ConversationSourceLink :source="source" />
+            <ConversationSourceLink v-if="link" :source="link" />
+            <template v-else>{{ name }}</template>
+            <template v-if="name">:</template>
           </span>
-          <span class="tool-tag">{{ tag }}</span>
+          <span v-if="tag" class="tool-tag">{{ tag }}</span>
           <span
             :class="[
               'tool-command',
@@ -61,21 +64,40 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { localhostLinkOptionsFromInit, parseLinks } from "../../utils/linkify";
-import type { ConversationMessageSource } from "../../utils/messageSource";
+import {
+  automatedHeadline,
+  type AutomatedMessageSource,
+  type ConversationMessageSource,
+} from "../../utils/messageSource";
 import ConversationSourceLink from "./ConversationSourceLink.vue";
 import ToolChevron from "./tools/ToolChevron.vue";
 
 const props = defineProps<{
-  source: ConversationMessageSource;
+  source: ConversationMessageSource | AutomatedMessageSource;
   text: string;
 }>();
 
 /** Longest single-line message shown in full in the header. */
 const HEADLINE_MAX = 80;
 
-const tag = computed(() => (props.source.relationship === "parent" ? "from parent" : "message"));
+// A program's name is plain text, unless a conversation's tools ran it: then
+// the name is that conversation's slug and links to it.
+const name = computed(() => ("name" in props.source ? props.source.name : ""));
+const link = computed(() => {
+  const source = props.source;
+  if ("relationship" in source) return source;
+  return source.conversationId
+    ? { conversationId: source.conversationId, slug: source.name }
+    : null;
+});
+const tag = computed(() => {
+  if ("name" in props.source) return "";
+  return props.source.relationship === "parent" ? "from parent" : "message";
+});
 const isExpanded = ref(false);
-const trimmed = computed(() => props.text.trim());
+const trimmed = computed(() =>
+  "name" in props.source ? automatedHeadline(props.source.name, props.text.trim()) : props.text.trim(),
+);
 const firstLine = computed(() => trimmed.value.split(/\r?\n/)[0]);
 const bodyParts = computed(() => parseLinks(props.text, localhostLinkOptionsFromInit()));
 const expandable = computed(
