@@ -242,6 +242,7 @@ type responsesAction struct {
 	Type    string   `json:"type,omitempty"`
 	Query   string   `json:"query,omitempty"`
 	Queries []string `json:"queries,omitempty"`
+	URL     string   `json:"url,omitempty"`
 }
 
 // responsesSummary is an item in a reasoning output's summary array.
@@ -621,6 +622,12 @@ func (s *ResponsesService) toLLMResponseFromResponses(resp *responsesResponse, h
 				input["query"] = queries[0]
 			default:
 				input["queries"] = queries
+			}
+			if item.Action != nil && item.Action.Type == "open_page" {
+				input["action"] = item.Action.Type
+				if item.Action.URL != "" {
+					input["url"] = item.Action.URL
+				}
 			}
 			inputJSON, _ := json.Marshal(input)
 			contents = append(contents, llm.Content{

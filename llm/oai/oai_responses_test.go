@@ -1990,6 +1990,30 @@ func TestResponsesWebSearchQueryConversion(t *testing.T) {
 	}
 }
 
+func TestResponsesWebSearchOpenPageFromStream(t *testing.T) {
+	stream := strings.Join([]string{
+		`event: response.output_item.done`,
+		`data: {"type":"response.output_item.done","output_index":0,"item":{"id":"ws_1","type":"web_search_call","status":"completed","action":{"type":"open_page","url":"https://example.org/page"}}}`,
+		``,
+		`event: response.completed`,
+		`data: {"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[]}}`,
+		``,
+	}, "\n")
+	resp, err := parseResponsesSSEStream(t.Context(), strings.NewReader(stream), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := (&ResponsesService{}).toLLMResponseFromResponses(resp, nil)
+	if len(result.Content) != 1 {
+		t.Fatalf("content = %+v", result.Content)
+	}
+	got := result.Content[0]
+	if got.Type != llm.ContentTypeServerToolUse || got.ToolName != "web_search" ||
+		string(got.ToolInput) != `{"action":"open_page","url":"https://example.org/page"}` {
+		t.Fatalf("web lookup = %+v, input = %s", got, got.ToolInput)
+	}
+}
+
 func TestResponsesCustomToolResultUsesCustomOutput(t *testing.T) {
 	items := fromLLMMessageResponses(llm.Message{Role: llm.MessageRoleUser, Content: []llm.Content{{Type: llm.ContentTypeToolResult, ToolName: "apply_patch", ToolUseID: "call_1", ToolResult: llm.TextContent("done")}}}, responsesReasoningReplayEncrypted)
 	if len(items) != 1 || items[0].Type != "custom_tool_call_output" {

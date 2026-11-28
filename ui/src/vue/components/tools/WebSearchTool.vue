@@ -14,8 +14,8 @@
       <div class="tool-summary">
         <span class="tool-emoji" :class="{ running: isRunning }">🔍</span>
         <span class="tool-command">
-          Web Search<span v-if="hasQueries">: </span
-          ><span v-if="hasQueries" class="web-search-query-preview">{{ queryPreview }}</span>
+          {{ title }}<span v-if="preview">: </span
+          ><span v-if="preview" class="web-search-query-preview">{{ preview }}</span>
         </span>
         <span v-if="isComplete && hasResults" class="tool-success">
           {{ resultCount }} result{{ resultCount !== 1 ? "s" : "" }}
@@ -33,6 +33,11 @@
     <GoogleSearchSuggestions v-for="(html, index) in suggestions" :key="index" :html="html" />
     <div v-if="isExpanded" class="web-search-details">
       <RunningToolTime v-if="isRunning" :start-time="toolInvokedAt" />
+      <div v-if="pageURL" class="web-search-queries">
+        <div class="tool-label">URL</div>
+        <pre v-if="pageHref" class="tool-code"><a class="underline" :href="pageHref" target="_blank" rel="noopener noreferrer">{{ pageURL }}</a></pre>
+        <pre v-else class="tool-code">{{ pageURL }}</pre>
+      </div>
       <div v-if="hasQueries" class="web-search-queries">
         <div class="tool-label">{{ queries.length === 1 ? "Query" : "Queries" }}</div>
         <pre v-for="searchQuery in queries" :key="searchQuery" class="tool-code">{{
@@ -77,16 +82,25 @@ const props = defineProps<{
 }>();
 
 const isExpanded = ref(false);
+const input = computed(() =>
+  props.toolInput && typeof props.toolInput === "object"
+    ? (props.toolInput as { action?: string; url?: string; query?: string; queries?: string[] })
+    : undefined,
+);
+const isPageOpen = computed(() => input.value?.action === "open_page");
+const pageURL = computed(() => {
+  const url = input.value?.url;
+  return isPageOpen.value && typeof url === "string" ? url.trim() : "";
+});
+const pageHref = computed(() => {
+  const url = URL.canParse(pageURL.value) ? new URL(pageURL.value) : null;
+  return url?.protocol === "https:" || url?.protocol === "http:" ? url.href : "";
+});
 
 // Anthropic sends {"query": "..."}; OpenAI Responses sends {"queries": [...]}
 const queries = computed(() => {
-  let values: string[] = [];
-  const ti = props.toolInput;
-  if (ti && typeof ti === "object") {
-    const t = ti as { query?: string; queries?: string[] };
-    if (typeof t.query === "string") values = [t.query];
-    else if (Array.isArray(t.queries)) values = t.queries;
-  }
+  const { query, queries } = input.value || {};
+  const values = typeof query === "string" ? [query] : Array.isArray(queries) ? queries : [];
   return values.filter((value) => value.trim() !== "");
 });
 
@@ -104,9 +118,14 @@ const suggestions = computed(() =>
 const isComplete = computed(() => !props.isRunning);
 const resultCount = computed(() => results.value.length);
 const hasQueries = computed(() => queries.value.length > 0);
-const queryPreview = computed(() => queries.value.join(" / "));
 const hasResults = computed(() => resultCount.value > 0);
-const hasDetails = computed(() => !!props.isRunning || hasQueries.value || hasResults.value);
+const title = computed(() => {
+  if (isPageOpen.value) return "Opened Page";
+  if (hasQueries.value || hasResults.value || suggestions.value.length > 0) return "Web Search";
+  return isComplete.value ? "Web Lookup · details unavailable" : "Web Lookup";
+});
+const preview = computed(() => pageURL.value || queries.value.join(" / "));
+const hasDetails = computed(() => !!props.isRunning || !!preview.value || hasResults.value);
 
 function toggleExpanded() {
   if (hasDetails.value) isExpanded.value = !isExpanded.value;
