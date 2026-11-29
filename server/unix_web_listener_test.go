@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -106,16 +107,18 @@ func TestListenWebUnix(t *testing.T) {
 	ln.Close()
 
 	// A stale socket file (nobody listening) is replaced.
-	if err := os.WriteFile(path, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	os.Remove(path)
-	stale, err := net.Listen("unix", path)
+	// Bind without listen(2) so a parallel test's fork/exec cannot inherit a
+	// listening fd across close and make DialTimeout falsely see it as live.
+	fd, err := syscall.Socket(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stale.(*net.UnixListener).SetUnlinkOnClose(false)
-	stale.Close()
+	syscall.CloseOnExec(fd)
+	if err := syscall.Bind(fd, &syscall.SockaddrUnix{Name: path}); err != nil {
+		syscall.Close(fd)
+		t.Fatal(err)
+	}
+	syscall.Close(fd)
 	ln, err = ListenWebUnix(path)
 	if err != nil {
 		t.Fatalf("stale socket: %v", err)
