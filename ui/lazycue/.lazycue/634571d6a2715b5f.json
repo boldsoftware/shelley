@@ -1,0 +1,153 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "On a 320px phone, the mobile Git Graph has a checkout row and a branch controls row. Use waits, never sleep steps. Navigate to /c/{{SLUG}}. Open Diffs: on a phone it is in the overflow menu: click the button named \"More options\", then, in its popover (\".chat-overflow-popover\"), the button whose accessible name starts with \"Diffs\" (\".overflow-toolbar-action[aria-label=\\\"Diffs\\\"]\"). The \".diff-viewer-overlay\" should be visible. Wait for \".commit-picker-trigger .commit-picker-trigger-graph\", then click \".commit-picker-trigger\". In \".git-graph-header\", the \".git-graph-checkout-picker\" and button labeled \"Close\" are side by side and fully within the viewport. There is no button labeled \"Pick repository\". The buttons labeled \"All branches\", \"Current branch\", and \"Select range\" are fully within the viewport on a single row below the checkout picker. Click the checkout picker. The last option in \".git-graph-checkout-options\" reads \"Browse repositories…\". Click it, wait for the dialog titled \"Pick git repository\", then dismiss it with Escape. The graph should still be visible. Click \".git-graph-toolbar-mobile .git-graph-compare-tool\"; the button's text is now \"Cancel\" and aria-pressed is \"true\". Click it again; its text is \"Select range\" and aria-pressed is \"false\"",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/c/{{SLUG}}"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "More options"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".chat-overflow-popover"
+    },
+    {
+      "action": "click",
+      "selector": ".overflow-toolbar-action[aria-label=\"Diffs\"]"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".diff-viewer-overlay"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".commit-picker-trigger .commit-picker-trigger-graph",
+      "timeout": "20s"
+    },
+    {
+      "action": "click",
+      "selector": ".commit-picker-trigger"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".git-graph-header"
+    },
+    {
+      "action": "assert_visible",
+      "selector": ".git-graph-checkout-picker"
+    },
+    {
+      "action": "assert_in_viewport",
+      "selector": ".git-graph-checkout-picker"
+    },
+    {
+      "action": "assert_in_viewport",
+      "selector": ".git-graph-header .git-graph-tool-close"
+    },
+    {
+      "action": "assert_not_visible",
+      "role": "button",
+      "name": "Pick repository"
+    },
+    {
+      "action": "assert_in_viewport",
+      "selector": ".git-graph-toolbar-mobile .git-graph-compare-tool"
+    },
+    {
+      "action": "assert_in_viewport",
+      "role": "button",
+      "name": "All branches"
+    },
+    {
+      "action": "assert_in_viewport",
+      "role": "button",
+      "name": "Current branch"
+    },
+    {
+      "action": "assert_in_viewport",
+      "role": "button",
+      "name": "Select range"
+    },
+    {
+      "action": "click",
+      "selector": ".git-graph-checkout-picker"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".git-graph-checkout-options"
+    },
+    {
+      "action": "assert_text",
+      "selector": ".git-graph-checkout-options .p-select-option:last-child",
+      "text": "Browse repositories…"
+    },
+    {
+      "action": "click",
+      "selector": ".git-graph-checkout-options .p-select-option:last-child"
+    },
+    {
+      "action": "wait_visible",
+      "role": "dialog",
+      "name": "Pick git repository"
+    },
+    {
+      "action": "press_key",
+      "key": "Escape",
+      "selector": ".grp-filter"
+    },
+    {
+      "action": "wait_hidden",
+      "role": "dialog",
+      "name": "Pick git repository"
+    },
+    {
+      "action": "assert_visible",
+      "selector": ".diff-viewer-overlay"
+    },
+    {
+      "action": "click",
+      "selector": ".git-graph-toolbar-mobile .git-graph-compare-tool"
+    },
+    {
+      "action": "assert_text",
+      "selector": ".git-graph-toolbar-mobile .git-graph-compare-tool",
+      "text": "Cancel"
+    },
+    {
+      "action": "assert_attribute",
+      "selector": ".git-graph-toolbar-mobile .git-graph-compare-tool",
+      "attribute": "aria-pressed",
+      "value": "true"
+    },
+    {
+      "action": "click",
+      "selector": ".git-graph-toolbar-mobile .git-graph-compare-tool"
+    },
+    {
+      "action": "assert_text",
+      "selector": ".git-graph-toolbar-mobile .git-graph-compare-tool",
+      "text": "Select range"
+    },
+    {
+      "action": "assert_attribute",
+      "selector": ".git-graph-toolbar-mobile .git-graph-compare-tool",
+      "attribute": "aria-pressed",
+      "value": "false"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-11-29T18:49:27.352845599Z",
+    "hostname": "exe-ci-07",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 282658,
+    "output_tokens": 6195,
+    "estimated_cost_usd": 0.2597388,
+    "ci_run": "https://buildkite.com/bold-software/exe-kite-queue/builds/25984",
+    "mode": "generated"
+  }
+}

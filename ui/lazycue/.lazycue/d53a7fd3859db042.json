@@ -1,0 +1,179 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "On a phone, continue reviewing the worktree from an inline commit, then start a fresh review in the chat workspace. Use condition waits, never sleep steps. Use the supplied selectors directly.\n1. Navigate to /c/{{SLUG}}. Click \".msg-diff-link\" in the \".message-gitinfo\" containing \"Commit from B\"; wait for \".diff-viewer-rethink\".\n2. Click \".diff-viewer-rethink .commit-picker-trigger\". Wait for \".git-graph-container\": the Checkout combobox (\".git-graph-checkout-picker\") has title {{B}}.\n3. Click the \".git-graph-row\" containing \"Working changes\". Wait for \".diff-viewer-rethink\" to show \"only-in-B.txt\".\n4. Close the diff by clicking \".diff-viewer-rethink .diff-viewer-close\". Wait for \".git-graph-container\": \".git-graph-checkout-picker\" still has title {{B}} and its bounding rectangle is fully within the viewport, above the button labeled \"All branches\".\n5. Click \".git-graph-checkout-picker\"; in \".git-graph-checkout-options\", click the \".p-select-option\" containing \"worktree-c\". \".git-graph-checkout-picker\" now has title {{C}} and contains \"Workspace\". Click the \".git-graph-row\" containing \"Working changes\" and verify \".diff-viewer-rethink\" shows \"only-in-C.txt\".\n6. Close the diff by clicking \".diff-viewer-rethink .diff-viewer-close\", then close the graph by clicking \".git-graph-container .git-graph-tool-close\", returning to the chat.\n7. Open Diffs: on a phone it is in the overflow menu: click the button named \"More options\", then, in its popover (\".chat-overflow-popover\"), the button whose accessible name starts with \"Diffs\" (\".overflow-toolbar-action[aria-label=\\\"Diffs\\\"]\"). Wait for \".diff-viewer-rethink\", then click \".diff-viewer-rethink .commit-picker-trigger\".\n8. In \".git-graph-container\", \".git-graph-checkout-picker\" has title {{C}}. Click the \".git-graph-row\" containing \"Working changes\" and verify \".diff-viewer-rethink\" shows \"only-in-C.txt\".",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/c/{{SLUG}}"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".msg-diff-link"
+    },
+    {
+      "action": "click",
+      "within": {
+        "selector": ".message-gitinfo",
+        "has_text": "Commit from B"
+      },
+      "selector": ".msg-diff-link"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".diff-viewer-rethink"
+    },
+    {
+      "action": "click",
+      "selector": ".diff-viewer-rethink .commit-picker-trigger"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".git-graph-container"
+    },
+    {
+      "action": "assert_attribute",
+      "selector": ".git-graph-checkout-picker",
+      "attribute": "title",
+      "value": "{{B}}"
+    },
+    {
+      "action": "click",
+      "selector": ".git-graph-row",
+      "has_text": "Working changes"
+    },
+    {
+      "action": "wait_text",
+      "text": "only-in-B.txt"
+    },
+    {
+      "action": "assert_visible",
+      "selector": ".diff-viewer-rethink"
+    },
+    {
+      "action": "click",
+      "selector": ".diff-viewer-rethink .diff-viewer-close"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".git-graph-container"
+    },
+    {
+      "action": "assert_attribute",
+      "selector": ".git-graph-checkout-picker",
+      "attribute": "title",
+      "value": "{{B}}"
+    },
+    {
+      "action": "assert_in_viewport",
+      "selector": ".git-graph-checkout-picker"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const picker = document.querySelector('.git-graph-checkout-picker'); const btn = Array.from(document.querySelectorAll('button')).find(b =\u003e b.textContent.trim() === 'All branches'); if (!picker || !btn) return 'missing: ' + (!picker ? 'picker ' : '') + (!btn ? 'btn' : ''); const pr = picker.getBoundingClientRect(); const br = btn.getBoundingClientRect(); return pr.bottom \u003c= br.top ? 'above' : 'not-above:' + pr.bottom + '\u003e' + br.top; })()",
+      "expect": "above"
+    },
+    {
+      "action": "click",
+      "selector": ".git-graph-checkout-picker"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".git-graph-checkout-options"
+    },
+    {
+      "action": "click",
+      "selector": ".git-graph-checkout-options .p-select-option",
+      "has_text": "worktree-c"
+    },
+    {
+      "action": "assert_attribute",
+      "selector": ".git-graph-checkout-picker",
+      "attribute": "title",
+      "value": "{{C}}"
+    },
+    {
+      "action": "wait_text",
+      "text": "Workspace"
+    },
+    {
+      "action": "click",
+      "selector": ".git-graph-row",
+      "has_text": "Working changes"
+    },
+    {
+      "action": "wait_text",
+      "text": "only-in-C.txt"
+    },
+    {
+      "action": "assert_visible",
+      "selector": ".diff-viewer-rethink"
+    },
+    {
+      "action": "click",
+      "selector": ".diff-viewer-rethink .diff-viewer-close"
+    },
+    {
+      "action": "click",
+      "selector": ".git-graph-container .git-graph-tool-close"
+    },
+    {
+      "action": "wait_hidden",
+      "selector": ".git-graph-container"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "More options"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".chat-overflow-popover"
+    },
+    {
+      "action": "click",
+      "selector": ".chat-overflow-popover .overflow-toolbar-action[aria-label=\"Diffs\"]"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".diff-viewer-rethink"
+    },
+    {
+      "action": "click",
+      "selector": ".diff-viewer-rethink .commit-picker-trigger"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".git-graph-container"
+    },
+    {
+      "action": "assert_attribute",
+      "selector": ".git-graph-checkout-picker",
+      "attribute": "title",
+      "value": "{{C}}"
+    },
+    {
+      "action": "click",
+      "selector": ".git-graph-row",
+      "has_text": "Working changes"
+    },
+    {
+      "action": "wait_text",
+      "text": "only-in-C.txt"
+    },
+    {
+      "action": "assert_visible",
+      "selector": ".diff-viewer-rethink"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-11-29T18:48:41.180116473Z",
+    "hostname": "exe-ci-07",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 105405,
+    "output_tokens": 4236,
+    "estimated_cost_usd": 0.14382585000000003,
+    "ci_run": "https://buildkite.com/bold-software/exe-kite-queue/builds/25984",
+    "mode": "generated"
+  }
+}
