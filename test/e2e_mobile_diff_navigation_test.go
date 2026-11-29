@@ -223,15 +223,15 @@ func TestE2EMobileDiffEOFDeletionRuler(t *testing.T) {
 }
 
 func TestE2EMobileReviewKeepsCheckout(t *testing.T) {
-	e2e(t, useful(0), `On a phone, continue reviewing the worktree from an inline commit, then start a fresh review in the chat workspace.
-Navigate to /c/{{SLUG}}. Click the Open Diff link in the gitinfo message containing "Commit from B".
-Click the commit picker (.commit-picker-trigger). The Checkout combobox (.git-graph-checkout-picker) has title {{B}}.
-Click the graph row "Working changes". The diff file picker or file heading shows only-in-B.txt.
-Close the diff. The Checkout combobox (.git-graph-checkout-picker) still has title {{B}} and its bounding rectangle is fully within the viewport, above the button labeled "All branches".
-Open the combobox and choose the option containing "worktree-c". The combobox now has title {{C}} and contains "Workspace". Click "Working changes" and verify the file is only-in-C.txt.
-Close the diff, then close the graph, returning to the chat.
-Use More options and the Diffs menu button to start a fresh review. Click its commit picker.
-The Checkout combobox has title {{C}}. Click "Working changes" and verify the file is only-in-C.txt.`, func(s *shelley) {
+	e2e(t, useful(0), `On a phone, continue reviewing the worktree from an inline commit, then start a fresh review in the chat workspace. Use condition waits, never sleep steps. Use the supplied selectors directly.
+1. Navigate to /c/{{SLUG}}. Click ".msg-diff-link" in the ".message-gitinfo" containing "Commit from B"; wait for ".diff-viewer-rethink".
+2. Click ".diff-viewer-rethink .commit-picker-trigger". Wait for ".git-graph-container": the Checkout combobox (".git-graph-checkout-picker") has title {{B}}.
+3. Click the ".git-graph-row" containing "Working changes". Wait for ".diff-viewer-rethink" to show "only-in-B.txt".
+4. Close the diff by clicking ".diff-viewer-rethink .diff-viewer-close". Wait for ".git-graph-container": ".git-graph-checkout-picker" still has title {{B}} and its bounding rectangle is fully within the viewport, above the button labeled "All branches".
+5. Click ".git-graph-checkout-picker"; in ".git-graph-checkout-options", click the ".p-select-option" containing "worktree-c". ".git-graph-checkout-picker" now has title {{C}} and contains "Workspace". Click the ".git-graph-row" containing "Working changes" and verify ".diff-viewer-rethink" shows "only-in-C.txt".
+6. Close the diff by clicking ".diff-viewer-rethink .diff-viewer-close", then close the graph by clicking ".git-graph-container .git-graph-tool-close", returning to the chat.
+7. Open Diffs: `+fmt.Sprintf(openToolPhone, "Diffs")+`. Wait for ".diff-viewer-rethink", then click ".diff-viewer-rethink .commit-picker-trigger".
+8. In ".git-graph-container", ".git-graph-checkout-picker" has title {{C}}. Click the ".git-graph-row" containing "Working changes" and verify ".diff-viewer-rethink" shows "only-in-C.txt".`, func(s *shelley) {
 		b := mobileDiffRepo(s)
 		s.write(filepath.Join(b, "base.txt"), "initial\n")
 		mobileDiffCommit(s, b, "initial")
