@@ -47,6 +47,14 @@ func TestGitInfoForCommitInOtherRepo(t *testing.T) {
 	}
 	id := conversation.ConversationID
 
+	// A local branch at an existing commit with staged edits has no commit diff.
+	worktree := filepath.Join(root, "worktree")
+	postChatMessage(t, server, id, "bash: git worktree add -b recovered "+worktree+" && touch "+filepath.Join(worktree, "recovered.txt")+" && git -C "+worktree+" add recovered.txt")
+	waitForIdle(t, server, id)
+	if got := strings.TrimSpace(testGitOutput(t, worktree, "diff", "--cached", "--name-only")); got != "recovered.txt" {
+		t.Fatalf("staged files = %q, want recovered.txt", got)
+	}
+
 	postChatMessage(t, server, id, "bash: cd "+other+" && git commit -q --allow-empty -m elsewhere")
 	waitForIdle(t, server, id)
 	// A read-only git command elsewhere announces nothing.
@@ -67,7 +75,7 @@ func TestGitInfoForCommitInOtherRepo(t *testing.T) {
 	if info.Worktree != other || info.Branch != "main" || info.Subject != "elsewhere" || info.Commit != strings.TrimSpace(testGitOutput(t, other, "rev-parse", "HEAD")) {
 		t.Errorf("gitinfo = %+v, want the commit in %s", info, other)
 	}
-	wantCheckoutPaths(t, server, id, home, []string{other, home})
+	wantCheckoutPaths(t, server, id, home, []string{other, worktree, home})
 	conversation, err = database.GetConversationByID(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +127,7 @@ func TestRecentCheckoutsIncludeHelperEdits(t *testing.T) {
 	}
 	tracker := gitstate.NewTracker(func() string { return a })
 	runGit(t, a, "-c", "user.name=Test", "-c", "user.email=test@test.com", "commit", "-qm", "external", "--allow-empty")
-	states := tracker.Changes()
+	states, _ := tracker.Changes()
 	if len(states) != 1 {
 		t.Fatalf("expected an ordinary Git observation, got %v", states)
 	}

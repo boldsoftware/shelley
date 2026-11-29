@@ -63,10 +63,10 @@ type Config struct {
 	RecordWarning WarningRecordFunc
 	Logger        *slog.Logger
 	System        []llm.SystemContent
-	// GitTracker, if set, is checked for git state changes at the end of
-	// each turn, and OnGitStateChange is called with each change.
+	// GitTracker, if set, is checked for new commits at the end of each turn.
 	GitTracker       *gitstate.Tracker
 	OnGitStateChange GitStateChangeFunc
+	OnGitCheckout    GitStateChangeFunc
 	// ThinkingLevel, when non-default, is sent on every llm.Request the loop
 	// issues. Per-conversation override; ThinkingLevelDefault means "use the
 	// service default".
@@ -135,6 +135,7 @@ type Loop struct {
 	system           []llm.SystemContent
 	gitTracker       *gitstate.Tracker
 	onGitStateChange GitStateChangeFunc
+	onGitCheckout    GitStateChangeFunc
 	onToolProgress   llm.ToolProgressFunc
 	onStreamDelta    func(llm.StreamDelta)
 	onPublicProgress func(llm.PublicProgress)
@@ -172,6 +173,7 @@ func NewLoop(config Config) *Loop {
 		system:           config.System,
 		gitTracker:       config.GitTracker,
 		onGitStateChange: config.OnGitStateChange,
+		onGitCheckout:    config.OnGitCheckout,
 		onToolProgress:   config.OnToolProgress,
 		onStreamDelta:    config.OnStreamDelta,
 		onPublicProgress: config.OnPublicProgress,
@@ -516,15 +518,19 @@ func (l *Loop) hooks() Hooks {
 }
 
 func (l *Loop) checkGitStateChange(ctx context.Context) {
-	if l.gitTracker == nil || l.onGitStateChange == nil {
+	if l.gitTracker == nil {
 		return
 	}
-	for _, state := range l.gitTracker.Changes() {
-		l.logger.Debug("git state changed",
-			"worktree", state.Worktree,
-			"branch", state.Branch,
-			"commit", state.Commit)
-		l.onGitStateChange(ctx, state)
+	commits, checkouts := l.gitTracker.Changes()
+	if l.onGitCheckout != nil {
+		for _, state := range checkouts {
+			l.onGitCheckout(ctx, state)
+		}
+	}
+	if l.onGitStateChange != nil {
+		for _, state := range commits {
+			l.onGitStateChange(ctx, state)
+		}
 	}
 }
 

@@ -1146,6 +1146,7 @@ import {
 import ChunkHost from "./ChunkHost.vue";
 import { chunkMountKey } from "./chunkMount";
 import { collectReactions, messageUserContextKey, targetResolver } from "./messageUserContext";
+import { chatGitWorkspaceKey } from "./chatGitWorkspace";
 import { slackDirectoryKey } from "./slackDirectory";
 import { sameSlackDirectory, slackDirectory } from "../../utils/slack";
 import { storedSelectedCwd, storeSelectedCwd } from "../../utils/selectedCwd";
@@ -1361,6 +1362,34 @@ defineExpose({
 // proxies made every computed walking a large conversation track each field
 // it read, which dominated opening one.
 const messages = shallowRef<Message[]>([]);
+const chatGitWorkspace = shallowRef<{ path: string; machine: string } | null>(null);
+provide(chatGitWorkspaceKey, chatGitWorkspace);
+const hasGitInfo = computed(() => messages.value.some((message) => message.type === "gitinfo"));
+watch(
+  [
+    () => props.conversationId,
+    () => props.currentConversation?.cwd,
+    () => workspace.vmFor(props.conversationId)?.vm_name,
+    hasGitInfo,
+  ],
+  async ([conversationId, cwd, vmName, hasInfo], _, onCleanup) => {
+    chatGitWorkspace.value = null;
+    if (!conversationId || !cwd || !hasInfo) return;
+    let stale = false;
+    onCleanup(() => { stale = true; });
+    const machine = vmName ?? "";
+    try {
+      const { workspace: path } = await api.getRecentCheckouts(cwd, {
+        conversationId,
+        expectedMachine: machine,
+      });
+      if (!stale && path) chatGitWorkspace.value = { path, machine };
+    } catch (err) {
+      console.error("Failed to resolve chat workspace:", err);
+    }
+  },
+  { immediate: true },
+);
 // The TOC button shows once an opened conversation's messages are in; until
 // then a placeholder holds its place, so the readout beside it (the model
 // picker, whose panel may be open) doesn't shift when it shows. A saved

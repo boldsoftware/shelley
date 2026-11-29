@@ -21,7 +21,8 @@ func TestTracker(t *testing.T) {
 	wantChanges := func(want ...string) {
 		t.Helper()
 		var got []string
-		for _, state := range tracker.Changes() {
+		commits, _ := tracker.Changes()
+		for _, state := range commits {
 			got = append(got, state.Worktree+" "+state.Subject)
 		}
 		if !slices.Equal(got, want) {
@@ -87,12 +88,11 @@ func TestTracker(t *testing.T) {
 	tracker.Touch(cwd)()
 	wantChanges(cwd + " outside")
 
-	// Moving the working directory to a repository already reported in
-	// its current state reports nothing; moving it to a new one does.
+	// Visiting a repository doesn't announce an existing commit.
 	dir = other
 	wantChanges()
 	dir = newRepo(t, root, "fresh")
-	wantChanges(dir + " initial")
+	wantChanges()
 	dir = cwd
 	wantChanges()
 
@@ -122,6 +122,36 @@ func TestTracker(t *testing.T) {
 	}
 	release()
 	wantChanges()
+}
+
+func TestTrackerIgnoresCheckoutAndReset(t *testing.T) {
+	cwd := newRepo(t, t.TempDir(), "repo")
+	tracker := NewTracker(func() string { return cwd })
+	runGit(t, cwd, "switch", "-c", "feature")
+	commit := func() { runGit(t, cwd, "commit", "--allow-empty", "-m", "new") }
+	commit()
+	if got, _ := tracker.Changes(); len(got) != 1 || got[0].Branch != "feature" {
+		t.Fatalf("want the new commit on feature, got %v", got)
+	}
+	for _, args := range [][]string{
+		{"switch", "--detach", "HEAD^"},
+		{"switch", "feature"},
+		{"switch", "-c", "same-tip"},
+		{"reset", "--hard", "HEAD^"},
+		{"merge", "--ff-only", "feature"},
+		{"reset", "--hard", "HEAD^"},
+		{"cherry-pick", "--ff", "feature"},
+	} {
+		runGit(t, cwd, args...)
+		if got, _ := tracker.Changes(); len(got) > 0 {
+			t.Fatalf("git %v announced an existing commit: %v", args, got)
+		}
+	}
+	runGit(t, cwd, "reset", "--hard", "HEAD^")
+	runGit(t, cwd, "merge", "--no-ff", "--no-edit", "feature")
+	if got, _ := tracker.Changes(); len(got) != 1 || got[0].Branch != "same-tip" {
+		t.Fatalf("want the merge commit, got %v", got)
+	}
 }
 
 func newRepo(t *testing.T, root, name string) string {

@@ -14,16 +14,25 @@
       <button type="button" class="msg-commit-hash" title="Click to copy commit hash" @click="handleCopyHash">{{ shortCommitHash }}</button>
       <span class="msg-copy-status" aria-live="polite">{{ copied ? "Commit hash copied" : "" }}</span>
       <span v-if="worktree" ref="worktreeRef" class="msg-worktree" :title="worktree">{{ worktreeLabel }}</span>
-      <a v-if="canShowDiff" :href="diffHref" class="msg-diff-link" @click="onDiffLinkClick">Open Diff</a>
+    </div>
+    <div v-if="canShowDiff" class="msg-gitinfo-actions">
+      <span v-if="isChatWorkspace" class="msg-workspace-badge">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+          <path d="M2 4h4l1.5 2H14v6H2z" stroke-linejoin="round" />
+        </svg>
+        Chat workspace
+      </span>
+      <a :href="diffHref" class="msg-diff-link" @click="onDiffLinkClick">Open Diff</a>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { Message as MessageType } from "../../types";
 import { pathShortener } from "./gitGraph/shortenPaths";
 import { tildifyPath } from "../../utils/tildify";
+import { chatGitWorkspaceKey } from "./chatGitWorkspace";
 
 const props = defineProps<{
   message: MessageType;
@@ -62,6 +71,11 @@ const commitHash = computed(() => parsed.value.commitHash);
 const subject = computed(() => parsed.value.subject);
 const branch = computed(() => parsed.value.branch);
 const worktree = computed(() => parsed.value.worktree);
+const chatWorkspace = inject(chatGitWorkspaceKey, null);
+const isChatWorkspace = computed(() => {
+  const current = chatWorkspace?.value;
+  return !!current && current.path === worktree.value && current.machine === (parsed.value.machine ?? "");
+});
 const shortCommitHash = computed(() => commitHash.value?.slice(0, 8) ?? "");
 const worktreeRef = ref<HTMLElement | null>(null);
 const displayWorktree = computed(() => tildifyPath(worktree.value) || "");

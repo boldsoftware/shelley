@@ -229,7 +229,8 @@ func TestBashTouchesGitDirs(t *testing.T) {
 	wantChanges := func(want ...string) {
 		t.Helper()
 		var got []string
-		for _, state := range tracker.Changes() {
+		commits, _ := tracker.Changes()
+		for _, state := range commits {
 			got = append(got, state.Worktree+" "+state.Subject)
 		}
 		if !slices.Equal(got, want) {

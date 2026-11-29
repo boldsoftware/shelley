@@ -2753,6 +2753,9 @@ func (cm *ConversationManager) ensureLoopLocked(service llm.Service, modelID str
 		OnGitStateChange: func(ctx context.Context, state *gitstate.GitState) {
 			cm.recordGitStateChange(ctx, state)
 		},
+		OnGitCheckout: func(ctx context.Context, state *gitstate.GitState) {
+			cm.recordCheckout(ctx, "", state.Worktree)
+		},
 		OnToolProgress: func(progress llm.ToolProgress) {
 			if !cm.isCurrentLoopGeneration(generation) {
 				return
@@ -3114,7 +3117,7 @@ type GitInfoUserData struct {
 	Text     string `json:"text"` // Human-readable description
 }
 
-// recordGitStateChange creates a gitinfo message when git state changes.
+// recordGitStateChange creates a gitinfo message for a newly committed tip.
 // This message is visible to users in the UI but is not sent to the LLM.
 func (cm *ConversationManager) recordGitStateChange(ctx context.Context, state *gitstate.GitState) {
 	if state == nil || !state.IsRepo {
