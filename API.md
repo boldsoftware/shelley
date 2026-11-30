@@ -106,6 +106,8 @@ Unless noted, results exclude **archived** conversations.
 | `draft`, `draft_updated_at` | the composer's unsent text, in any conversation, and when it last changed (RFC 3339 to the millisecond, trailing zeros trimmed, so compare as times; each change stamps a later time; `null` until first saved). Non-empty text doesn't make a conversation a draft; only `is_draft` does |
 | `git_repo_root`, `git_worktree_root`, `git_commit`, `git_subject` | optional, from a cached HEAD lookup keyed by `cwd` |
 | `subagent_count` | number of subagent conversations whose `parent_conversation_id` matches this row |
+| `running_background_jobs` | number of this conversation's background jobs still running |
+| `subagents_working` | number of subagents, at any depth, that are working or have a running background job, counted in the same read as the row's `working`. Lets clients listing only top-level rows show a conversation busy while its own turn has ended; the patch stream updates it as subagents start and stop. Absent from older servers |
 | `preview`, `preview_updated_at` | the start (300 chars) of the agent's latest reply to the user, and that message's time (RFC 3339): the last text block, or the trimmed `text` of a `message_user`, `send_to_thread` or `send_to_channel` call, in the newest agent message with one; with `message_user` on, text blocks don't count. Empty until there is one |
 | `last_attention_at` | Server timestamp for the latest qualifying reply, error or directed notice, in Unix milliseconds. Absent until one arrives. |
 

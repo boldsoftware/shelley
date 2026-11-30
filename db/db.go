@@ -1008,6 +1008,9 @@ type ConversationListItem struct {
 	// RunningBackgroundJobs counts this conversation's backgrounded bash
 	// commands that have not exited.
 	RunningBackgroundJobs int64 `json:"running_background_jobs"`
+	// SubagentsWorking counts this conversation's subagents, at any depth,
+	// that are working or have running background jobs.
+	SubagentsWorking int64 `json:"subagents_working"`
 }
 
 type ConversationParticipant struct {
@@ -1068,9 +1071,24 @@ func splitPreviewPacked(packed string) (preview, updatedAt string) {
 	return llm.StripInlineCitationMarkers(packed[previewTimestampLen:]), packed[:previewTimestampLen]
 }
 
+// workingSubagents counts each conversation's busy subagents. Listing
+// queries call it in the read transaction that lists the conversations, so
+// the counts agree with their working flags.
+func workingSubagents(ctx context.Context, q *generated.Queries) (map[string]int64, error) {
+	rows, err := q.CountWorkingSubagents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	working := make(map[string]int64, len(rows))
+	for _, r := range rows {
+		working[r.ConversationID] = r.Working
+	}
+	return working, nil
+}
+
 // newConversationListItem assembles a list item from a conversation row and
 // the derived columns the list/search queries compute alongside it.
-func newConversationListItem(conv generated.Conversation, previewPacked string, maxSequenceID int64, participantsJSON string, subagentCount, runningBackgroundJobs int64) (ConversationListItem, error) {
+func newConversationListItem(conv generated.Conversation, previewPacked string, maxSequenceID int64, participantsJSON string, subagentCount, runningBackgroundJobs int64, working map[string]int64) (ConversationListItem, error) {
 	participants, err := decodeParticipants(participantsJSON)
 	if err != nil {
 		return ConversationListItem{}, err
@@ -1084,6 +1102,7 @@ func newConversationListItem(conv generated.Conversation, previewPacked string, 
 		Participants:          participants,
 		SubagentCount:         subagentCount,
 		RunningBackgroundJobs: runningBackgroundJobs,
+		SubagentsWorking:      working[conv.ConversationID],
 	}, nil
 }
 
@@ -1092,6 +1111,10 @@ func (db *DB) ListConversations(ctx context.Context, limit, offset int64) ([]Con
 	var items []ConversationListItem
 	err := db.pool.Rx(ctx, func(ctx context.Context, rx *Rx) error {
 		q := generated.New(rx.Conn())
+		working, err := workingSubagents(ctx, q)
+		if err != nil {
+			return err
+		}
 		rows, err := q.ListConversations(ctx, generated.ListConversationsParams{
 			Limit:  limit,
 			Offset: offset,
@@ -1101,7 +1124,7 @@ func (db *DB) ListConversations(ctx context.Context, limit, offset int64) ([]Con
 		}
 		items = make([]ConversationListItem, len(rows))
 		for i, r := range rows {
-			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs)
+			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, working)
 			if err != nil {
 				return err
 			}
@@ -1117,6 +1140,10 @@ func (db *DB) ListAllConversations(ctx context.Context, limit, offset int64) ([]
 	var items []ConversationListItem
 	err := db.pool.Rx(ctx, func(ctx context.Context, rx *Rx) error {
 		q := generated.New(rx.Conn())
+		working, err := workingSubagents(ctx, q)
+		if err != nil {
+			return err
+		}
 		rows, err := q.ListAllConversations(ctx, generated.ListAllConversationsParams{
 			Limit:  limit,
 			Offset: offset,
@@ -1126,7 +1153,7 @@ func (db *DB) ListAllConversations(ctx context.Context, limit, offset int64) ([]
 		}
 		items = make([]ConversationListItem, len(rows))
 		for i, r := range rows {
-			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs)
+			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, working)
 			if err != nil {
 				return err
 			}
@@ -1143,6 +1170,10 @@ func (db *DB) SearchConversations(ctx context.Context, query string, limit, offs
 	var items []ConversationListItem
 	err := db.pool.Rx(ctx, func(ctx context.Context, rx *Rx) error {
 		q := generated.New(rx.Conn())
+		working, err := workingSubagents(ctx, q)
+		if err != nil {
+			return err
+		}
 		rows, err := q.SearchConversations(ctx, generated.SearchConversationsParams{
 			Column1: queryPtr,
 			Limit:   limit,
@@ -1153,7 +1184,7 @@ func (db *DB) SearchConversations(ctx context.Context, query string, limit, offs
 		}
 		items = make([]ConversationListItem, len(rows))
 		for i, r := range rows {
-			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs)
+			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, working)
 			if err != nil {
 				return err
 			}
@@ -1170,6 +1201,10 @@ func (db *DB) SearchConversationsWithMessages(ctx context.Context, query string,
 	var items []ConversationListItem
 	err := db.pool.Rx(ctx, func(ctx context.Context, rx *Rx) error {
 		q := generated.New(rx.Conn())
+		working, err := workingSubagents(ctx, q)
+		if err != nil {
+			return err
+		}
 		rows, err := q.SearchConversationsWithMessages(ctx, generated.SearchConversationsWithMessagesParams{
 			Query:  queryPtr,
 			Limit:  limit,
@@ -1180,7 +1215,7 @@ func (db *DB) SearchConversationsWithMessages(ctx context.Context, query string,
 		}
 		items = make([]ConversationListItem, len(rows))
 		for i, r := range rows {
-			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs)
+			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, working)
 			if err != nil {
 				return err
 			}
@@ -1246,6 +1281,10 @@ func (db *DB) SearchConversationsFTS(ctx context.Context, query string, archived
 	var results []ConversationSearchResult
 	err := db.pool.Rx(ctx, func(ctx context.Context, rx *Rx) error {
 		q := generated.New(rx.Conn())
+		working, err := workingSubagents(ctx, q)
+		if err != nil {
+			return err
+		}
 		convs, err := q.SearchConversationsFTSList(ctx, generated.SearchConversationsFTSListParams{
 			Archived: archived,
 			SlugLike: &slugLike,
@@ -1259,7 +1298,7 @@ func (db *DB) SearchConversationsFTS(ctx context.Context, query string, archived
 		results = make([]ConversationSearchResult, len(convs))
 		convIDs := make([]string, len(convs))
 		for i, c := range convs {
-			item, err := newConversationListItem(c.Conversation, c.PreviewPacked, c.MaxSequenceID, c.ParticipantsJson, c.SubagentCount, c.RunningBackgroundJobs)
+			item, err := newConversationListItem(c.Conversation, c.PreviewPacked, c.MaxSequenceID, c.ParticipantsJson, c.SubagentCount, c.RunningBackgroundJobs, working)
 			if err != nil {
 				return err
 			}

@@ -149,6 +149,7 @@ type conversationWithStateForTS struct {
 	GitSubject              string                       `json:"git_subject,omitempty"`
 	SubagentCount           int64                        `json:"subagent_count"`
 	RunningBackgroundJobs   int64                        `json:"running_background_jobs"`
+	SubagentsWorking        int64                        `json:"subagents_working"`
 	Preview                 string                       `json:"preview,omitempty"`
 	PreviewUpdatedAt        string                       `json:"preview_updated_at,omitempty"`
 	SearchSnippet           string                       `json:"search_snippet,omitempty"`

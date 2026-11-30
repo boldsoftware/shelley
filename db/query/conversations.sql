@@ -611,3 +611,25 @@ SET next_prompt_suggestion = sqlc.arg('next_prompt_suggestion'),
     next_prompt_suggestion_seq = sqlc.arg('next_prompt_suggestion_seq')
 WHERE conversation_id = sqlc.arg('conversation_id')
   AND next_prompt_suggestion_seq <= sqlc.arg('next_prompt_suggestion_seq');
+
+-- name: CountWorkingSubagents :many
+-- For each conversation with busy subagents, how many: subagents, at any
+-- depth, that are working or have a running background job. Busy
+-- conversations ride idx_conversations_working and
+-- idx_background_jobs_running; each step up rides the primary key (the
+-- CROSS JOINs keep SQLite walking up from them, not scanning subagents).
+WITH RECURSIVE busy(id) AS (
+  SELECT conversation_id AS id FROM conversations WHERE agent_working
+  UNION
+  SELECT conversation_id AS id FROM background_jobs WHERE NOT exited
+), ancestors(busy_id, id) AS (
+  SELECT busy.id AS busy_id, c.parent_conversation_id AS id
+    FROM busy CROSS JOIN conversations c ON c.conversation_id = busy.id
+   WHERE c.parent_conversation_id IS NOT NULL
+  UNION
+  SELECT a.busy_id, c.parent_conversation_id AS id
+    FROM ancestors a CROSS JOIN conversations c ON c.conversation_id = a.id
+   WHERE c.parent_conversation_id IS NOT NULL
+)
+SELECT CAST(id AS TEXT) AS conversation_id, CAST(COUNT(*) AS INTEGER) AS working
+FROM ancestors GROUP BY id;

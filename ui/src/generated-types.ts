@@ -182,6 +182,7 @@ export interface ConversationWithStateForTS {
   git_subject?: string;
   subagent_count: number;
   running_background_jobs: number;
+  subagents_working: number;
   preview?: string;
   preview_updated_at?: string;
   search_snippet?: string;

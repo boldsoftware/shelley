@@ -35,6 +35,7 @@ function conversation(
     next_prompt_suggestion_seq: 0,
     next_prompt_quick_replies: "[]",
     running_background_jobs: 0,
+    subagents_working: 0,
     ...overrides,
   };
 }

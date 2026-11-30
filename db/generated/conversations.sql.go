@@ -161,6 +161,57 @@ func (q *Queries) CountConversationsByGeneration(ctx context.Context) ([]CountCo
 	return items, nil
 }
 
+const countWorkingSubagents = `-- name: CountWorkingSubagents :many
+WITH RECURSIVE busy(id) AS (
+  SELECT conversation_id AS id FROM conversations WHERE agent_working
+  UNION
+  SELECT conversation_id AS id FROM background_jobs WHERE NOT exited
+), ancestors(busy_id, id) AS (
+  SELECT busy.id AS busy_id, c.parent_conversation_id AS id
+    FROM busy CROSS JOIN conversations c ON c.conversation_id = busy.id
+   WHERE c.parent_conversation_id IS NOT NULL
+  UNION
+  SELECT a.busy_id, c.parent_conversation_id AS id
+    FROM ancestors a CROSS JOIN conversations c ON c.conversation_id = a.id
+   WHERE c.parent_conversation_id IS NOT NULL
+)
+SELECT CAST(id AS TEXT) AS conversation_id, CAST(COUNT(*) AS INTEGER) AS working
+FROM ancestors GROUP BY id
+`
+
+type CountWorkingSubagentsRow struct {
+	ConversationID string `json:"conversation_id"`
+	Working        int64  `json:"working"`
+}
+
+// For each conversation with busy subagents, how many: subagents, at any
+// depth, that are working or have a running background job. Busy
+// conversations ride idx_conversations_working and
+// idx_background_jobs_running; each step up rides the primary key (the
+// CROSS JOINs keep SQLite walking up from them, not scanning subagents).
+func (q *Queries) CountWorkingSubagents(ctx context.Context) ([]CountWorkingSubagentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, countWorkingSubagents)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountWorkingSubagentsRow{}
+	for rows.Next() {
+		var i CountWorkingSubagentsRow
+		if err := rows.Scan(&i.ConversationID, &i.Working); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createChannelConversation = `-- name: CreateChannelConversation :one
 INSERT INTO conversations (conversation_id, user_initiated, model, conversation_options, external_conversation_id, external_endpoint)
 VALUES (?, TRUE, ?, ?, ?, ?)

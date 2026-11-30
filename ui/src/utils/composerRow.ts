@@ -135,6 +135,7 @@ function placeholder(
     git_subject: sibling?.git_subject,
     subagent_count: 0,
     running_background_jobs: 0,
+    subagents_working: 0,
     preview: row.sent ?? undefined,
     max_sequence_id: 0,
   };
