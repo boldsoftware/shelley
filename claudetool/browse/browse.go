@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
@@ -188,6 +189,9 @@ func (b *BrowseTools) GetBrowserContext() (context.Context, error) {
 		chromedp.WithErrorf(log.Printf),
 		chromedp.WithBrowserOption(chromedp.WithDialTimeout(60*time.Second)),
 	)
+	documents := &navigationDocuments{changed: make(chan struct{}, 1)}
+	browserCtx = context.WithValue(browserCtx, navigationDocumentsKey{}, documents)
+	chromedp.ListenTarget(browserCtx, documents.observe)
 
 	// Set up event listeners for console logs, downloads, network, and tracing.
 	// All listeners are registered once at browser startup and gated by enable flags.
@@ -339,26 +343,11 @@ func (b *BrowseTools) handleBrowserEvent(ev any) {
 	case *browser.EventDownloadProgress:
 		b.handleDownloadProgress(e)
 	case *network.EventRequestWillBeSent:
-		b.networkMutex.Lock()
-		enabled := b.networkEnabled
-		b.networkMutex.Unlock()
-		if enabled {
-			b.captureNetworkRequest(e)
-		}
+		b.captureNetworkRequest(e)
 	case *network.EventResponseReceived:
-		b.networkMutex.Lock()
-		enabled := b.networkEnabled
-		b.networkMutex.Unlock()
-		if enabled {
-			b.captureNetworkResponse(e)
-		}
+		b.captureNetworkResponse(e)
 	case *network.EventLoadingFinished:
-		b.networkMutex.Lock()
-		enabled := b.networkEnabled
-		b.networkMutex.Unlock()
-		if enabled {
-			b.captureNetworkFinished(e)
-		}
+		b.captureNetworkFinished(e)
 	case *page.EventScreencastFrame:
 		b.handleScreencastFrame(e)
 	case *tracing.EventDataCollected:
@@ -383,11 +372,218 @@ func (b *BrowseTools) handleBrowserEvent(ev any) {
 
 // navigateInput is the input for the navigate action.
 type navigateInput struct {
-	URL     string `json:"url"`
-	Timeout string `json:"timeout,omitempty"`
+	Expression string
+	Await      *bool
+	URL        string `json:"url"`
+	Timeout    string `json:"timeout,omitempty"`
+}
+
+type navigationDocumentsKey struct{}
+
+type navigationDocument struct {
+	frame   cdp.FrameID
+	loader  cdp.LoaderID
+	world   string
+	commit  uint64
+	loaded  bool
+	invalid bool
+}
+
+type navigationDocuments struct {
+	mu      sync.Mutex
+	current navigationDocument
+	changed chan struct{}
+}
+
+func (d *navigationDocuments) observe(event any) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	current := &d.current
+	switch e := event.(type) {
+	case *page.EventFrameNavigated:
+		if e.Frame.ParentID != "" {
+			return
+		}
+		// Chromium reports the new loader before creating its main-world context.
+		*current = navigationDocument{frame: e.Frame.ID, loader: e.Frame.LoaderID, commit: current.commit + 1}
+	case *runtime.EventExecutionContextCreated:
+		var aux struct {
+			Default bool        `json:"isDefault"`
+			Frame   cdp.FrameID `json:"frameId"`
+		}
+		if json.Unmarshal(e.Context.AuxData, &aux) != nil || !aux.Default || aux.Frame == "" {
+			return
+		}
+		if current.frame == "" {
+			// Runtime is enabled on the initial blank tab before Page sends its lifecycle events.
+			current.frame = aux.Frame
+		}
+		if aux.Frame != current.frame || current.world != "" || current.invalid {
+			return
+		}
+		current.world = e.Context.UniqueID
+	case *runtime.EventExecutionContextsCleared:
+		if current.world == "" {
+			return
+		}
+		current.invalid = true
+	case *runtime.EventExecutionContextDestroyed:
+		if current.world == "" || current.world != e.ExecutionContextUniqueID {
+			return
+		}
+		current.invalid = true
+	case *page.EventDocumentOpened:
+		if e.Frame.ID != current.frame {
+			return
+		}
+		current.invalid = true
+	case *page.EventLifecycleEvent:
+		if e.FrameID != current.frame {
+			return
+		}
+		if e.Name == "commit" && current.commit == 0 {
+			current.loader = e.LoaderID
+		}
+		if e.Name == "load" && e.LoaderID == current.loader {
+			current.loaded = true
+		}
+	default:
+		return
+	}
+	d.signalChange()
+}
+
+func (d *navigationDocuments) signalChange() {
+	select {
+	case d.changed <- struct{}{}:
+	default:
+	}
+}
+
+func (d *navigationDocuments) snapshot() navigationDocument {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.current
+}
+
+type navigationLoadError string
+
+func (e navigationLoadError) Error() string { return "page load error " + string(e) }
+
+// watchDocumentRequests retains outcomes that may arrive before Page.navigate returns its loader.
+func watchDocumentRequests(ctx context.Context, changed func()) func(cdp.FrameID, cdp.LoaderID) (bool, error) {
+	type request struct {
+		frame   cdp.FrameID
+		loader  cdp.LoaderID
+		pending bool
+		err     error
+	}
+	requests := make(map[network.RequestID]request)
+	var mu sync.Mutex
+	complete := func(id network.RequestID, err error) {
+		if req, ok := requests[id]; ok {
+			req.pending, req.err = false, err
+			requests[id] = req
+			changed()
+		}
+	}
+	chromedp.ListenTarget(ctx, func(event any) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch e := event.(type) {
+		case *network.EventRequestWillBeSent:
+			if e.Type == network.ResourceTypeDocument && e.LoaderID != "" {
+				requests[e.RequestID] = request{frame: e.FrameID, loader: e.LoaderID, pending: true}
+				changed()
+			}
+		case *network.EventLoadingFinished:
+			complete(e.RequestID, nil)
+		case *network.EventLoadingFailed:
+			complete(e.RequestID, navigationLoadError(e.ErrorText))
+		}
+	})
+	return func(frame cdp.FrameID, loader cdp.LoaderID) (pending bool, err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, req := range requests {
+			if req.frame == frame && req.loader == loader {
+				if req.err != nil {
+					return false, req.err
+				}
+				pending = pending || req.pending
+			}
+		}
+		return pending, nil
+	}
+}
+
+func navigateDocument(ctx context.Context, url string) (navigationDocument, error) {
+	documents := ctx.Value(navigationDocumentsKey{}).(*navigationDocuments)
+	before := documents.snapshot()
+	eventsCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	requestOutcome := watchDocumentRequests(eventsCtx, documents.signalChange)
+	frame, loader, errorText, download, err := page.Navigate(url).Do(ctx)
+	if err != nil {
+		return navigationDocument{}, err
+	}
+	if errorText != "" {
+		return navigationDocument{}, fmt.Errorf("page load error %s", errorText)
+	}
+	if download {
+		return navigationDocument{}, fmt.Errorf("page load error net::ERR_ABORTED (download)")
+	}
+
+	for {
+		doc := documents.snapshot()
+		pending, err := requestOutcome(frame, loader)
+		if err != nil {
+			return navigationDocument{}, err
+		}
+		switch {
+		case loader == "":
+			// Same-document navigation has no new loader. Never adopt a newer document.
+			if doc.commit != before.commit || doc.frame != frame || doc.loader == "" ||
+				doc.loader != before.loader || doc.world == "" || doc.world != before.world || doc.invalid {
+				return navigationDocument{}, fmt.Errorf("navigation document changed")
+			}
+			return doc, nil
+		case doc.commit > before.commit:
+			if doc.commit != before.commit+1 || doc.frame != frame || doc.loader != loader || doc.invalid {
+				return navigationDocument{}, fmt.Errorf("navigation document changed")
+			}
+			// The lifecycle load event may precede the request's terminal event.
+			if doc.loaded && doc.world != "" && !pending {
+				return doc, nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return navigationDocument{}, ctx.Err()
+		case <-documents.changed:
+		}
+	}
+}
+
+func (d navigationDocument) evaluate(ctx context.Context, input evalInput, result *any) error {
+	tree, err := page.GetFrameTree().Do(ctx)
+	if err != nil {
+		return err
+	}
+	current := ctx.Value(navigationDocumentsKey{}).(*navigationDocuments).snapshot()
+	if d.world == "" || current.invalid || current.commit != d.commit || current.world != d.world ||
+		tree.Frame.ID != d.frame || tree.Frame.LoaderID != d.loader {
+		return fmt.Errorf("navigation document changed")
+	}
+	return evaluate(input, result, d.world).Do(ctx)
 }
 
 func (b *BrowseTools) navigateRun(ctx context.Context, input navigateInput) llm.ToolOut {
+	if input.Expression != "" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, parseTimeout(input.Timeout))
+		defer cancel()
+	}
 	b.downloadActionMu.Lock()
 	defer b.downloadActionMu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -395,30 +591,50 @@ func (b *BrowseTools) navigateRun(ctx context.Context, input navigateInput) llm.
 	}
 	generation := b.beginDownloadAction()
 
-	err := b.browserRun(ctx, input.Timeout, "", chromedp.Navigate(input.URL), chromedp.WaitReady("body"))
+	actions := []chromedp.Action{chromedp.Navigate(input.URL), chromedp.WaitReady("body")}
+	var result any
+	var loaded bool
+	if input.Expression != "" {
+		actions = []chromedp.Action{chromedp.ActionFunc(func(ctx context.Context) error {
+			doc, err := navigateDocument(ctx, input.URL)
+			if err != nil {
+				return err
+			}
+			if err := chromedp.WaitReady("body").Do(ctx); err != nil {
+				return err
+			}
+			loaded = true
+			return doc.evaluate(ctx, evalInput{Expression: input.Expression, Await: input.Await}, &result)
+		})}
+	}
+	err := b.browserRun(ctx, input.Timeout, "", actions...)
 	if err != nil {
+		if loaded {
+			return b.errorWithDownloads(fmt.Errorf("page loaded; expression failed: %w", err), generation)
+		}
 		// Navigation to download URLs fails with ERR_ABORTED, but the download may have succeeded.
 		// Wait briefly for download events to be processed, then check if we got any downloads.
-		if strings.Contains(err.Error(), "net::ERR_ABORTED") {
-			time.Sleep(500 * time.Millisecond)
+		if _, requestFailed := err.(navigationLoadError); !requestFailed && strings.Contains(err.Error(), "net::ERR_ABORTED") {
+			select {
+			case <-ctx.Done():
+				return b.errorWithDownloads(ctx.Err(), generation)
+			case <-time.After(500 * time.Millisecond):
+			}
 			downloads := b.GetRecentDownloads(generation)
 			if len(downloads) > 0 {
-				// Download succeeded - report it instead of error
-				var sb strings.Builder
-				sb.WriteString("Navigation triggered download(s):")
-				for _, d := range downloads {
-					if d.Error != "" {
-						sb.WriteString(fmt.Sprintf("\n  - %s (from %s): ERROR: %s", d.SuggestedFilename, d.URL, d.Error))
-					} else {
-						sb.WriteString(fmt.Sprintf("\n  - %s (from %s) saved to: %s", d.SuggestedFilename, d.URL, d.FinalPath))
-					}
-				}
-				return llm.ToolOut{LLMContent: llm.TextContent(sb.String())}
+				return llm.ToolOut{LLMContent: llm.TextContent("Navigation triggered download(s):" + formatDownloads(downloads))}
 			}
 		}
-		return llm.ErrorToolOut(err)
+		return b.errorWithDownloads(err, generation)
 	}
 
+	if input.Expression != "" {
+		message, err := evalMessage(result)
+		if err != nil {
+			return b.errorWithDownloads(fmt.Errorf("page loaded; expression failed: %w", err), generation)
+		}
+		return b.toolOutWithDownloads(message, generation)
+	}
 	return b.toolOutWithDownloads("done", generation)
 }
 
@@ -455,26 +671,30 @@ func (b *BrowseTools) evalRun(ctx context.Context, input evalInput) llm.ToolOut 
 	generation := b.beginDownloadAction()
 
 	var result any
-	var evalOps []chromedp.EvaluateOption
-
-	await := true
-	if input.Await != nil {
-		await = *input.Await
+	if err := b.browserRun(ctx, input.Timeout, "", evaluate(input, &result, "")); err != nil {
+		return b.errorWithDownloads(err, generation)
 	}
-	if await {
-		evalOps = append(evalOps, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		})
+	message, err := evalMessage(result)
+	if err != nil {
+		return b.errorWithDownloads(err, generation)
 	}
+	return b.toolOutWithDownloads(message, generation)
+}
 
-	if err := b.browserRun(ctx, input.Timeout, "", chromedp.Evaluate(input.Expression, &result, evalOps...)); err != nil {
-		return llm.ErrorToolOut(err)
-	}
+func evaluate(input evalInput, result *any, world string) chromedp.EvaluateAction {
+	return chromedp.Evaluate(input.Expression, result, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+		if world != "" {
+			p = p.WithUniqueContextID(world)
+		}
+		return p.WithAwaitPromise(input.Await == nil || *input.Await)
+	})
+}
 
+func evalMessage(result any) (string, error) {
 	// Return the result as JSON
 	response, err := json.Marshal(result)
 	if err != nil {
-		return llm.ErrorfToolOut("failed to marshal response: %w", err)
+		return "", fmt.Errorf("failed to marshal response: %w", err)
 	}
 
 	// If output exceeds threshold, write to file
@@ -482,15 +702,15 @@ func (b *BrowseTools) evalRun(ctx context.Context, input evalInput) llm.ToolOut 
 		filename := fmt.Sprintf("js_result_%s.json", uuid.New().String()[:8])
 		filePath := filepath.Join(ConsoleLogsDir, filename)
 		if err := os.WriteFile(filePath, response, 0o644); err != nil {
-			return llm.ErrorfToolOut("failed to write JS result to file: %w", err)
+			return "", fmt.Errorf("failed to write JS result to file: %w", err)
 		}
-		return b.toolOutWithDownloads(fmt.Sprintf(
+		return fmt.Sprintf(
 			"JavaScript result (%d bytes) written to: %s\nUse `cat %s` to view the full content.",
 			len(response), filePath, filePath,
-		), generation)
+		), nil
 	}
 
-	return b.toolOutWithDownloads("<javascript_result>"+string(response)+"</javascript_result>", generation)
+	return "<javascript_result>" + string(response) + "</javascript_result>", nil
 }
 
 type screenshotInput struct {
@@ -628,7 +848,7 @@ func (b *BrowseTools) CombinedTool() *llm.Tool {
 Signatures show accepted parameters; ? marks optional fields. Types and defaults
 are in the schema.
 
-- navigate(url, timeout?): load a page and wait for it.
+- navigate(url, expression?, await?, timeout?): load a page and wait for it. When expression is provided, evaluate that JavaScript on the loaded page and return its result; await defaults to true. Return an object for several checks, e.g. ({url: location.href, title: document.title}).
 - eval(expression, await?, timeout?): run JavaScript in the page, e.g. to click,
   type, read, scroll, or wait for selectors.
 - resize(width, height, timeout?): set viewport size.
@@ -677,11 +897,11 @@ examples as needed, use emulate_help, network_help, accessibility_help, or profi
 			},
 			"expression": {
 				"type": "string",
-				"description": "JavaScript expression to evaluate (eval action)"
+				"description": "JavaScript expression to evaluate (required for eval; optional after navigate loads the page)"
 			},
 			"await": {
 				"type": "boolean",
-				"description": "Wait for promises to resolve (eval action, default true)"
+				"description": "Wait for promises to resolve (eval or navigate with expression, default true)"
 			},
 			"width": {
 				"type": "integer",
@@ -861,7 +1081,7 @@ type combinedInput struct {
 func (b *BrowseTools) runCombined(ctx context.Context, input combinedInput) llm.ToolOut {
 	switch input.Action {
 	case "navigate":
-		return b.navigateRun(ctx, navigateInput{URL: input.URL, Timeout: input.Timeout})
+		return b.navigateRun(ctx, navigateInput{URL: input.URL, Timeout: input.Timeout, Expression: input.Expression, Await: input.Await})
 	case "eval":
 		return b.evalRun(ctx, evalInput{Expression: input.Expression, Timeout: input.Timeout, Await: input.Await})
 	case "resize":
@@ -931,9 +1151,9 @@ func (b *BrowseTools) runCombined(ctx context.Context, input combinedInput) llm.
 	case "network_help":
 		return b.networkHelpRun()
 	case "network_enable":
-		return b.networkEnableRun(ctx, input.Timeout)
+		return b.networkEnableRun()
 	case "network_disable":
-		return b.networkDisableRun(ctx, input.Timeout)
+		return b.networkDisableRun()
 	case "network_get_log":
 		return b.networkGetLogRun(input.Limit, input.Filter)
 	case "network_clear":
@@ -1093,7 +1313,11 @@ func parseTimeout(timeout string) time.Duration {
 }
 
 func browserActionContext(toolCtx, browserCtx context.Context, timeout string) (context.Context, context.CancelFunc) {
-	actionCtx, cancel := context.WithTimeout(browserCtx, parseTimeout(timeout))
+	deadline := time.Now().Add(parseTimeout(timeout))
+	if toolDeadline, ok := toolCtx.Deadline(); ok && toolDeadline.Before(deadline) {
+		deadline = toolDeadline
+	}
+	actionCtx, cancel := context.WithDeadline(browserCtx, deadline)
 	stop := context.AfterFunc(toolCtx, cancel)
 	return actionCtx, func() {
 		stop()
@@ -1114,6 +1338,11 @@ func (b *BrowseTools) browserRun(ctx context.Context, timeout, failMsg string, a
 	actionCtx, cancel := browserActionContext(ctx, browserCtx, timeout)
 	defer cancel()
 	if err := chromedp.Run(actionCtx, append([]chromedp.Action{b.syncMedia()}, actions...)...); err != nil {
+		if toolErr := ctx.Err(); toolErr != nil {
+			err = toolErr
+		} else if actionErr := actionCtx.Err(); actionErr != nil {
+			err = actionErr
+		}
 		if failMsg != "" {
 			return fmt.Errorf("%s: %w", failMsg, err)
 		}
@@ -1233,13 +1462,21 @@ func (b *BrowseTools) GetRecentDownloads(generation uint64) []*DownloadInfo {
 // the current browser action.
 func (b *BrowseTools) toolOutWithDownloads(message string, generation uint64) llm.ToolOut {
 	downloads := b.GetRecentDownloads(generation)
-	if len(downloads) == 0 {
-		return llm.ToolOut{LLMContent: llm.TextContent(message)}
+	if len(downloads) != 0 {
+		message += "\n\nDownloads completed:" + formatDownloads(downloads)
 	}
+	return llm.ToolOut{LLMContent: llm.TextContent(message)}
+}
 
+func (b *BrowseTools) errorWithDownloads(err error, generation uint64) llm.ToolOut {
+	if downloads := b.GetRecentDownloads(generation); len(downloads) != 0 {
+		err = fmt.Errorf("%w\n\nDownloads completed:%s", err, formatDownloads(downloads))
+	}
+	return llm.ErrorToolOut(err)
+}
+
+func formatDownloads(downloads []*DownloadInfo) string {
 	var sb strings.Builder
-	sb.WriteString(message)
-	sb.WriteString("\n\nDownloads completed:")
 	for _, d := range downloads {
 		if d.Error != "" {
 			sb.WriteString(fmt.Sprintf("\n  - %s (from %s): ERROR: %s", d.SuggestedFilename, d.URL, d.Error))
@@ -1247,7 +1484,7 @@ func (b *BrowseTools) toolOutWithDownloads(message string, generation uint64) ll
 			sb.WriteString(fmt.Sprintf("\n  - %s (from %s) saved to: %s", d.SuggestedFilename, d.URL, d.FinalPath))
 		}
 	}
-	return llm.ToolOut{LLMContent: llm.TextContent(sb.String())}
+	return sb.String()
 }
 
 type recentConsoleLogsInput struct {

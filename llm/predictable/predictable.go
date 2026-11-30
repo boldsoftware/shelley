@@ -1362,7 +1362,11 @@ func (s *Service) makeToolSmorgasbordResponse(inputTokens uint64) *llm.Response 
 	})
 
 	// browser: navigate action
-	navigateInput, _ := json.Marshal(map[string]string{"action": "navigate", "url": "https://example.com"})
+	navigateInput, _ := json.Marshal(map[string]string{
+		"action":     "navigate",
+		"url":        "https://example.com",
+		"expression": "({url: location.href, title: document.title})",
+	})
 	content = append(content, llm.Content{
 		ID:        fmt.Sprintf("tool_navigate_%d", (baseNano+5)%1000),
 		Type:      llm.ContentTypeToolUse,

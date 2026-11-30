@@ -38,6 +38,9 @@ func timeToSeconds(t time.Time) float64 {
 func (b *BrowseTools) captureNetworkRequest(e *network.EventRequestWillBeSent) {
 	b.networkMutex.Lock()
 	defer b.networkMutex.Unlock()
+	if !b.networkEnabled {
+		return
+	}
 
 	req := &NetworkRequest{
 		RequestID: string(e.RequestID),
@@ -62,6 +65,9 @@ func (b *BrowseTools) captureNetworkRequest(e *network.EventRequestWillBeSent) {
 func (b *BrowseTools) captureNetworkResponse(e *network.EventResponseReceived) {
 	b.networkMutex.Lock()
 	defer b.networkMutex.Unlock()
+	if !b.networkEnabled {
+		return
+	}
 
 	for i := len(b.networkRequests) - 1; i >= 0; i-- {
 		if b.networkRequests[i].RequestID == string(e.RequestID) {
@@ -79,6 +85,9 @@ func (b *BrowseTools) captureNetworkResponse(e *network.EventResponseReceived) {
 func (b *BrowseTools) captureNetworkFinished(e *network.EventLoadingFinished) {
 	b.networkMutex.Lock()
 	defer b.networkMutex.Unlock()
+	if !b.networkEnabled {
+		return
+	}
 
 	for i := len(b.networkRequests) - 1; i >= 0; i-- {
 		if b.networkRequests[i].RequestID == string(e.RequestID) {
@@ -93,9 +102,8 @@ func (b *BrowseTools) networkHelpRun() llm.ToolOut {
 	help := `browser network monitoring — actions on the browser tool.
 
 Actions (pass as the browser tool's "action"):
-  network_enable    — Start capturing network requests. Sets up listeners for
-              HTTP requests, responses, and loading events. Call this before
-              navigating to the page you want to monitor.
+  network_enable    — Start recording network requests, responses, and loading
+              events. Call this before navigating to the page you want to monitor.
 
   network_disable   — Stop capturing network requests. Previously captured
               requests are retained until cleared.
@@ -124,43 +132,24 @@ Typical workflow:
 	return llm.ToolOut{LLMContent: llm.TextContent(help)}
 }
 
-func (b *BrowseTools) networkEnableRun(ctx context.Context, timeout string) llm.ToolOut {
+// chromedp enables the Network domain for navigation; this only gates logging.
+func (b *BrowseTools) networkEnableRun() llm.ToolOut {
 	b.networkMutex.Lock()
-	alreadyEnabled := b.networkEnabled
-	b.networkMutex.Unlock()
-
-	if alreadyEnabled {
+	defer b.networkMutex.Unlock()
+	if b.networkEnabled {
 		return llm.ToolOut{LLMContent: llm.TextContent("Network monitoring is already enabled.")}
 	}
-
-	if err := b.browserRun(ctx, timeout, "failed to enable network monitoring", network.Enable()); err != nil {
-		return llm.ErrorToolOut(err)
-	}
-
-	b.networkMutex.Lock()
 	b.networkEnabled = true
-	b.networkMutex.Unlock()
-
 	return llm.ToolOut{LLMContent: llm.TextContent("Network monitoring enabled. Requests will be captured.")}
 }
 
-func (b *BrowseTools) networkDisableRun(ctx context.Context, timeout string) llm.ToolOut {
+func (b *BrowseTools) networkDisableRun() llm.ToolOut {
 	b.networkMutex.Lock()
-	wasEnabled := b.networkEnabled
-	b.networkMutex.Unlock()
-
-	if !wasEnabled {
+	defer b.networkMutex.Unlock()
+	if !b.networkEnabled {
 		return llm.ToolOut{LLMContent: llm.TextContent("Network monitoring is already disabled.")}
 	}
-
-	if err := b.browserRun(ctx, timeout, "failed to disable network monitoring", network.Disable()); err != nil {
-		return llm.ErrorToolOut(err)
-	}
-
-	b.networkMutex.Lock()
 	b.networkEnabled = false
-	b.networkMutex.Unlock()
-
 	return llm.ToolOut{LLMContent: llm.TextContent("Network monitoring disabled.")}
 }
 

@@ -255,6 +255,43 @@ func TestBrowserInitialization(t *testing.T) {
 }
 
 // TestNavigateTool verifies that the navigate action works correctly
+func TestNavigateExpression(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping browser integration in short mode")
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/redirect" {
+			http.Redirect(w, r, "/final", http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, "<title>Ready</title><button>Save</button>")
+	}))
+	defer server.Close()
+	tools := NewBrowseTools(t.Context(), 0)
+	defer tools.Close()
+	tool := tools.CombinedTool()
+	run := func(url, expr string) llm.ToolOut {
+		t.Helper()
+		input, err := json.Marshal(map[string]string{"action": "navigate", "url": url, "expression": expr})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tool.Run(t.Context(), input)
+	}
+	out := run(server.URL+"/redirect", `Promise.resolve({path:location.pathname,title:document.title})`)
+	if out.Error != nil && browserUnavailable(out.Error.Error()) {
+		t.Skipf("browser unavailable: %v", out.Error)
+	}
+	if out.Error != nil || !strings.Contains(out.LLMContent[0].Text, `{"path":"/final","title":"Ready"}`) {
+		t.Fatalf("unexpected inspection: %+v", out)
+	}
+	out = run(server.URL, `throw new Error('inspection sentinel')`)
+	if out.Error == nil || !strings.Contains(out.Error.Error(), "page loaded; expression failed") || !strings.Contains(out.Error.Error(), "inspection sentinel") {
+		t.Fatalf("unexpected evaluation failure: %+v", out)
+	}
+}
+
 func TestNavigateTool(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping navigate tool test in short mode")
