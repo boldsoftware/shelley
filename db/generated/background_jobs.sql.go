@@ -55,7 +55,7 @@ func (q *Queries) InsertBackgroundJob(ctx context.Context, arg InsertBackgroundJ
 }
 
 const listRunningBackgroundJobs = `-- name: ListRunningBackgroundJobs :many
-SELECT job_id, conversation_id, tool_use_id, command, pid, process_start_time, log_path, exit_path, started_at, notified, exited FROM background_jobs WHERE conversation_id = ? AND NOT exited ORDER BY started_at
+SELECT job_id, conversation_id, tool_use_id, command, pid, process_start_time, log_path, exit_path, started_at, notified, exited, stopped_by_user FROM background_jobs WHERE conversation_id = ? AND NOT exited ORDER BY started_at
 `
 
 func (q *Queries) ListRunningBackgroundJobs(ctx context.Context, conversationID string) ([]BackgroundJob, error) {
@@ -79,6 +79,7 @@ func (q *Queries) ListRunningBackgroundJobs(ctx context.Context, conversationID 
 			&i.StartedAt,
 			&i.Notified,
 			&i.Exited,
+			&i.StoppedByUser,
 		); err != nil {
 			return nil, err
 		}
@@ -94,7 +95,7 @@ func (q *Queries) ListRunningBackgroundJobs(ctx context.Context, conversationID 
 }
 
 const listUnfinishedBackgroundJobs = `-- name: ListUnfinishedBackgroundJobs :many
-SELECT job_id, conversation_id, tool_use_id, command, pid, process_start_time, log_path, exit_path, started_at, notified, exited FROM background_jobs WHERE NOT exited OR NOT notified ORDER BY started_at
+SELECT job_id, conversation_id, tool_use_id, command, pid, process_start_time, log_path, exit_path, started_at, notified, exited, stopped_by_user FROM background_jobs WHERE NOT exited OR NOT notified ORDER BY started_at
 `
 
 func (q *Queries) ListUnfinishedBackgroundJobs(ctx context.Context) ([]BackgroundJob, error) {
@@ -118,6 +119,7 @@ func (q *Queries) ListUnfinishedBackgroundJobs(ctx context.Context) ([]Backgroun
 			&i.StartedAt,
 			&i.Notified,
 			&i.Exited,
+			&i.StoppedByUser,
 		); err != nil {
 			return nil, err
 		}
@@ -133,15 +135,28 @@ func (q *Queries) ListUnfinishedBackgroundJobs(ctx context.Context) ([]Backgroun
 }
 
 const markBackgroundJobExited = `-- name: MarkBackgroundJobExited :one
-UPDATE background_jobs SET exited = TRUE WHERE job_id = ? AND NOT exited RETURNING notified
+UPDATE background_jobs SET exited = TRUE WHERE job_id = ? AND NOT exited RETURNING job_id, conversation_id, tool_use_id, command, pid, process_start_time, log_path, exit_path, started_at, notified, exited, stopped_by_user
 `
 
 // No row means the job was already marked exited.
-func (q *Queries) MarkBackgroundJobExited(ctx context.Context, jobID string) (bool, error) {
+func (q *Queries) MarkBackgroundJobExited(ctx context.Context, jobID string) (BackgroundJob, error) {
 	row := q.db.QueryRowContext(ctx, markBackgroundJobExited, jobID)
-	var notified bool
-	err := row.Scan(&notified)
-	return notified, err
+	var i BackgroundJob
+	err := row.Scan(
+		&i.JobID,
+		&i.ConversationID,
+		&i.ToolUseID,
+		&i.Command,
+		&i.Pid,
+		&i.ProcessStartTime,
+		&i.LogPath,
+		&i.ExitPath,
+		&i.StartedAt,
+		&i.Notified,
+		&i.Exited,
+		&i.StoppedByUser,
+	)
+	return i, err
 }
 
 const markBackgroundJobNotified = `-- name: MarkBackgroundJobNotified :exec
@@ -152,4 +167,36 @@ UPDATE background_jobs SET notified = TRUE, exited = TRUE WHERE job_id = ?
 func (q *Queries) MarkBackgroundJobNotified(ctx context.Context, jobID string) error {
 	_, err := q.db.ExecContext(ctx, markBackgroundJobNotified, jobID)
 	return err
+}
+
+const stopBackgroundJob = `-- name: StopBackgroundJob :one
+UPDATE background_jobs SET stopped_by_user = TRUE
+WHERE conversation_id = ? AND job_id = ? AND NOT exited RETURNING job_id, conversation_id, tool_use_id, command, pid, process_start_time, log_path, exit_path, started_at, notified, exited, stopped_by_user
+`
+
+type StopBackgroundJobParams struct {
+	ConversationID string `json:"conversation_id"`
+	JobID          string `json:"job_id"`
+}
+
+// Marks a running job stopped by the user, in the transaction that signals
+// it, so its exit notice says so. No row means no such running job.
+func (q *Queries) StopBackgroundJob(ctx context.Context, arg StopBackgroundJobParams) (BackgroundJob, error) {
+	row := q.db.QueryRowContext(ctx, stopBackgroundJob, arg.ConversationID, arg.JobID)
+	var i BackgroundJob
+	err := row.Scan(
+		&i.JobID,
+		&i.ConversationID,
+		&i.ToolUseID,
+		&i.Command,
+		&i.Pid,
+		&i.ProcessStartTime,
+		&i.LogPath,
+		&i.ExitPath,
+		&i.StartedAt,
+		&i.Notified,
+		&i.Exited,
+		&i.StoppedByUser,
+	)
+	return i, err
 }

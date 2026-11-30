@@ -376,7 +376,8 @@ function tidyLabel(s: string): string {
     .trim();
 }
 
-// A finished background job reads as its command; failures and losses say so.
+// A finished background job reads as its command; stops, failures and losses
+// say so.
 function backgroundJobLabel(message: Message, content: LLMContent[]): string | null {
   const source = messageSource(message.user_data);
   if (!source || !("backgroundJobId" in source)) return null;
@@ -384,6 +385,7 @@ function backgroundJobLabel(message: Message, content: LLMContent[]): string | n
   const outcome = source.outcome ?? parseLegacyBackgroundJobNotice(text, source.backgroundJobId);
   if (!outcome) return null;
   const command = outcome.command.trim().split("\n")[0];
+  if (outcome.stoppedByUser) return `${command} · stopped`;
   if (outcome.exitCode === null) return `${command} · lost`;
   return outcome.exitCode === 0 ? command : `${command} · exit ${outcome.exitCode}`;
 }

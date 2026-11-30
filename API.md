@@ -208,7 +208,22 @@ These timestamps are private to the requesting identity.
   working transcription also stops its hidden child.
 - `POST /api/conversation/<id>/retry-queued?queued_id=<id>` — retry a failed
   queued transcription in place.
-- `POST /api/conversation/<id>/cancel` — interrupt the running loop.
+- `POST /api/conversation/<id>/cancel` — interrupt the running loop. This is
+  the only way to stop a bash command still in the foreground; once it moves
+  to the background, stop it alone with the kill endpoint below. A queued
+  message moves a running command to the background within seconds.
+- `GET /api/conversation/<id>/background-jobs` — the conversation's running
+  background jobs (bash commands that outlived their tool call), oldest first:
+  `[{job_id, command, tail, started_at}]`.
+- `POST /api/conversation/<id>/background-jobs/<job_id>/kill` — stop a
+  running job: `SIGTERM` to its process group, then `204`. `404` if it isn't
+  running; `500` if it can't be signalled, which leaves it running. A job
+  found already gone is reported now, also with `204`. Each job's exit
+  reaches the conversation as a user message whose `user_data` has
+  `background_job_id`, `command`, `exit_code` (absent if the job left no exit
+  status), `duration`, `log_path` and `tail`. A job stopped through this
+  endpoint also has `stopped_by_user: true`, and its text tells the agent the
+  user stopped it and not to restart it unless asked.
 - `POST /api/conversation/<id>/archive` / `unarchive`.
 - `POST /api/conversation/<id>/hooks` — register an end-of-turn webhook.
 - `POST /api/conversation/<id>/tags` — replace the conversation's tag list.

@@ -89,6 +89,19 @@ assert.deepEqual(messageSource(lost), {
   },
 });
 
+// A job the user stopped says so.
+assert.deepEqual(messageSource({ ...finished, exit_code: 143, stopped_by_user: true }), {
+  backgroundJobId: "1a2b3c4d",
+  outcome: {
+    command: "make test",
+    exitCode: 143,
+    duration: "18s",
+    logPath: "/tmp/shelley-jobs/1a2b3c4d.log",
+    tail: "FAIL",
+    stoppedByUser: true,
+  },
+});
+
 // Notices recorded before outcomes were structured must render as the same
 // bash card, with their output kept verbatim (including newlines).
 assert.deepEqual(

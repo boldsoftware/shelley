@@ -321,6 +321,22 @@ func TestBackgroundJobRecovery(t *testing.T) {
 	})
 }
 
+// A job the user stopped says so, whatever its exit status.
+func TestBackgroundJobStoppedByUserNotice(t *testing.T) {
+	dir := t.TempDir()
+	job := BackgroundJob{ID: "j", Command: "make", LogPath: filepath.Join(dir, "j.log"), ExitPath: filepath.Join(dir, "j.exit"), StartedAt: time.Now(), StoppedByUser: true}
+	const logPart = ". Log: "
+	if got := job.Outcome().Notice(); !strings.HasPrefix(got, "Background job j was stopped by the user (no exit status)"+logPart) {
+		t.Errorf("lost notice = %q", got)
+	}
+	if err := os.WriteFile(job.ExitPath, []byte("143\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := job.Outcome().Notice(); !strings.HasPrefix(got, "Background job j was stopped by the user (exit 143, ") || !strings.Contains(got, logPart) {
+		t.Errorf("exited notice = %q", got)
+	}
+}
+
 func TestBackgroundJobKill(t *testing.T) {
 	t.Run("reused PID", func(t *testing.T) {
 		job := BackgroundJob{PID: os.Getpid(), StartTime: 1}

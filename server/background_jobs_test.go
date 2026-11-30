@@ -77,7 +77,7 @@ func TestBashBackgroundJobNotifiesConversation(t *testing.T) {
 		t.Errorf("notice = %q", notice.Text)
 	}
 	if notice.Command != "echo started; read -r _ < "+gate+"; echo finished" || notice.ExitCode == nil || *notice.ExitCode != 0 ||
-		notice.Duration == "" || notice.LogPath == "" || notice.Tail != "started\nfinished" {
+		notice.Duration == "" || notice.LogPath == "" || notice.Tail != "started\nfinished" || notice.StoppedByUser {
 		t.Errorf("notice = %+v", notice)
 	}
 	// The notice starts a turn in which the model sees it attributed.
@@ -181,6 +181,16 @@ func TestBackgroundJobRecoveryAfterRestart(t *testing.T) {
 	if err := os.Remove(lost.job.ExitPath); err != nil {
 		t.Fatal(err)
 	}
+	// Stopped by the user, then exited.
+	stopped, gate := start("stopped-output")
+	if err := database.QueriesTx(t.Context(), func(q *generated.Queries) error {
+		_, err := q.StopBackgroundJob(t.Context(), generated.StopBackgroundJobParams{ConversationID: id, JobID: stopped.job.ID})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	release(gate)
+	<-stopped.exited
 	running, runningGate := start("running-output")
 	// Seen to exit but not reported, so not watched again. (Its process is in
 	// fact still running, which shows that.)
@@ -206,13 +216,13 @@ func TestBackgroundJobRecoveryAfterRestart(t *testing.T) {
 	}
 	// What the previous process recorded is all there is to know: the
 	// conversation list counts each job as running until it is seen to exit.
-	if n := listedRunningJobs(t, server, id); n != 3 {
-		t.Fatalf("listed %d running jobs before recovery, want 3", n)
+	if n := listedRunningJobs(t, server, id); n != 4 {
+		t.Fatalf("listed %d running jobs before recovery, want 4", n)
 	}
 	if err := server.recoverBackgroundJobs(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 10*time.Second, func() bool { return len(backgroundJobNotices(t, database, id)) == 3 })
+	waitFor(t, 10*time.Second, func() bool { return len(backgroundJobNotices(t, database, id)) == 4 })
 	if noticeFor(unreported.job).Text == "" {
 		t.Error("no notice for the job seen to exit")
 	}
@@ -224,6 +234,9 @@ func TestBackgroundJobRecoveryAfterRestart(t *testing.T) {
 	}
 	if got := noticeFor(lost.job); !strings.Contains(got.Text, "lost (host rebooted or killed)") || got.ExitCode != nil || got.Duration != "" || got.Tail != "lost-output" {
 		t.Errorf("lost notice = %+v", got)
+	}
+	if got := noticeFor(stopped.job); !got.StoppedByUser || !strings.Contains(got.Text, "was stopped by the user (exit 0, ") {
+		t.Errorf("stopped notice = %+v", got)
 	}
 
 	release(runningGate)
@@ -241,8 +254,8 @@ func TestBackgroundJobRecoveryAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForIdle(t, server, id)
-	if n := len(backgroundJobNotices(t, database, id)); n != 4 {
-		t.Fatalf("%d notices, want 4", n)
+	if n := len(backgroundJobNotices(t, database, id)); n != 5 {
+		t.Fatalf("%d notices, want 5", n)
 	}
 }
 
@@ -340,7 +353,9 @@ func TestBackgroundJobsListedAndKilled(t *testing.T) {
 	}
 	waitForListJobCount(t, next, 0)
 	waitFor(t, 10*time.Second, func() bool { return len(backgroundJobNotices(t, database, id)) == 1 })
-	if notice := backgroundJobNotices(t, database, id)[0]; notice.BackgroundJobID != job.JobID || !strings.Contains(notice.Text, "finished: exit 143") {
+	// The job's exit, seen by its watcher, still says the user stopped it.
+	if notice := backgroundJobNotices(t, database, id)[0]; notice.BackgroundJobID != job.JobID || !notice.StoppedByUser ||
+		!strings.Contains(notice.Text, "was stopped by the user (exit 143, ") || notice.ExitCode == nil || *notice.ExitCode != 143 {
 		t.Errorf("notice = %+v", notice)
 	}
 
@@ -356,8 +371,9 @@ func TestBackgroundJobsListedAndKilled(t *testing.T) {
 	}
 }
 
-// A job whose PID now names another process is never signalled; stopping
-// it reports it lost, once.
+// A job whose PID now names another process is never signalled. Stopping
+// it still reports, once, that the user stopped it, so the agent doesn't
+// rerun a job the user wanted gone.
 func TestKillBackgroundJobWithReusedPID(t *testing.T) {
 	server, database, _ := newTestServer(t)
 	defer stopActiveConversationLoops(server)
@@ -390,7 +406,7 @@ func TestKillBackgroundJobWithReusedPID(t *testing.T) {
 	waitFor(t, 10*time.Second, func() bool { return len(backgroundJobNotices(t, database, id)) > 0 })
 	waitForIdle(t, server, id)
 	notices := backgroundJobNotices(t, database, id)
-	if len(notices) != 1 || !strings.Contains(notices[0].Text, "lost") {
-		t.Fatalf("notices = %+v, want one lost notice", notices)
+	if len(notices) != 1 || !notices[0].StoppedByUser || !strings.Contains(notices[0].Text, "was stopped by the user (no exit status)") {
+		t.Fatalf("notices = %+v, want one stopped notice", notices)
 	}
 }

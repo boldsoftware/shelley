@@ -5,7 +5,7 @@
   <BashTool
     :tool-input="{ command: source.checkIn?.command ?? outcome?.command ?? '' }"
     :tool-result="[{ ID: '', Type: 2, Text: outcome?.tail ?? text }]"
-    :has-error="!!outcome && outcome.exitCode !== 0"
+    :has-error="returnState === 'failed' || returnState === 'lost'"
     :return-state="returnState"
   />
 </template>
@@ -24,9 +24,11 @@ const outcome = computed(
     props.source.outcome ??
     parseLegacyBackgroundJobNotice(props.text, props.source.backgroundJobId),
 );
-const returnState = computed<"finished" | "failed" | "lost" | "running" | "unknown">(() => {
+type ReturnState = "finished" | "failed" | "lost" | "stopped" | "running" | "unknown";
+const returnState = computed<ReturnState>(() => {
   if (props.source.checkIn) return "running";
   if (!outcome.value) return "unknown";
+  if (outcome.value.stoppedByUser) return "stopped";
   if (outcome.value.exitCode === null) return "lost";
   return outcome.value.exitCode === 0 ? "finished" : "failed";
 });

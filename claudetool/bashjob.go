@@ -35,6 +35,9 @@ type BackgroundJob struct {
 	LogPath   string
 	ExitPath  string
 	StartedAt time.Time
+	// StoppedByUser reports that the user asked to stop the job; its
+	// BackgroundJobs implementation records it.
+	StoppedByUser bool
 }
 
 // BackgroundJobs is told about every command bash moves to the background.
@@ -140,14 +143,21 @@ func (j BackgroundJob) Tail() string {
 	return strings.TrimRight(logTail(j.LogPath, jobNoticeTailLines), "\n")
 }
 
-// Notice describes o for the job's conversation: its exit status, run
-// time, log path, and the tail of its output.
+// Notice describes o for the job's conversation: who stopped it, its exit
+// status, run time, log path, and the tail of its output.
 func (o BackgroundJobOutcome) Notice() string {
 	var b strings.Builder
 	j := o.Job
-	if o.ExitCode != nil {
+	switch {
+	case j.StoppedByUser:
+		status := "no exit status"
+		if o.ExitCode != nil {
+			status = fmt.Sprintf("exit %d, %s", *o.ExitCode, o.Elapsed)
+		}
+		fmt.Fprintf(&b, "Background job %s was stopped by the user (%s). Log: %s\n", j.ID, status, j.LogPath)
+	case o.ExitCode != nil:
 		fmt.Fprintf(&b, "Background job %s finished: exit %d, %s. Log: %s\n", j.ID, *o.ExitCode, o.Elapsed, j.LogPath)
-	} else {
+	default:
 		fmt.Fprintf(&b, "Background job %s lost (host rebooted or killed). Log: %s\n", j.ID, j.LogPath)
 	}
 	fmt.Fprintf(&b, "Command: %s\n", truncateLine(firstLine(j.Command)))

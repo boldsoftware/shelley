@@ -13,6 +13,8 @@ export interface BackgroundJobOutcome {
   duration: string;
   logPath: string;
   tail: string;
+  // Present when the user stopped the job.
+  stoppedByUser?: true;
 }
 
 export interface BackgroundJobMessageSource {
@@ -109,6 +111,7 @@ function backgroundJobOutcome(parsed: Record<string, unknown>): BackgroundJobOut
     duration,
     logPath,
     tail,
+    ...(parsed.stopped_by_user === true && { stoppedByUser: true }),
   };
 }
 

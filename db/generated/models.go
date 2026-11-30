@@ -38,6 +38,7 @@ type BackgroundJob struct {
 	StartedAt        time.Time `json:"started_at"`
 	Notified         bool      `json:"notified"`
 	Exited           bool      `json:"exited"`
+	StoppedByUser    bool      `json:"stopped_by_user"`
 }
 
 type CacheSession struct {

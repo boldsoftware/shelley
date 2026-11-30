@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"slices"
 	"time"
 
 	"shelley.exe.dev/claudetool"
@@ -96,6 +95,7 @@ func backgroundJobFromRow(r generated.BackgroundJob) claudetool.BackgroundJob {
 		LogPath:        r.LogPath,
 		ExitPath:       r.ExitPath,
 		StartedAt:      r.StartedAt,
+		StoppedByUser:  r.StoppedByUser,
 	}
 }
 
@@ -182,27 +182,22 @@ func (s *Server) runningBackgroundJobsOf(ctx context.Context, conversationID str
 
 // reportBackgroundJobExit records that job exited and, unless another
 // caller already did or the job was already reported, schedules its
-// notice. Shelleys predating the exited column report jobs without
-// marking them exited. A failed write is retried at the next startup or
-// Stop; until then, the job still counts as running.
+// notice from the job's stored record, which says whether the user stopped
+// it. Shelleys predating the exited column report jobs without marking them
+// exited. A failed write is retried at the next startup or Stop; until
+// then, the job still counts as running.
 func (s *Server) reportBackgroundJobExit(ctx context.Context, job claudetool.BackgroundJob) error {
-	notify := false
-	err := s.db.QueriesTx(ctx, func(q *generated.Queries) error {
-		notified, err := q.MarkBackgroundJobExited(ctx, job.ID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		notify = !notified
-		return nil
+	row, err := s.db.QueriesTxRes(ctx, func(q *generated.Queries) (generated.BackgroundJob, error) {
+		return q.MarkBackgroundJobExited(ctx, job.ID)
 	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("record background job %s exit: %w", job.ID, err)
 	}
-	if notify {
-		go s.notifyBackgroundJobExit(job)
+	if !row.Notified {
+		go s.notifyBackgroundJobExit(backgroundJobFromRow(row))
 	}
 	return nil
 }
@@ -246,6 +241,7 @@ func (s *Server) deliverBackgroundJobNotice(ctx context.Context, job claudetool.
 		ExitCode:        outcome.ExitCode,
 		LogPath:         job.LogPath,
 		Tail:            outcome.Tail,
+		StoppedByUser:   job.StoppedByUser,
 		Text:            text,
 	}
 	if outcome.ExitCode != nil {
@@ -295,33 +291,43 @@ func (s *Server) handleListBackgroundJobs(w http.ResponseWriter, r *http.Request
 }
 
 // handleKillBackgroundJob handles
-// POST /api/conversation/{id}/background-jobs/{jobID}/kill. It sends
-// SIGTERM to the job's process group; the job's exit then reports through
-// the usual notice. A job already gone is reported now.
+// POST /api/conversation/{id}/background-jobs/{jobID}/kill. It marks the
+// job stopped by the user and sends SIGTERM to its process group in one
+// write transaction, so the job's exit, which its watcher records in a
+// later one, reads the mark back, and a signal that fails leaves no mark.
+// A job already gone keeps the mark, since the user wanted it stopped, and
+// is reported now.
 func (s *Server) handleKillBackgroundJob(w http.ResponseWriter, r *http.Request, conversationID, jobID string) {
-	jobs, err := s.runningBackgroundJobsOf(r.Context(), conversationID)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	i := slices.IndexFunc(jobs, func(j claudetool.BackgroundJob) bool { return j.ID == jobID })
-	if i < 0 {
-		http.Error(w, fmt.Sprintf("no running background job %s in this conversation", jobID), http.StatusNotFound)
-		return
-	}
-	err = jobs[i].Kill()
-	if errors.Is(err, claudetool.ErrBackgroundJobGone) {
-		if err := s.reportBackgroundJobExit(r.Context(), jobs[i]); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
+	// Once the job is signalled, the mark must commit even if the client
+	// goes away.
+	ctx := context.WithoutCancel(r.Context())
+	gone := false
+	job, err := s.db.QueriesTxRes(ctx, func(q *generated.Queries) (claudetool.BackgroundJob, error) {
+		row, err := q.StopBackgroundJob(ctx, generated.StopBackgroundJobParams{ConversationID: conversationID, JobID: jobID})
+		if err != nil {
+			return claudetool.BackgroundJob{}, err
 		}
-		w.WriteHeader(http.StatusNoContent)
+		job := backgroundJobFromRow(row)
+		err = job.Kill()
+		if errors.Is(err, claudetool.ErrBackgroundJobGone) {
+			gone, err = true, nil
+		}
+		return job, err
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, fmt.Sprintf("no running background job %s in this conversation", jobID), http.StatusNotFound)
 		return
 	}
 	if err != nil {
 		s.logger.Error("Failed to kill background job", "job", jobID, "conversation", conversationID, "error", err)
 		http.Error(w, fmt.Sprintf("kill background job %s: %v", jobID, err), http.StatusInternalServerError)
 		return
+	}
+	if gone {
+		if err := s.reportBackgroundJobExit(ctx, job); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

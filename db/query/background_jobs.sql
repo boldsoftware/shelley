@@ -11,7 +11,13 @@ UPDATE background_jobs SET notified = TRUE, exited = TRUE WHERE job_id = ?;
 
 -- name: MarkBackgroundJobExited :one
 -- No row means the job was already marked exited.
-UPDATE background_jobs SET exited = TRUE WHERE job_id = ? AND NOT exited RETURNING notified;
+UPDATE background_jobs SET exited = TRUE WHERE job_id = ? AND NOT exited RETURNING *;
+
+-- name: StopBackgroundJob :one
+-- Marks a running job stopped by the user, in the transaction that signals
+-- it, so its exit notice says so. No row means no such running job.
+UPDATE background_jobs SET stopped_by_user = TRUE
+WHERE conversation_id = ? AND job_id = ? AND NOT exited RETURNING *;
 
 -- name: CountUnfinishedBackgroundJobs :one
 -- A job is unfinished until its exit notice is queued in its conversation.

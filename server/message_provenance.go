@@ -53,6 +53,8 @@ type backgroundJobUserData struct {
 	LogPath  string `json:"log_path"`
 	// Tail is the last lines of the job's output.
 	Tail string `json:"tail"`
+	// StoppedByUser marks a job the user stopped.
+	StoppedByUser bool `json:"stopped_by_user,omitempty"`
 	// Text duplicates the message for full-text search, as in
 	// senderMessageUserData.
 	Text string `json:"Text"`
