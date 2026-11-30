@@ -272,7 +272,6 @@ func readCodeSearch(ctx context.Context, root *os.Root, dir string, req readCode
 }
 
 func readCodeRead(root *os.Root, req readCodeReadRequest, add func(string) bool) (bool, error) {
-
 	if req.From < 1 || req.To < req.From || req.To-req.From >= 300 || req.To > 1000000 {
 		return false, fmt.Errorf("expected 1 <= from <= to <= 1000000, at most 300 lines")
 	}

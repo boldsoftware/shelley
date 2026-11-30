@@ -316,7 +316,6 @@ func TestReadCodePrivateResultsDirectory(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("result directory is not private: %v, %v", info, err)
 	}
-
 }
 
 func TestReadCodeSearchCallerCancellation(t *testing.T) {
