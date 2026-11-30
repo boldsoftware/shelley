@@ -229,6 +229,10 @@ func liveProgress(row generated.Message) (notes, events []string, ended bool) {
 				return nil, []string{liveBackgroundProgress(job.backgroundJobUserData)}, false
 			}
 		}
+		var sub subagentCheckInUserData
+		if json.Unmarshal([]byte(*row.UserData), &sub) == nil && sub.SubagentID != "" {
+			return nil, []string{"Subagent check-in: " + sub.Text}, false
+		}
 	}
 	for _, content := range message.Content {
 		switch content.Type {

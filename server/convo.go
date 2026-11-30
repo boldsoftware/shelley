@@ -1345,21 +1345,12 @@ func (cm *ConversationManager) queueMessage(ctx context.Context, modelID string,
 
 func (cm *ConversationManager) queueMessageLocked(ctx context.Context, modelID string, message llm.Message, midTurn bool) error {
 	s := cm.server
-	if data, ok := turnUserDataFromContext(ctx).(backgroundJobUserData); ok && data.CheckIn {
-		allowed, err := cm.backgroundCheckInAllowed(ctx, data.BackgroundJobID)
-		if err != nil || !allowed {
-			return err
-		}
-		queued, err := cm.db.GetQueuedMessages(ctx, cm.conversationID)
-		if err != nil {
-			return err
-		}
-		for _, qm := range queued {
-			var existing backgroundJobUserData
-			if json.Unmarshal(qm.UserData, &existing) == nil && existing.CheckIn && existing.BackgroundJobID == data.BackgroundJobID {
-				return nil
-			}
-		}
+	userData, err := marshalTurnUserData(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to marshal queued user data: %w", err)
+	}
+	if ok, err := cm.queueCheckIn(ctx, userData); err != nil || !ok {
+		return err
 	}
 	// A subagent report must not slip between Stop's initial check and its
 	// queue clear. Stop raises this fence before taking the same lifecycle
@@ -1377,10 +1368,6 @@ func (cm *ConversationManager) queueMessageLocked(ctx context.Context, modelID s
 	llmJSON, err := json.Marshal(message)
 	if err != nil {
 		return fmt.Errorf("failed to marshal queued message: %w", err)
-	}
-	userData, err := marshalTurnUserData(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to marshal queued user data: %w", err)
 	}
 	qm := db.QueuedMessage{
 		ID:                uuid.New().String(),
@@ -1577,7 +1564,7 @@ func (cm *ConversationManager) takeInjectable(ctx context.Context, generation ui
 		cm.logger.Error("Failed to read queued messages for injection", "error", err)
 		queued = nil
 	}
-	queued, err = cm.filterBackgroundCheckIns(ctx, queued)
+	queued, err = cm.filterCheckIns(ctx, queued)
 	if err != nil {
 		return inj, err
 	}
@@ -1805,9 +1792,9 @@ func (cm *ConversationManager) drainPendingMessagesOwned() {
 			cm.logger.Error("Failed to read queued messages", "error", err)
 			return
 		}
-		queued, err = cm.filterBackgroundCheckIns(ctx, queued)
+		queued, err = cm.filterCheckIns(ctx, queued)
 		if err != nil {
-			cm.logger.Error("Failed to filter background check-ins", "error", err)
+			cm.logger.Error("Failed to filter check-ins", "error", err)
 			return
 		}
 		if len(queued) == 0 {

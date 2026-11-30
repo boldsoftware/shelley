@@ -37,6 +37,12 @@ func TestLiveProgressRawEvents(t *testing.T) {
 	if notes, events, ended := liveProgress(nudge); len(notes)+len(events) != 0 || ended {
 		t.Fatal("context reminder reached Live", notes, events, ended)
 	}
+	checkIn := progressMessage(t, "user", llm.Message{Content: llm.TextContent("Subagent s is mid-turn")})
+	data = `{"subagent_check_in":"c1","slug":"s","Text":"Subagent s is mid-turn"}`
+	checkIn.UserData = &data
+	if _, events, _ := liveProgress(checkIn); len(events) != 1 || events[0] != "Subagent check-in: Subagent s is mid-turn" {
+		t.Fatal("subagent check-in", events)
+	}
 	row := progressMessage(t, "agent", llm.Message{Content: []llm.Content{
 		{Type: llm.ContentTypeToolUse, ID: "a", ToolName: "bash", ToolInput: json.RawMessage(`{"command":"python3 - <<'PY'\nprint(1)\nPY"}`)},
 	}})

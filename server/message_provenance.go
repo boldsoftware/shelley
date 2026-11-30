@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
@@ -53,6 +54,20 @@ type backgroundJobUserData struct {
 	LogPath  string `json:"log_path"`
 	// Tail is the last lines of the job's output.
 	Tail string `json:"tail"`
+	// Text duplicates the message for full-text search, as in
+	// senderMessageUserData.
+	Text string `json:"Text"`
+}
+
+// subagentCheckInUserData marks a check-in on a subagent silent mid-turn
+// that owes its parent a report (see subagent_checkin.go); it is not from
+// a human or another conversation.
+type subagentCheckInUserData struct {
+	SubagentID string `json:"subagent_check_in"`
+	Slug       string `json:"slug"`
+	// Since and Asked are the wait's: see subagentWait.
+	Since time.Time `json:"silent_since"`
+	Asked time.Time `json:"asked"`
 	// Text duplicates the message for full-text search, as in
 	// senderMessageUserData.
 	Text string `json:"Text"`
@@ -157,6 +172,10 @@ func provenanceTag(rawUserData []byte) (string, []xml.Attr, error) {
 		var job backgroundJobUserData
 		if err := json.Unmarshal(rawUserData, &job); err == nil && job.BackgroundJobID != "" {
 			return "background_job", []xml.Attr{{Name: xml.Name{Local: "id"}, Value: job.BackgroundJobID}}, nil
+		}
+		var sub subagentCheckInUserData
+		if err := json.Unmarshal(rawUserData, &sub); err == nil && sub.SubagentID != "" {
+			return "subagent_check_in", []xml.Attr{{Name: xml.Name{Local: "id"}, Value: sub.SubagentID}, {Name: xml.Name{Local: "slug"}, Value: sub.Slug}}, nil
 		}
 		var action actionUserData
 		if err := json.Unmarshal(rawUserData, &action); err == nil && action.ActionRunID != "" {

@@ -40,6 +40,12 @@ assert.equal(
   category("user", { user_data: JSON.stringify({ background_job_id: "job-1" }) }),
   "background",
 );
+assert.equal(
+  category("user", {
+    user_data: JSON.stringify({ subagent_check_in: "c1", slug: "s", Text: "t" }),
+  }),
+  "subagent",
+);
 for (const metadata of [
   { distilled: "true" },
   { cwd_change: true, from: "/old", to: "/new" },

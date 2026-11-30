@@ -611,3 +611,8 @@ SET next_prompt_suggestion = sqlc.arg('next_prompt_suggestion'),
     next_prompt_suggestion_seq = sqlc.arg('next_prompt_suggestion_seq')
 WHERE conversation_id = sqlc.arg('conversation_id')
   AND next_prompt_suggestion_seq <= sqlc.arg('next_prompt_suggestion_seq');
+
+-- name: ListWorkingSubagents :many
+-- Children mid-turn; subagent check-ins look among them for silent ones.
+SELECT * FROM conversations
+WHERE agent_working AND parent_conversation_id IS NOT NULL;

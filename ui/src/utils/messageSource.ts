@@ -92,6 +92,21 @@ export function mcpNoticeSource(userData: unknown): McpNoticeMessageSource | nul
   return { mcpServerChange: change, serverName: typeof name === "string" ? name : "" };
 }
 
+// A subagent check-in is a user message to the model (a subagent it waits
+// on has been silent mid-turn for long) but a system notice to the reader.
+export interface SubagentCheckInSource {
+  subagentId: string;
+  slug: string;
+}
+
+export function subagentCheckInSource(userData: unknown): SubagentCheckInSource | null {
+  const parsed = parseUserData(userData);
+  if (!parsed) return null;
+  const { subagent_check_in: subagentId, slug } = parsed;
+  if (typeof subagentId !== "string" || !subagentId) return null;
+  return { subagentId, slug: typeof slug === "string" ? slug : "" };
+}
+
 function backgroundJobOutcome(parsed: Record<string, unknown>): BackgroundJobOutcome | null {
   const { command, exit_code: exitCode, duration, log_path: logPath, tail } = parsed;
   if (

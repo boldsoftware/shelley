@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
-import { messageSource, parseLegacyBackgroundJobNotice, actionReportSource } from "./messageSource";
+import {
+  messageSource,
+  parseLegacyBackgroundJobNotice,
+  actionReportSource,
+  subagentCheckInSource,
+} from "./messageSource";
 
 for (const relationship of ["subagent", "parent"] as const) {
   const data = {
@@ -173,3 +178,11 @@ assert.deepEqual(
 assert.equal(actionReportSource({ action_run_id: "" }), null);
 assert.equal(actionReportSource({ action_run_id: "r1" }), null, "only reports");
 assert.equal(actionReportSource({ background_job_id: "1" }), null);
+
+// Subagent check-ins name the subagent.
+assert.deepEqual(
+  subagentCheckInSource('{"subagent_check_in":"c1","slug":"fix-tests","Text":"x"}'),
+  { subagentId: "c1", slug: "fix-tests" },
+);
+assert.equal(subagentCheckInSource({ subagent_check_in: "" }), null);
+assert.equal(subagentCheckInSource({ background_job_id: "1" }), null);

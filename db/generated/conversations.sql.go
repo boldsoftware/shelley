@@ -1246,6 +1246,59 @@ func (q *Queries) ListConversationsWithQueuedTranscriptions(ctx context.Context)
 	return items, nil
 }
 
+const listWorkingSubagents = `-- name: ListWorkingSubagents :many
+SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies FROM conversations
+WHERE agent_working AND parent_conversation_id IS NOT NULL
+`
+
+// Children mid-turn; subagent check-ins look among them for silent ones.
+func (q *Queries) ListWorkingSubagents(ctx context.Context) ([]Conversation, error) {
+	rows, err := q.db.QueryContext(ctx, listWorkingSubagents)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Conversation{}
+	for rows.Next() {
+		var i Conversation
+		if err := rows.Scan(
+			&i.ConversationID,
+			&i.Slug,
+			&i.UserInitiated,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Cwd,
+			&i.Archived,
+			&i.ParentConversationID,
+			&i.Model,
+			&i.ConversationOptions,
+			&i.CurrentGeneration,
+			&i.AgentWorking,
+			&i.Tags,
+			&i.IsDraft,
+			&i.Draft,
+			&i.QueuedMessages,
+			&i.TurnInterrupted,
+			&i.ExternalConversationID,
+			&i.ExternalEndpoint,
+			&i.NextPromptSuggestion,
+			&i.NextPromptSuggestionSeq,
+			&i.DraftUpdatedAt,
+			&i.NextPromptQuickReplies,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markUpgradeResumeInterrupted = `-- name: MarkUpgradeResumeInterrupted :execrows
 UPDATE conversations
 SET agent_working = FALSE,

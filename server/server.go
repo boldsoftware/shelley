@@ -415,10 +415,11 @@ type Server struct {
 	activeConversations map[string]*ConversationManager
 	// Serialize fallback delivery with Stop so a late completion cannot
 	// restart a parent whose queue was just cleared.
-	stoppedParents           map[string]bool        // guarded by mu
-	stoppingParents          map[string]bool        // guarded by mu; a send during Stop must not reopen the fence
-	owedTurnEnds             map[string]owedTurnEnd // guarded by mu; see announceTurnEnd
-	owedTurnEndSeq           uint64                 // guarded by mu
+	stoppedParents           map[string]bool            // guarded by mu
+	subagentSilences         map[string]subagentSilence // guarded by mu; by subagent ID, see dueSubagentCheckIns
+	stoppingParents          map[string]bool            // guarded by mu; a send during Stop must not reopen the fence
+	owedTurnEnds             map[string]owedTurnEnd     // guarded by mu; see announceTurnEnd
+	owedTurnEndSeq           uint64                     // guarded by mu
 	searchChatMu             sync.Mutex
 	mu                       sync.Mutex
 	deletingConversations    map[string]bool
@@ -2346,6 +2347,7 @@ func (s *Server) StartWithListeners(tcpListener net.Listener, socketPath string)
 	if err := s.recoverBackgroundJobs(context.Background()); err != nil {
 		s.logger.Error("Failed to recover background jobs", "error", err)
 	}
+	go s.subagentCheckInRoutine()
 
 	// Start TCP server in goroutine
 	serverErrCh := make(chan error, 2)
