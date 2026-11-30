@@ -170,6 +170,21 @@ func TestReadCodeOutputCap(t *testing.T) {
 	}
 }
 
+func TestReadCodeAbsolutePath(t *testing.T) {
+	readCodeTestRequireRG(t)
+	outside := t.TempDir()
+	readCodeTestWrite(t, outside, "collect.py", "failure_intent\n")
+	path := filepath.Join(outside, "collect.py")
+	out := readCodeTestRun(t, t.Context(), t.TempDir(), readCodeInput{
+		Searches: []readCodeSearchRequest{{Path: path, Query: "failure_intent"}},
+		Reads:    []readCodeReadRequest{{Path: path, From: 1, To: 1}},
+	})
+	text := readCodeTestText(out)
+	if out.Error != nil || strings.Count(text, "1 │ failure_intent") != 2 {
+		t.Fatalf("absolute search and read: %s", text)
+	}
+}
+
 func TestReadCodeErrors(t *testing.T) {
 	dir := t.TempDir()
 	readCodeTestWrite(t, dir, "ok.txt", "good\n")
@@ -187,7 +202,7 @@ func TestReadCodeErrors(t *testing.T) {
 		{"bad regex", readCodeInput{Searches: []readCodeSearchRequest{{Query: "[", Regex: true}}}},
 		{"unsafe search", readCodeInput{Searches: []readCodeSearchRequest{{Query: "x", Path: "../outside"}}}},
 		{"unsafe read", readCodeInput{Reads: []readCodeReadRequest{{Path: "../outside", From: 1, To: 1}}}},
-		{"absolute read", readCodeInput{Reads: []readCodeReadRequest{{Path: filepath.Join(outside, "secret"), From: 1, To: 1}}}},
+
 		{"symlink search", readCodeInput{Searches: []readCodeSearchRequest{{Query: "secret", Path: "escape/secret"}}}},
 		{"symlink read", readCodeInput{Reads: []readCodeReadRequest{{Path: "escape/secret", From: 1, To: 1}}}},
 	}
@@ -301,23 +316,7 @@ func TestReadCodePrivateResultsDirectory(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("result directory is not private: %v, %v", info, err)
 	}
-	other := filepath.Join(filepath.Dir(dir), "shelley-read-code-results")
-	if err := os.Mkdir(other, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	readCodeTestWrite(t, other, "secret.txt", "unrelated contents\n")
-	link := filepath.Join(filepath.Dir(dir), "shelley-read-code-results-link")
-	if err := os.Symlink(other, link); err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range []string{filepath.Join(other, "secret.txt"), filepath.Join(link, "secret.txt")} {
-		out := readCodeTestRun(t, t.Context(), t.TempDir(), readCodeInput{
-			Reads: []readCodeReadRequest{{Path: path, From: 1, To: 1}},
-		})
-		if out.Error == nil || strings.Contains(out.Error.Error(), "unrelated contents") {
-			t.Fatalf("trusted unrelated saved result path: %s", readCodeTestText(out))
-		}
-	}
+
 }
 
 func TestReadCodeSearchCallerCancellation(t *testing.T) {

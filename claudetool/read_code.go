@@ -52,7 +52,7 @@ func (in *readCodeInput) UnmarshalJSON(data []byte) error {
 func readCodeTool(wd *MutableWorkingDir) *llm.Tool {
 	return &llm.Tool{
 		Name:        readCodeName,
-		Description: "Put text searches in searches and numbered line ranges in reads. Supply an empty array for an unused group. Search is literal and case-sensitive unless regex is true; empty search path means current directory. Read ranges are 1-indexed and inclusive. Searches run first. Paths are relative, except reads can use the saved result paths returned by this tool. Each request has an 8KB inline preview; oversized results are saved to a file (up to 1MB). Narrow oversized searches or read selected ranges from their saved results.",
+		Description: "Put text searches in searches and numbered line ranges in reads. Supply an empty array for an unused group. Search is literal and case-sensitive unless regex is true; empty search path means current directory. Read ranges are 1-indexed and inclusive. Searches run first. Use absolute paths or paths relative to the working directory. Each request has an 8KB inline preview; oversized results are saved to a file (up to 1MB). Narrow oversized searches or read selected ranges from their saved results.",
 		InputSchema: llm.MustSchema(`{
    "type":"object","additionalProperties":false,"required":["searches","reads"],"properties":{
     "searches":{"type":"array","maxItems":8,"items":{"type":"object","additionalProperties":false,"required":["query"],"properties":{
@@ -157,14 +157,21 @@ func saveReadCodeResult(text string) (string, error) {
 	return f.Name(), nil
 }
 
-func readCodeSearch(ctx context.Context, root *os.Root, dir string, req readCodeSearchRequest, add func(string) bool) (bool, error) {
-	if !filepath.IsLocal(req.Path) {
-		return false, fmt.Errorf("path must be relative to the working directory")
+func readCodeStat(root *os.Root, path string) (os.FileInfo, error) {
+	if filepath.IsAbs(path) {
+		return os.Stat(path)
 	}
+	if !filepath.IsLocal(path) {
+		return nil, fmt.Errorf("relative paths must stay inside the working directory")
+	}
+	return root.Stat(path)
+}
+
+func readCodeSearch(ctx context.Context, root *os.Root, dir string, req readCodeSearchRequest, add func(string) bool) (bool, error) {
 	if req.Query == "" || req.Context < 0 || req.Context > 12 || strings.ContainsAny(req.Query, "\r\n") || len(req.Query) > 512 {
 		return false, fmt.Errorf("invalid search bounds or query")
 	}
-	info, err := root.Stat(req.Path)
+	info, err := readCodeStat(root, req.Path)
 	if err != nil {
 		return false, err
 	}
@@ -181,7 +188,11 @@ func readCodeSearch(ctx context.Context, root *os.Root, dir string, req readCode
 	parentCtx := ctx
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "rg", append(args, "--", req.Query, "./"+filepath.ToSlash(req.Path))...)
+	path := req.Path
+	if !filepath.IsAbs(path) {
+		path = "./" + filepath.ToSlash(path)
+	}
+	cmd := exec.CommandContext(ctx, "rg", append(args, "--", req.Query, path)...)
 	cmd.Dir = dir
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -261,36 +272,22 @@ func readCodeSearch(ctx context.Context, root *os.Root, dir string, req readCode
 }
 
 func readCodeRead(root *os.Root, req readCodeReadRequest, add func(string) bool) (bool, error) {
-	if filepath.IsAbs(req.Path) {
-		dir, err := readCodeResultsDir()
-		if err != nil {
-			return false, err
-		}
-		if filepath.Dir(req.Path) != dir {
-			return false, fmt.Errorf("absolute paths must be saved read_code results")
-		}
-		resultRoot, err := os.OpenRoot(dir)
-		if err != nil {
-			return false, err
-		}
-		defer resultRoot.Close()
-		root = resultRoot
-		req.Path = filepath.Base(req.Path)
-	}
-	if !filepath.IsLocal(req.Path) {
-		return false, fmt.Errorf("path must be relative to the working directory or a saved read_code result")
-	}
+
 	if req.From < 1 || req.To < req.From || req.To-req.From >= 300 || req.To > 1000000 {
 		return false, fmt.Errorf("expected 1 <= from <= to <= 1000000, at most 300 lines")
 	}
-	info, err := root.Stat(req.Path)
+	info, err := readCodeStat(root, req.Path)
 	if err != nil {
 		return false, err
 	}
 	if !info.Mode().IsRegular() {
 		return false, fmt.Errorf("read path is not a regular file")
 	}
-	f, err := root.Open(req.Path)
+	open := root.Open
+	if filepath.IsAbs(req.Path) {
+		open = os.Open
+	}
+	f, err := open(req.Path)
 	if err != nil {
 		return false, err
 	}
