@@ -53,6 +53,11 @@ for _, tool := range tools {
 {"action": "eval", "expression": "document.title"}
 ```
 
+A standalone zero-parameter function literal passed to `eval` runs once.
+For example, `async () => { await save(); return status.textContent }`
+returns the observed status. Reading a function reference such as `button.onclick`
+does not call it. This shorthand does not apply to `navigate` expressions.
+
 ```json
 {"action": "screenshot", "selector": "#main"}
 ```

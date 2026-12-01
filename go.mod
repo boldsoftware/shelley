@@ -21,6 +21,7 @@ require (
 	github.com/sahilm/fuzzy v0.1.3
 	github.com/samber/slog-http v1.12.1
 	github.com/sashabaranov/go-openai v1.43.0
+	github.com/tdewolff/parse/v2 v2.8.3
 	github.com/yuin/goldmark v1.8.6
 	go.skia.org/infra v0.0.0-20261028061911-570b40a493f2
 	golang.org/x/crypto v0.59.0

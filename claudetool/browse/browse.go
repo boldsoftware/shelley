@@ -671,9 +671,19 @@ func (b *BrowseTools) evalRun(ctx context.Context, input evalInput) llm.ToolOut 
 	}
 	generation := b.beginDownloadAction()
 
-	var result any
-	if err := b.browserRun(ctx, input.Timeout, "", evaluate(input, &result, "")); err != nil {
+	input.Expression = callLiteral(input.Expression)
+	var remote *runtime.RemoteObject
+	if err := b.browserRun(ctx, input.Timeout, "", evaluate(input, &remote, "")); err != nil {
 		return b.errorWithDownloads(err, generation)
+	}
+	if remote.Type == runtime.TypeFunction {
+		return b.toolOutWithDownloads("Eval returned a function value, not page evidence. It was not automatically called.", generation)
+	}
+	var result any
+	if remote.Value != nil {
+		if err := json.Unmarshal(remote.Value, &result); err != nil {
+			return b.errorWithDownloads(err, generation)
+		}
 	}
 	message, err := evalMessage(result)
 	if err != nil {
@@ -682,12 +692,12 @@ func (b *BrowseTools) evalRun(ctx context.Context, input evalInput) llm.ToolOut 
 	return b.toolOutWithDownloads(message, generation)
 }
 
-func evaluate(input evalInput, result *any, world string) chromedp.EvaluateAction {
+func evaluate(input evalInput, result any, world string) chromedp.EvaluateAction {
 	return chromedp.Evaluate(input.Expression, result, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 		if world != "" {
 			p = p.WithUniqueContextID(world)
 		}
-		return p.WithAwaitPromise(input.Await == nil || *input.Await)
+		return p.WithReturnByValue(true).WithAwaitPromise(input.Await == nil || *input.Await)
 	})
 }
 
@@ -846,12 +856,20 @@ var combinedBrowserActions = []string{
 // CombinedTool returns a single tool that handles all browser actions via an "action" field.
 func (b *BrowseTools) CombinedTool() *llm.Tool {
 	description := `Automate the browser by setting action and its named JSON fields below.
+If you already know what to read after an action, do that read before handing
+control back. In eval, act once and return the page's answer, not "clicked".
+For delayed updates, wait on the read, not another click. With navigate, use
+its expression for a known read, or send a known screenshot in the same response.
+If the page determines the next decision, inspect it first. Once the observed
+state answers the user, reply.
+
 Signatures show accepted parameters; ? marks optional fields. Types and defaults
 are in the schema.
 
 - navigate(url, expression?, await?, timeout?): load a page and wait for it. When expression is provided, evaluate that JavaScript on the loaded page and return its result; await defaults to true. Return an object for several checks, e.g. ({url: location.href, title: document.title}).
 - eval(expression, await?, timeout?): run JavaScript in the page, e.g. to click,
-  type, read, scroll, or wait for selectors.
+  type, read, scroll, or wait for selectors. A standalone zero-parameter function
+  literal, such as async () => { ... }, is called once. Function references are not.
 - resize(width, height, timeout?): set viewport size.
 - screenshot(selector?, timeout?): capture the page or an element; shows the image to the user.
 - pdf(timeout?): print the current page (navigate first; file:// URLs work) to a
@@ -898,7 +916,7 @@ examples as needed, use emulate_help, network_help, accessibility_help, or profi
 			},
 			"expression": {
 				"type": "string",
-				"description": "JavaScript expression to evaluate (required for eval; optional after navigate loads the page)"
+				"description": "JavaScript to evaluate (required for eval; optional after navigate loads the page). Return the observed result relevant to the request, not an acknowledgment; promises are awaited by default."
 			},
 			"await": {
 				"type": "boolean",
