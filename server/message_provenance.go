@@ -71,6 +71,14 @@ type mcpNoticeUserData struct {
 	Text string `json:"Text"`
 }
 
+// interruptedSubagentUserData identifies a Shelley notice, not a child reply.
+type interruptedSubagentUserData struct {
+	ChildID string `json:"interrupted_subagent_id"`
+	Resume  bool   `json:"resume_interrupted_subagent,omitempty"`
+	Nudge   bool   `json:"subagent_work_nudge,omitempty"`
+	Text    string `json:"Text"`
+}
+
 func provenanceEligibleConversation(conversation generated.Conversation) bool {
 	return !isBtwReader(conversation) && db.ParseConversationOptions(conversation.ConversationOptions).Kind != transcriptionKind
 }
@@ -156,6 +164,16 @@ func xmlProvenanceText(text string) string {
 // user_data for the model, or "" if the message is a plain user message.
 func provenanceTag(rawUserData []byte) (string, []xml.Attr, error) {
 	if len(rawUserData) > 0 {
+		var interrupted interruptedSubagentUserData
+		if err := json.Unmarshal(rawUserData, &interrupted); err == nil && interrupted.ChildID != "" {
+			if interrupted.Resume {
+				return "shelley_resume_interrupted_turn", nil, nil
+			}
+			if interrupted.Nudge {
+				return "shelley_subagent_work_nudge", nil, nil
+			}
+			return "shelley_subagent_interrupted", []xml.Attr{{Name: xml.Name{Local: "conversation_id"}, Value: interrupted.ChildID}}, nil
+		}
 		var job backgroundJobUserData
 		if err := json.Unmarshal(rawUserData, &job); err == nil && job.BackgroundJobID != "" {
 			return "background_job", []xml.Attr{{Name: xml.Name{Local: "id"}, Value: job.BackgroundJobID}}, nil

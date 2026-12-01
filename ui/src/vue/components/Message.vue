@@ -230,6 +230,10 @@
             <McpServerNoticeCard v-if="entityIndex === 0" :source="mcpNotice" :text="messageText" />
           </template>
 
+          <template v-else-if="interruptedChild">
+            <SubagentRestartNotice v-if="entityIndex === 0" v-bind="interruptedChild" />
+          </template>
+
           <!-- Distillation box takes precedence over content blocks. -->
           <div
             v-else-if="isDistilledUser"
@@ -338,11 +342,17 @@ import MessageContentBlock from "./MessageContentBlock.vue";
 import CitedText from "./CitedText.vue";
 import { coalesceContent, splitContentEntities } from "../../utils/coalesceContent";
 import { perfCount } from "../../utils/perf";
-import { messageSource, mcpNoticeSource, actionReportSource } from "../../utils/messageSource";
+import {
+  messageSource,
+  mcpNoticeSource,
+  actionReportSource,
+  subagentRestartSource,
+} from "../../utils/messageSource";
 import { slackEventOf } from "../../utils/slack";
 import ConversationMessageCard from "./ConversationMessageCard.vue";
 import BackgroundJobNoticeCard from "./BackgroundJobNoticeCard.vue";
 import McpServerNoticeCard from "./McpServerNoticeCard.vue";
+import SubagentRestartNotice from "./SubagentRestartNotice.vue";
 import SlackEventCard from "./SlackEventCard.vue";
 import ActionRunCard from "./ActionRunCard.vue";
 import MessageDisplayData from "./MessageDisplayData.vue";
@@ -491,6 +501,9 @@ const slackEvent = computed(() =>
 // Notices that the registered MCP servers changed render as a system card.
 const mcpNotice = computed(() =>
   isUser.value && !isDistilledUser.value ? mcpNoticeSource(props.message.user_data) : null,
+);
+const interruptedChild = computed(() =>
+  isUser.value && !isDistilledUser.value ? subagentRestartSource(props.message.user_data) : null,
 );
 const authorEmail = computed(() =>
   isUser.value && !isDistilledUser.value && showUserEmails?.value
@@ -731,7 +744,7 @@ const hasRenderableContent = computed(() => {
 
 // ---- Message container classes ----
 const messageClasses = computed(() => {
-  if (jobNotice.value || conversationSender.value || actionReport.value) {
+  if (jobNotice.value || conversationSender.value || actionReport.value || interruptedChild.value) {
     return "message message-tool message-tool-card";
   }
   if (isUser.value && !isDistilledUser.value) {

@@ -51,7 +51,7 @@ func TestConsumeResumeAfterUpgrade(t *testing.T) {
 
 			var resumes []UpgradeResume
 			for range tt.consumeCall {
-				resumes, err = database.ConsumeResumeAfterUpgrade(ctx)
+				resumes, err = database.ConsumeResumeAfterUpgrade(ctx, nil)
 				if err != nil {
 					t.Fatalf("ConsumeResumeAfterUpgrade: %v", err)
 				}
@@ -112,7 +112,7 @@ func markConversationInterrupted(t *testing.T, database *DB, conversationID stri
 	if err := database.SetConversationAgentWorking(ctx, conversationID, true); err != nil {
 		t.Fatalf("SetConversationAgentWorking: %v", err)
 	}
-	if _, err := database.ConsumeResumeAfterUpgrade(ctx); err != nil {
+	if _, err := database.ConsumeResumeAfterUpgrade(ctx, nil); err != nil {
 		t.Fatalf("ConsumeResumeAfterUpgrade: %v", err)
 	}
 	got, err := database.GetConversationByID(ctx, conversationID)
@@ -174,7 +174,7 @@ func TestClaimUpgradeInterruptedTurn(t *testing.T) {
 	if err := database.SetSetting(ctx, ResumeAfterUpgradeSettingKey, "1"); err != nil {
 		t.Fatalf("SetSetting: %v", err)
 	}
-	resumes, err := database.ConsumeResumeAfterUpgrade(ctx)
+	resumes, err := database.ConsumeResumeAfterUpgrade(ctx, nil)
 	if err != nil {
 		t.Fatalf("ConsumeResumeAfterUpgrade: %v", err)
 	}
@@ -235,7 +235,7 @@ func TestConsumeResumeAfterUpgradeRearmsClaimedTurn(t *testing.T) {
 	if err := database.SetSetting(ctx, ResumeAfterUpgradeSettingKey, "1"); err != nil {
 		t.Fatalf("SetSetting: %v", err)
 	}
-	resumes, err := database.ConsumeResumeAfterUpgrade(ctx)
+	resumes, err := database.ConsumeResumeAfterUpgrade(ctx, nil)
 	if err != nil || len(resumes) != 1 {
 		t.Fatalf("first ConsumeResumeAfterUpgrade = %v, %v", resumes, err)
 	}
@@ -249,7 +249,7 @@ func TestConsumeResumeAfterUpgradeRearmsClaimedTurn(t *testing.T) {
 	if err := database.SetSetting(ctx, ResumeAfterUpgradeSettingKey, "1"); err != nil {
 		t.Fatalf("SetSetting again: %v", err)
 	}
-	resumes, err = database.ConsumeResumeAfterUpgrade(ctx)
+	resumes, err = database.ConsumeResumeAfterUpgrade(ctx, nil)
 	if err != nil || len(resumes) != 1 {
 		t.Fatalf("second ConsumeResumeAfterUpgrade = %v, %v", resumes, err)
 	}
@@ -304,7 +304,7 @@ func TestCleanCancellationIsNotMarkedInterrupted(t *testing.T) {
 	if err := database.SetConversationAgentWorking(ctx, conversation.ConversationID, false); err != nil {
 		t.Fatalf("cancel working: %v", err)
 	}
-	if _, err := database.ConsumeResumeAfterUpgrade(ctx); err != nil {
+	if _, err := database.ConsumeResumeAfterUpgrade(ctx, nil); err != nil {
 		t.Fatalf("ConsumeResumeAfterUpgrade: %v", err)
 	}
 
@@ -364,7 +364,7 @@ func TestConsumeResumeAfterUpgradeDoesNotMarkManagedChildren(t *testing.T) {
 		t.Fatalf("SetConversationAgentWorking: %v", err)
 	}
 
-	if _, err := database.ConsumeResumeAfterUpgrade(ctx); err != nil {
+	if _, err := database.ConsumeResumeAfterUpgrade(ctx, nil); err != nil {
 		t.Fatalf("ConsumeResumeAfterUpgrade: %v", err)
 	}
 	messages, err := database.ListMessages(ctx, child.ConversationID)
@@ -420,7 +420,7 @@ func TestConsumeResumeAfterUpgradeDoesNotMarkCompletedAgentTurn(t *testing.T) {
 		t.Fatalf("SetConversationAgentWorking: %v", err)
 	}
 
-	if _, err := database.ConsumeResumeAfterUpgrade(ctx); err != nil {
+	if _, err := database.ConsumeResumeAfterUpgrade(ctx, nil); err != nil {
 		t.Fatalf("ConsumeResumeAfterUpgrade: %v", err)
 	}
 	messages, err := database.ListMessages(ctx, conversation.ConversationID)

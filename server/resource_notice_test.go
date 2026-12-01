@@ -677,7 +677,7 @@ func TestStartOnFullDiskWithWorkingConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	fillTestDB(t, database)
-	if _, err := database.ConsumeResumeAfterUpgrade(t.Context()); !db.IsDiskFull(err) {
+	if _, err := database.ConsumeResumeAfterUpgrade(t.Context(), nil); !db.IsDiskFull(err) {
 		t.Fatalf("ConsumeResumeAfterUpgrade error = %v, want disk full", err)
 	}
 

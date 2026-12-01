@@ -2,7 +2,6 @@ package server
 
 import (
 	"testing"
-	"time"
 
 	"shelley.exe.dev/db"
 )
@@ -24,16 +23,17 @@ func TestRunSubagentKeepsItsOwnModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runner.RunSubagent(t.Context(), child.ConversationID, "first", "model-b", ""); err != nil {
+	if _, err := runner.RunSubagent(t.Context(), child.ConversationID, "message_parent_final: first", "model-b", ""); err != nil {
 		t.Fatal(err)
 	}
-	held.waitCall(t, parentMessage(parent, "first")).Release()
-	waitFor(t, 5*time.Second, func() bool { return !server.IsAgentWorking(child.ConversationID) })
+	releaseAndWaitIdle(t, server, child.ConversationID, held.waitCall(t, parentMessage(parent, "message_parent_final: first")))
+	releaseAndWaitIdle(t, server, parent.ConversationID, held.waitCall(t, subagentMessage(child, "first")))
 
-	if _, err := runner.RunSubagent(t.Context(), child.ConversationID, "second", "", ""); err != nil {
+	if _, err := runner.RunSubagent(t.Context(), child.ConversationID, "message_parent_final: second", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	held.waitCall(t, parentMessage(parent, "second")).Release()
+	releaseAndWaitIdle(t, server, child.ConversationID, held.waitCall(t, parentMessage(parent, "message_parent_final: second")))
+	releaseAndWaitIdle(t, server, parent.ConversationID, held.waitCall(t, subagentMessage(child, "second")))
 	if got := conversationModel(t, database, child.ConversationID); got != "model-b" {
 		t.Fatalf("resumed subagent model = %q, want model-b", got)
 	}
@@ -42,10 +42,11 @@ func TestRunSubagentKeepsItsOwnModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runner.RunSubagent(t.Context(), fresh.ConversationID, "third", "", ""); err != nil {
+	if _, err := runner.RunSubagent(t.Context(), fresh.ConversationID, "message_parent_final: third", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	held.waitCall(t, parentMessage(parent, "third")).Release()
+	releaseAndWaitIdle(t, server, fresh.ConversationID, held.waitCall(t, parentMessage(parent, "message_parent_final: third")))
+	releaseAndWaitIdle(t, server, parent.ConversationID, held.waitCall(t, subagentMessage(fresh, "third")))
 	if got := conversationModel(t, database, fresh.ConversationID); got != "model-a" {
 		t.Fatalf("new subagent model = %q, want parent's model-a", got)
 	}

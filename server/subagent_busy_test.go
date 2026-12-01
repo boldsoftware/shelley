@@ -166,7 +166,7 @@ func testSubagentBusy_DeliversMidTurn(t *testing.T) {
 	// every LLM request, so steering earlier can land ahead of the turn's first
 	// request instead of after the tool result.
 	waitForToolUseRecorded(t, f.database, f.subagentID)
-	res, err := runner.RunSubagent(t.Context(), f.subagentID, "echo: steered", "predictable", "")
+	res, err := runner.RunSubagent(t.Context(), f.subagentID, "message_parent_final: steered", "predictable", "")
 	if err != nil {
 		t.Fatalf("RunSubagent(steer): %v", err)
 	}
@@ -177,7 +177,7 @@ func testSubagentBusy_DeliversMidTurn(t *testing.T) {
 	// The steering message is the parent's, like a prompt to an idle subagent.
 	steered := 0
 	for _, m := range listMessages(t, f.database, f.subagentID) {
-		if m.Type != string(db.MessageTypeUser) || m.LlmData == nil || !strings.Contains(*m.LlmData, "echo: steered") {
+		if m.Type != string(db.MessageTypeUser) || m.LlmData == nil || !strings.Contains(*m.LlmData, "message_parent_final: steered") {
 			continue
 		}
 		steered++
@@ -208,7 +208,7 @@ func testSubagentBusy_DeliversDurableInjectionMidTurn(t *testing.T) {
 	waitForToolUseRecorded(t, f.database, f.subagentID)
 	if _, err := f.database.AppendQueuedMessage(t.Context(), f.subagentID, db.QueuedMessage{
 		ID:        "durable-steer",
-		Llm:       []byte(`{"Role":0,"Content":[{"Type":2,"Text":"echo: steered"}]}`),
+		Llm:       []byte(`{"Role":0,"Content":[{"Type":2,"Text":"message_parent_final: steered"}]}`),
 		CreatedAt: time.Now().UTC(),
 		Model:     "predictable",
 		Inject:    true,
@@ -219,7 +219,7 @@ func testSubagentBusy_DeliversDurableInjectionMidTurn(t *testing.T) {
 }
 
 // requireSteeredMidTurn waits for the subagent's turn to end and requires that
-// the "echo: steered" message was recorded right after the running tool's
+// the "message_parent_final: steered" message was recorded right after the running tool's
 // result, without cancelling the turn, and left nothing queued.
 func requireSteeredMidTurn(t *testing.T, f *subagentDoneFixture) {
 	t.Helper()
@@ -238,7 +238,7 @@ func requireSteeredMidTurn(t *testing.T, f *subagentDoneFixture) {
 	}
 	steered := -1
 	for i, m := range msgs {
-		if m.Type == string(db.MessageTypeUser) && m.LlmData != nil && strings.Contains(*m.LlmData, "echo: steered") {
+		if m.Type == string(db.MessageTypeUser) && m.LlmData != nil && strings.Contains(*m.LlmData, "message_parent_final: steered") {
 			steered = i
 		}
 	}

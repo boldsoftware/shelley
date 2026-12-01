@@ -51,15 +51,34 @@ func (cm *ConversationManager) backgroundCheckInAllowed(ctx context.Context, job
 	return false, nil
 }
 
-// filterBackgroundCheckIns discards stale check-ins without affecting exit notices.
+// filterAutomaticWakeups discards stale check-ins and subagent wakeups.
 // The caller holds loopLifecycleMu.
-func (cm *ConversationManager) filterBackgroundCheckIns(ctx context.Context, queued []db.QueuedMessage) ([]db.QueuedMessage, error) {
+func (cm *ConversationManager) filterAutomaticWakeups(ctx context.Context, queued []db.QueuedMessage) ([]db.QueuedMessage, error) {
 	var kept []db.QueuedMessage
 	var discard []string
 	for _, qm := range queued {
 		var data backgroundJobUserData
 		if json.Unmarshal(qm.UserData, &data) == nil && data.CheckIn {
 			allowed, err := cm.backgroundCheckInAllowed(ctx, data.BackgroundJobID)
+			if err != nil {
+				return nil, err
+			}
+			if !allowed {
+				discard = append(discard, qm.ID)
+				continue
+			}
+		}
+		var notice interruptedSubagentUserData
+		if json.Unmarshal(qm.UserData, &notice) == nil && notice.ChildID == cm.conversationID && (notice.Resume || notice.Nudge) {
+			allowed := false
+			err := cm.db.Queries(ctx, func(q *generated.Queries) error {
+				child, err := q.GetConversation(ctx, cm.conversationID)
+				if err != nil {
+					return err
+				}
+				allowed, err = cm.server.subagentWakeAllowed(ctx, q, child)
+				return err
+			})
 			if err != nil {
 				return nil, err
 			}

@@ -321,7 +321,7 @@ func TestProfileMentionInterruptedResumeDoesNotFallback(t *testing.T) {
 			var resume db.UpgradeResume
 			if upgrade {
 				resume = reserveUpgradeResume(t, database, id)
-			} else if _, err := database.ConsumeResumeAfterUpgrade(t.Context()); err != nil {
+			} else if _, err := database.ConsumeResumeAfterUpgrade(t.Context(), nil); err != nil {
 				t.Fatal(err)
 			}
 			manager, err := srv.getOrCreateConversationManager(t.Context(), id, "")

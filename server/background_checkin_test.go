@@ -78,7 +78,7 @@ func TestBackgroundCheckInQueuedDedupAndExit(t *testing.T) {
 			t.Fatalf("check-in and exit notice = %+v", queued)
 		}
 		cm.loopLifecycleMu.Lock()
-		kept, err := cm.filterBackgroundCheckIns(t.Context(), queued)
+		kept, err := cm.filterAutomaticWakeups(t.Context(), queued)
 		cm.loopLifecycleMu.Unlock()
 		if err != nil {
 			t.Fatal(err)

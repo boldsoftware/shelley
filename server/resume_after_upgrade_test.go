@@ -54,7 +54,7 @@ func reserveUpgradeResume(t *testing.T, database *db.DB, conversationID string) 
 	if err := database.SetSetting(ctx, db.ResumeAfterUpgradeSettingKey, "1"); err != nil {
 		t.Fatalf("SetSetting: %v", err)
 	}
-	resumes, err := database.ConsumeResumeAfterUpgrade(ctx)
+	resumes, err := database.ConsumeResumeAfterUpgrade(ctx, nil)
 	if err != nil {
 		t.Fatalf("ConsumeResumeAfterUpgrade: %v", err)
 	}
@@ -611,11 +611,11 @@ func TestResumeAfterUpgradeResumesSubagent(t *testing.T) {
 	if _, err := database.CreateMessage(ctx, db.CreateMessageParams{
 		ConversationID: sub.ConversationID,
 		Type:           db.MessageTypeUser,
-		LLMData:        llm.UserStringMessage("echo: subagent result"),
+		LLMData:        llm.UserStringMessage("message_parent_final: subagent result"),
 		UserData: senderMessageUserData{
 			SenderConversationID: parent.ConversationID,
 			SenderRelationship:   senderRelationshipParent,
-			Text:                 "echo: subagent result",
+			Text:                 "message_parent_final: subagent result",
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -634,13 +634,13 @@ func TestResumeAfterUpgradeResumesSubagent(t *testing.T) {
 			!srv.IsAgentWorking(sub.ConversationID)
 	})
 	msgs := listMessages(t, database, sub.ConversationID)
-	// The prompt, and the result of the report its reply became.
+	// The prompt and the result of the explicit report.
 	if got := countByType(msgs, db.MessageTypeUser); got != 2 {
 		t.Errorf("subagent user messages = %d, want 2", got)
 	}
-	// The resume notice, and the note that the reply went to the parent.
-	if got := countByType(msgs, db.MessageTypeWarning); got != 2 {
-		t.Errorf("subagent warning messages = %d, want 2", got)
+	// Only the resume notice; the child reported directly.
+	if got := countByType(msgs, db.MessageTypeWarning); got != 1 {
+		t.Errorf("subagent warning messages = %d, want 1", got)
 	}
 }
 
@@ -730,7 +730,7 @@ func TestResumeAfterUpgradeSkips(t *testing.T) {
 				t.Fatalf("SetSetting: %v", err)
 			}
 
-			resumes, err := database.ConsumeResumeAfterUpgrade(t.Context())
+			resumes, err := database.ConsumeResumeAfterUpgrade(t.Context(), nil)
 			if err != nil {
 				t.Fatalf("ConsumeResumeAfterUpgrade: %v", err)
 			}

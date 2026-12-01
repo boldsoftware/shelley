@@ -54,7 +54,7 @@ func seedManualInterruption(t *testing.T, database *db.DB, trailingError bool) s
 	if err := database.SetConversationAgentWorking(ctx, conv.ConversationID, true); err != nil {
 		t.Fatalf("SetConversationAgentWorking: %v", err)
 	}
-	if ids, err := database.ConsumeResumeAfterUpgrade(ctx); err != nil || len(ids) != 0 {
+	if ids, err := database.ConsumeResumeAfterUpgrade(ctx, nil); err != nil || len(ids) != 0 {
 		t.Fatalf("mark ordinary restart interruption: ids=%v err=%v", ids, err)
 	}
 	got, err := database.GetConversationByID(ctx, conv.ConversationID)

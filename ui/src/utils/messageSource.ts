@@ -83,6 +83,18 @@ export function messageSource(userData: unknown): MessageSource | null {
   return { conversationId, slug, relationship };
 }
 
+export function subagentRestartSource(userData: unknown) {
+  const data = parseUserData(userData);
+  const childId = data?.interrupted_subagent_id;
+  return typeof childId === "string" && childId
+    ? {
+        childId,
+        resuming: data?.resume_interrupted_subagent === true,
+        nudge: data?.subagent_work_nudge === true,
+      }
+    : null;
+}
+
 // mcpNoticeSource identifies a notice that the registered MCP servers changed
 // while the agent was working. It is separate from messageSource so the
 // MessageSource union (and its consumers) stay unchanged.

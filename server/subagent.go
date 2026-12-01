@@ -2,12 +2,8 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/json"
 	"fmt"
 	"net/http"
-	"slices"
-	"strings"
 
 	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
@@ -215,87 +211,30 @@ func (s *Server) messageParent(ctx context.Context, conv generated.Conversation,
 	return parent.InjectMessage(ctx, modelID, llm.UserStringMessage(text))
 }
 
-// reportedReplyWarning notes, in a subagent, each turn-ending reply that
-// Shelley rewrote into message_parent(end_turn=true).
-const reportedReplyWarning = "Turned this reply into message_parent(end_turn=true), since the turn ended without reporting to the parent."
-
 var messageParentTool = (&claudetool.MessageParentTool{}).Tool()
 
-// reportUnreportedReply rewrites the subagent's turn-ending reply into
-// message_parent(end_turn=true) when the parent would otherwise never hear
-// it: nothing has been reported since the parent's last prompt, and nothing
-// queued or still running can wake the subagent again. A grandchild's report
-// is queued just after the grandchild goes idle; a turn ending in that gap
-// reports early, and the parent hears twice. The reply may be the error
-// (failed request, truncation, refusal) that ended the turn; it is reported
-// as such.
-func (s *Server) reportUnreportedReply(ctx context.Context, cm *ConversationManager, reply llm.Message) (llm.Message, bool) {
-	text := strings.TrimSpace(messageText(reply))
-	if text == "" || slices.ContainsFunc(reply.Content, func(c llm.Content) bool { return c.Type == llm.ContentTypeToolUse }) {
-		return reply, false
+const nudgeSubagentText = "You still owe your parent a final report. Continue the delegated task from where you left off, then send the outcome with message_parent(end_turn=true)."
+
+func (s *Server) queueUnreportedTurnNudge(ctx context.Context, q *generated.Queries, id string) error {
+	target, err := q.GetConversation(ctx, id)
+	if err != nil || target.AgentWorking {
+		return err
 	}
-	if reply.ErrorType != llm.ErrorTypeNone {
-		text = "Ended with an error: " + text
+	allowed, err := s.subagentWakeAllowed(ctx, q, target)
+	if err != nil || !allowed {
+		return err
 	}
-	conv, err := s.db.GetConversationByID(ctx, cm.conversationID)
-	if err != nil {
-		s.logger.Error("Failed to load subagent", "conversationID", cm.conversationID, "error", err)
-		return reply, false
+	pending, err := db.ParseQueuedMessagesStrict(target.QueuedMessages)
+	if err != nil || len(pending) != 0 {
+		return err
 	}
-	if !isDelegatedSubagent(*conv) {
-		return reply, false
+	msgs, err := q.ListMessages(ctx, id)
+	if err != nil || !owesReport(msgs) || alreadyWoken(msgs, false) {
+		return err
 	}
-	s.mu.Lock()
-	stopped := s.stoppedParents[*conv.ParentConversationID]
-	s.mu.Unlock()
-	if stopped {
-		return reply, false
-	}
-	busy, err := s.hasActiveDelegatedWork(ctx, conv.ConversationID)
-	if err != nil {
-		s.logger.Error("Failed to check subagent's delegated work", "conversationID", conv.ConversationID, "error", err)
-	}
-	if busy || err != nil {
-		return reply, false
-	}
-	// Read after delegated work, which queues its notice before it stops
-	// counting.
-	queued, err := s.db.GetQueuedMessages(ctx, conv.ConversationID)
-	if err != nil {
-		s.logger.Error("Failed to read subagent's queue", "conversationID", conv.ConversationID, "error", err)
-		return reply, false
-	}
-	if len(queued) > 0 {
-		return reply, false
-	}
-	msgs, err := s.db.ListMessages(ctx, conv.ConversationID)
-	if err != nil {
-		s.logger.Error("Failed to list subagent messages", "conversationID", conv.ConversationID, "error", err)
-		return reply, false
-	}
-	if !owesReport(msgs) {
-		return reply, false
-	}
-	input, err := json.Marshal(map[string]any{"text": text, "end_turn": true})
-	if err != nil {
-		return reply, false
-	}
-	// Short ID: some OpenAI-compatible APIs cap tool call IDs at 40 bytes.
-	call := llm.Content{ID: "reported_" + rand.Text(), Type: llm.ContentTypeToolUse, ToolName: messageParentTool.Name, ToolInput: input}
-	report := llm.Message{Role: reply.Role, Origin: reply.Origin}
-	for _, c := range reply.Content {
-		if c.Type != llm.ContentTypeText {
-			report.Content = append(report.Content, c)
-		} else if call.Signature == "" {
-			// Gemini signs a final answer's text and a function call itself.
-			call.Signature = c.Signature
-		}
-	}
-	report.Content = append(report.Content, call)
-	if err := cm.recordWarning(ctx, reportedReplyWarning); err != nil {
-		s.logger.Error("Failed to note reported subagent reply", "conversationID", conv.ConversationID, "error", err)
-	}
-	return report, true
+	return queueSubagentNotice(ctx, q, target, interruptedSubagentUserData{
+		ChildID: id, Nudge: true, Text: nudgeSubagentText,
+	})
 }
 
 // fromParent reports whether a user row is the parent's: a delegated prompt
@@ -389,7 +328,14 @@ func (s *Server) cancelSubagentTree(ctx context.Context, parentID string) {
 			s.mu.Lock()
 			mgr, active := s.activeConversations[child.ConversationID]
 			s.mu.Unlock()
-			if !active || !mgr.IsAgentWorking() {
+			if !active {
+				continue
+			}
+			// A drain that passed the Stop fence may still be starting a turn.
+			mgr.loopLifecycleMu.Lock()
+			working := mgr.IsAgentWorking()
+			mgr.loopLifecycleMu.Unlock()
+			if !working {
 				continue
 			}
 			if err := mgr.CancelConversation(ctx); err != nil {

@@ -94,11 +94,8 @@ func newSubagentDoneFixture(t *testing.T, subResponse string) *subagentDoneFixtu
 	}
 }
 
-// A subagent that ends its turn with a plain reply instead of
-// message_parent(end_turn=true) has the reply sent as that call once nothing
-// it started can wake it again. A turn that ends while a background job
-// runs keeps its reply: the job's notice wakes the subagent again.
-func TestSubagentUnreportedReplyReachesParent(t *testing.T) {
+// A reply stays in the child. Wake it once only after other work is done.
+func TestSubagentUnreportedReplyNudgesChild(t *testing.T) {
 	server, database, held, parent := newBtwTest(t)
 	ctx := t.Context()
 	child, err := database.CreateSubagentConversation(ctx, "quiet-child", parent.ConversationID, nil)
@@ -120,37 +117,69 @@ func TestSubagentUnreportedReplyReachesParent(t *testing.T) {
 	}
 	releaseAndWaitIdle(t, server, child.ConversationID, held.waitCall(t, backgroundJobNotice(job)))
 
-	const reply = "edit predictable.go to add a response for that one..."
-	releaseAndWaitIdle(t, server, parent.ConversationID, held.waitCall(t, subagentMessage(child, reply)))
-	if got := subagentTexts(t, database, parent.ConversationID); !slices.Equal(got, []string{reply}) {
-		t.Fatalf("parent heard %q, want only the final reply", got)
+	waitForSubagentNudge(t, server, database, held, parent, child)
+	var texts []string
+	for _, row := range listMessages(t, database, child.ConversationID) {
+		if row.Type != string(db.MessageTypeAgent) {
+			continue
+		}
+		msg, err := convertToLLMMessage(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		texts = append(texts, messageText(msg))
 	}
-	var texts, warnings []string
-	reports := 0
-	for _, m := range listMessages(t, database, child.ConversationID) {
-		switch m.Type {
-		case string(db.MessageTypeWarning):
-			warnings = append(warnings, derefString(m.UserData))
-		case string(db.MessageTypeAgent):
-			msg, err := convertToLLMMessage(m)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if text := messageText(msg); text != "" {
-				texts = append(texts, text)
-			}
-			for _, c := range msg.Content {
-				if c.ToolName == "message_parent" && strings.Contains(string(c.ToolInput), reply) {
-					reports++
-				}
-			}
+	if len(texts) != 3 || texts[0] != "waiting for the tests" || texts[1] != "edit predictable.go to add a response for that one..." {
+		t.Fatalf("child replies = %q, want original replies plus the nudge reply", texts)
+	}
+}
+
+func TestSubagentFailedToolNudgesChild(t *testing.T) {
+	server, database, held, parent := newBtwTest(t)
+	ctx := t.Context()
+	child, err := database.CreateSubagentConversation(ctx, "child", parent.ConversationID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const prompt = "bash: exit 1"
+	if _, err := NewSubagentRunner(server).RunSubagent(ctx, child.ConversationID, prompt, "predictable", ""); err != nil {
+		t.Fatal(err)
+	}
+	text := parentMessage(parent, prompt)
+	held.waitCall(t, text).Release()
+	afterTool := held.waitCall(t, text)
+	found := false
+	for _, msg := range afterTool.request.Messages {
+		for _, c := range msg.Content {
+			found = found || (c.Type == llm.ContentTypeToolResult && c.ToolError)
 		}
 	}
-	if !slices.Equal(texts, []string{"waiting for the tests"}) || reports != 1 {
-		t.Fatalf("child replies %q with %d reports, want the final reply rewritten into one report", texts, reports)
+	if !found {
+		t.Fatal("the model did not see a failed tool result")
 	}
-	if len(warnings) != 1 || !strings.Contains(warnings[0], "message_parent(end_turn=true)") {
-		t.Fatalf("child warnings = %q, want one noting the report", warnings)
+	afterTool.Release()
+	waitForSubagentNudge(t, server, database, held, parent, child)
+}
+
+func waitForSubagentNudge(t *testing.T, server *Server, database *db.DB, held *heldLLMService, parent, child *generated.Conversation) {
+	t.Helper()
+	wrapped := "<shelley_subagent_work_nudge>\n" + nudgeSubagentText + "\n</shelley_subagent_work_nudge>"
+	releaseAndWaitIdle(t, server, child.ConversationID, held.waitCall(t, wrapped))
+	if reports, warnings := childReports(t, database, child.ConversationID); reports != 0 || len(warnings) != 0 {
+		t.Fatalf("child made %d reports with warnings %q", reports, warnings)
+	}
+	if got := listMessages(t, database, parent.ConversationID); len(got) != 0 {
+		t.Fatalf("parent has %d messages; the nudge must stay in the child", len(got))
+	}
+	count := 0
+	for _, row := range listMessages(t, database, child.ConversationID) {
+		var data interruptedSubagentUserData
+		if json.Unmarshal([]byte(derefString(row.UserData)), &data) == nil && data.Nudge {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("child got %d nudges, want one", count)
 	}
 }
 
@@ -270,10 +299,8 @@ func TestSubagentReplyAfterFinalReportStaysPut(t *testing.T) {
 	}
 }
 
-// A delegated turn that ends with an error — a failed request, a truncated
-// response, a refusal — reports the error to the parent as a reply would be,
-// and keeps its error row.
-func TestSubagentErrorReachesParent(t *testing.T) {
+// Failed model turns stay put; the nudge is for normal turn endings.
+func TestSubagentErrorStaysPut(t *testing.T) {
 	for _, tc := range []struct {
 		prompt    string
 		errorType llm.ErrorType
@@ -298,21 +325,14 @@ func TestSubagentErrorReachesParent(t *testing.T) {
 			if errorRow.ErrorType != tc.errorType {
 				t.Fatalf("child error row = %+v, want %s", errorRow, tc.errorType)
 			}
-			report := "Ended with an error: " + strings.TrimSpace(messageText(errorRow))
-			if !strings.Contains(report, tc.want) {
-				t.Fatalf("report %q does not say %q", report, tc.want)
+			if text := messageText(errorRow); !strings.Contains(text, tc.want) {
+				t.Fatalf("child error %q does not say %q", text, tc.want)
 			}
-			releaseAndWaitIdle(t, server, parent.ConversationID, held.waitCall(t, subagentMessage(child, report)))
-			if got := subagentTexts(t, database, parent.ConversationID); !slices.Equal(got, []string{report}) {
-				t.Fatalf("parent heard %q, want only the error", got)
+			if queue, err := database.GetQueuedMessages(ctx, child.ConversationID); err != nil || len(queue) != 0 {
+				t.Fatalf("failed turn queued a retry: %v, %v", queue, err)
 			}
-			waitForReportEnd(t, database, child.ConversationID)
-			if server.IsAgentWorking(child.ConversationID) {
-				t.Fatal("child is still working")
-			}
-			reports, warnings := childReports(t, database, child.ConversationID)
-			if reports != 1 || len(warnings) != 1 || !strings.Contains(warnings[0], "message_parent(end_turn=true)") {
-				t.Fatalf("child made %d reports with warnings %q, want one of each", reports, warnings)
+			if rows := listMessages(t, database, child.ConversationID); rows[len(rows)-1].Type != string(db.MessageTypeError) {
+				t.Fatal("failed turn did not stay put")
 			}
 		})
 	}
@@ -437,18 +457,6 @@ func waitForErrorRow(t *testing.T, database *db.DB, conversationID string) llm.M
 		t.Fatalf("child has %d error rows, want 1", len(rows))
 	}
 	return rows[0]
-}
-
-// waitForReportEnd waits for the end-of-turn marker that follows a report's
-// tool result. An error row ends the turn before its report runs.
-func waitForReportEnd(t *testing.T, database *db.DB, conversationID string) {
-	t.Helper()
-	waitFor(t, 5*time.Second, func() bool {
-		msgs := listMessages(t, database, conversationID)
-		last := msgs[len(msgs)-1]
-		msg, err := convertToLLMMessage(last)
-		return err == nil && last.Type == string(db.MessageTypeAgent) && msg.EndOfTurn && msg.ExcludedFromContext
-	})
 }
 
 // childReports counts the conversation's message_parent calls and returns
