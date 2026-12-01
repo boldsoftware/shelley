@@ -1046,7 +1046,7 @@ import {
   isDeliveredUserMessage,
   isFailedChatDelivery,
   isSlackPost,
-  MESSAGE_USER_TOOL,
+  usesMessageUserTool,
 } from "../../utils/conversationView";
 import { SLASH_COMMANDS } from "../../utils/slashCommands";
 import { replaceLocationFragment } from "../../utils/locationFragment";
@@ -1291,10 +1291,11 @@ const conversationToolOverrides = computed<Record<string, string>>(
 );
 // With the message_user tool on, the agent chats through it, and the view has
 // its own (brief) default.
-const messageUserEnabled = computed(
-  () => conversationToolOverrides.value[MESSAGE_USER_TOOL] === "on",
+const messageUserEnabled = computed(() =>
+  usesMessageUserTool(props.currentConversation?.conversation_options),
 );
-const { conversationViewMode } = useConversationView(messageUserEnabled);
+const { conversationViewMode, toggleConversationViewMode } =
+  useConversationView(messageUserEnabled);
 // A view-mode switch refilters coalescedItems, which renumbers every chunk
 // and can restructure them wholesale; reset the tail-first floor and
 // re-prime for the new model. Synchronous on purpose: renderModel is a
@@ -5150,6 +5151,9 @@ function handleMenuShortcut(e: KeyboardEvent) {
       break;
     case "checkVersion":
       openVersionModal();
+      break;
+    case "brevity":
+      if (!e.repeat) toggleConversationViewMode();
       break;
   }
   e.preventDefault();

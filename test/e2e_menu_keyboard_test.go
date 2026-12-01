@@ -146,3 +146,13 @@ func TestE2EMenuKeyboardShellControlKeysGhostty(t *testing.T) {
 func TestE2EMenuKeyboardShellControlKeysXterm(t *testing.T) {
 	menuKeyboardShellControlKeys(t, useful(0), "xterm")
 }
+
+// The Brevity shortcut (Cmd/Ctrl+Shift+Y) and the palette's Toggle Brevity row
+// perform the same flip as the overflow menu's Brevity control.
+func TestE2EMenuKeyboardBrevity(t *testing.T) {
+	e2e(t, useful(0), `Keyboard shortcuts: the Brevity shortcut and the command palette's Toggle Brevity row both flip the conversation view, and the overflow menu shows which view is on. `+menuKeyboardTerms+`"The brevity control" is data-testid "conversation-view-toggle"; "the conversation view setting" is localStorage "shelley-conversation-view", which this browser keeps and which starts as "all". Perform the steps in order. 1. Navigate to /c/{{ID}} and wait for the message input to be visible. 2. Press Control+Shift+Y on the message input: the conversation view setting must be exactly "end-of-turn". 3. Press Control+Shift+Y on the message input again: it must be exactly "all". 4. Click the button with aria-label exactly "More options": ".chat-overflow-popover" should be visible; the brevity control should have exactly 1 ".overflow-choice-option.is-selected", the button named "See All"; and its "kbd" hint should be visible, with the text "Ctrl+Shift+Y". 5. Without clicking or focusing anything first, press Control+Shift+Y: the brevity control should have exactly 1 ".overflow-choice-option.is-selected", the button named "See End of Turn Messages Only", and the conversation view setting must be exactly "end-of-turn". 6. Press Escape: ".chat-overflow-popover" should be hidden. 7. Press Control+k on the message input: ".command-palette-input" should be focused. 8. Type, key by key, "toggle brev" (each character is a key press; the palette input keeps focus): the first ".command-palette-item" should contain the text "Toggle Brevity" and the text "See All". 9. Press Enter: there should be no ".command-palette-overlay" (count 0), and the conversation view setting must be exactly "all". 10. Without reloading, click the button with aria-label exactly "More options": the brevity control should have exactly 1 ".overflow-choice-option.is-selected", the button named "See All", so the palette flipped the running view and not just the stored setting.`, func(s *shelley) {
+		s.device(menuKeyboardDesktop)
+		s.initScript(`localStorage.setItem("shelley-conversation-view", "all");`)
+		menuKeyboardFixture(s, "Hello")
+	})
+}

@@ -8,6 +8,7 @@ const {
   MENU_COMBOS,
   CHAT_INTERFACE_ACTIONS,
   menuShortcutLabel,
+  menuShortcutAriaKeys,
   comboMatches,
   matchChatInterfaceAction,
   isMac,
@@ -37,6 +38,7 @@ const ids: MenuActionId[] = [
   "editAgentsMd",
   "editFile",
   "checkVersion",
+  "brevity",
   "recordAudio",
   "recordScreen",
 ];
@@ -59,8 +61,15 @@ assert(menuShortcutLabel("export") === "Ctrl+Shift+E", "export label");
 assert(menuShortcutLabel("editAgentsMd") === "Ctrl+Shift+,", "editAgentsMd label");
 assert(menuShortcutLabel("editFile") === "Ctrl+P", "editFile label");
 assert(menuShortcutLabel("checkVersion") === "Ctrl+Shift+U", "checkVersion label");
+assert(menuShortcutLabel("brevity") === "Ctrl+Shift+Y", "brevity label");
 
 assert(menuShortcutLabel("recordAudio") === "Ctrl+Shift+M", "audio recording label");
+assert(menuShortcutAriaKeys("brevity") === "Control+Shift+Y", "brevity aria-keyshortcuts");
+assert(menuShortcutAriaKeys("terminal") === "Control+`", "terminal aria-keyshortcuts");
+assert(
+  menuShortcutAriaKeys("recordScreen") === "Control+Alt+Shift+M",
+  "screen recording aria-keyshortcuts",
+);
 assert(menuShortcutLabel("recordScreen") === "Ctrl+Alt+Shift+M", "screen recording label");
 
 // Helper to fabricate a keydown-like event.
@@ -154,6 +163,14 @@ assert(
   "Mac JIS terminal alias is not enabled off-mac",
 );
 assert(
+  matchChatInterfaceAction(ev({ code: "KeyY", ctrlKey: true, shiftKey: true })) === "brevity",
+  "matches brevity",
+);
+assert(
+  matchChatInterfaceAction(ev({ code: "KeyY", ctrlKey: true })) === null,
+  "brevity needs shift",
+);
+assert(
   matchChatInterfaceAction(ev({ code: "KeyK", ctrlKey: true })) === null,
   "palette is NOT ChatInterface-owned",
 );
@@ -169,7 +186,8 @@ assert(
 // CHAT_INTERFACE_ACTIONS excludes palette + editFile.
 assert(!CHAT_INTERFACE_ACTIONS.includes("commandPalette"), "list excludes commandPalette");
 assert(!CHAT_INTERFACE_ACTIONS.includes("editFile"), "list excludes editFile");
-assert(CHAT_INTERFACE_ACTIONS.length === 7, "seven ChatInterface-owned actions");
+assert(CHAT_INTERFACE_ACTIONS.includes("brevity"), "list includes brevity");
+assert(CHAT_INTERFACE_ACTIONS.length === 8, "eight ChatInterface-owned actions");
 
 if (failed > 0) {
   console.error(`\n${failed} assertion(s) failed, ${passed} passed`);

@@ -19,7 +19,8 @@ function ev(part: Partial<KeyboardEvent>): KeyboardEvent {
 }
 
 try {
-  const { isMac, matchChatInterfaceAction, menuShortcutLabel } = await import("./menuShortcuts");
+  const { isMac, matchChatInterfaceAction, menuShortcutLabel, menuShortcutAriaKeys } =
+    await import("./menuShortcuts");
   assert.equal(isMac, true);
   assert.equal(matchChatInterfaceAction(ev({})), "terminal", "Control+Shift+@ on Mac JIS");
   assert.equal(
@@ -50,9 +51,32 @@ try {
     "diffs",
     "other Mac menu shortcuts are unchanged",
   );
+  assert.equal(
+    matchChatInterfaceAction(
+      ev({ code: "KeyY", key: "Y", ctrlKey: false, metaKey: true, shiftKey: true }),
+    ),
+    "brevity",
+    "Command+Shift+Y toggles brevity on a Mac",
+  );
+  assert.equal(
+    matchChatInterfaceAction(
+      ev({ code: "KeyY", key: "Y", ctrlKey: true, metaKey: false, shiftKey: true }),
+    ),
+    null,
+    "Control+Shift+Y does not, since Command is the Mac modifier",
+  );
+  assert.equal(
+    matchChatInterfaceAction(
+      ev({ code: "KeyY", key: "Y", ctrlKey: false, metaKey: true, shiftKey: false }),
+    ),
+    null,
+    "Command+Y without Shift is not brevity",
+  );
   assert.equal(menuShortcutLabel("terminal"), "⌃` / ⌃⇧@ (JIS)");
   assert.equal(menuShortcutLabel("diffs"), "⌘⇧D");
-  console.log("✓ menuShortcuts.mac: 12 assertions passed");
+  assert.equal(menuShortcutAriaKeys("brevity"), "Meta+Shift+Y", "Command is Meta to ARIA");
+  assert.equal(menuShortcutAriaKeys("terminal"), "Control+`", "Control stays Control");
+  console.log("✓ menuShortcuts.mac: 17 assertions passed");
 } finally {
   if (navigatorDescriptor) {
     Object.defineProperty(globalThis, "navigator", navigatorDescriptor);

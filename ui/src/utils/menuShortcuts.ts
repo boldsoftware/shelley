@@ -35,6 +35,7 @@ export type MenuActionId =
   | "editAgentsMd"
   | "editFile"
   | "checkVersion"
+  | "brevity"
   | "recordAudio"
   | "recordScreen";
 
@@ -57,6 +58,14 @@ export const MENU_COMBOS: Record<MenuActionId, Combo> = {
   editAgentsMd: { mod: "mod", shift: true, code: "Comma", label: "," },
   editFile: { mod: "mod", shift: false, code: "KeyP", label: "P" },
   checkVersion: { mod: "mod", shift: true, code: "KeyU", label: "U" },
+  // Brevity (the conversation view toggle: all messages vs end-of-turn/chat
+  // only). The browsers leave few letters: Cmd/Ctrl+Shift+B is the bookmark
+  // bar, Cmd+Shift+F Chrome's toolbar fullscreen, and Cmd+Shift+L Safari's
+  // sidebar, 1Password's lock and, since Chrome 152, Chrome's vertical-tab
+  // collapse (Ctrl+Shift+L off macOS). K, S and Y are the last ones free on
+  // both macOS and Windows/Linux Chrome; Y is the only one no browser takes
+  // (Bitwarden's extension does, by default).
+  brevity: { mod: "mod", shift: true, code: "KeyY", label: "Y" },
   recordAudio: { mod: "mod", shift: true, code: "KeyM", label: "M" },
   recordScreen: { mod: "mod", alt: true, shift: true, code: "KeyM", label: "M" },
 };
@@ -71,6 +80,7 @@ export const CHAT_INTERFACE_ACTIONS: readonly MenuActionId[] = [
   "export",
   "editAgentsMd",
   "checkVersion",
+  "brevity",
 ];
 
 /** Human-readable hint, e.g. "⌘⇧D" on mac or "Ctrl+Shift+D" elsewhere. */
@@ -85,6 +95,16 @@ export function menuShortcutLabel(id: MenuActionId): string {
     return id === "terminal" ? `${label} / \u2303\u21e7@ (JIS)` : label;
   }
   const parts = ["Ctrl"]; // both "mod" and "ctrl" are Ctrl off-mac
+  if (c.alt) parts.push("Alt");
+  if (c.shift) parts.push("Shift");
+  parts.push(c.label);
+  return parts.join("+");
+}
+
+/** The combo in aria-keyshortcuts syntax, e.g. "Meta+Shift+Y" on mac. */
+export function menuShortcutAriaKeys(id: MenuActionId): string {
+  const c = MENU_COMBOS[id];
+  const parts = [c.mod === "ctrl" || !isMac ? "Control" : "Meta"];
   if (c.alt) parts.push("Alt");
   if (c.shift) parts.push("Shift");
   parts.push(c.label);
