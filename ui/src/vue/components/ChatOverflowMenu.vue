@@ -189,6 +189,7 @@
           data-testid="conversation-view-toggle"
           role="group"
           :aria-label="t('brevity')"
+          :aria-keyshortcuts="menuShortcutAriaKeys('brevity')"
         >
           <span class="overflow-quick-label">{{ t("brevity") }}</span>
           <div class="overflow-choice-options">
@@ -243,6 +244,7 @@
               </svg>
             </button>
           </div>
+          <kbd class="hide-on-mobile">{{ menuShortcutLabel("brevity") }}</kbd>
         </div>
 
         <div
@@ -375,7 +377,7 @@ import { useI18n } from "../composables/i18n";
 import { bookmarkletHref } from "../../bookmarklet/href";
 import { BOOKMARKLET_SOURCE } from "../../bookmarklet/source";
 import { useConversationView } from "../composables/conversationView";
-import { menuShortcutLabel } from "../../utils/menuShortcuts";
+import { menuShortcutAriaKeys, menuShortcutLabel } from "../../utils/menuShortcuts";
 import { tildifyPath } from "../../utils/tildify";
 import { workspaceMode } from "../../utils/workspaceMode";
 import { type ThemeMode, getStoredTheme, setStoredTheme, applyTheme } from "../../services/theme";

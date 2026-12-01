@@ -35,6 +35,7 @@ export type MenuActionId =
   | "editAgentsMd"
   | "editFile"
   | "checkVersion"
+  | "brevity"
   | "recordAudio"
   | "recordScreen";
 
@@ -57,6 +58,8 @@ export const MENU_COMBOS: Record<MenuActionId, Combo> = {
   editAgentsMd: { mod: "mod", shift: true, code: "Comma", label: "," },
   editFile: { mod: "mod", shift: false, code: "KeyP", label: "P" },
   checkVersion: { mod: "mod", shift: true, code: "KeyU", label: "U" },
+  // The palette also works when a browser or extension claims the shortcut.
+  brevity: { mod: "mod", shift: true, code: "KeyY", label: "Y" },
   recordAudio: { mod: "mod", shift: true, code: "KeyM", label: "M" },
   recordScreen: { mod: "mod", alt: true, shift: true, code: "KeyM", label: "M" },
 };
@@ -71,6 +74,7 @@ export const CHAT_INTERFACE_ACTIONS: readonly MenuActionId[] = [
   "export",
   "editAgentsMd",
   "checkVersion",
+  "brevity",
 ];
 
 /** Human-readable hint, e.g. "⌘⇧D" on mac or "Ctrl+Shift+D" elsewhere. */
@@ -85,6 +89,16 @@ export function menuShortcutLabel(id: MenuActionId): string {
     return id === "terminal" ? `${label} / \u2303\u21e7@ (JIS)` : label;
   }
   const parts = ["Ctrl"]; // both "mod" and "ctrl" are Ctrl off-mac
+  if (c.alt) parts.push("Alt");
+  if (c.shift) parts.push("Shift");
+  parts.push(c.label);
+  return parts.join("+");
+}
+
+/** The combo in aria-keyshortcuts syntax, e.g. "Meta+Shift+Y" on mac. */
+export function menuShortcutAriaKeys(id: MenuActionId): string {
+  const c = MENU_COMBOS[id];
+  const parts = [c.mod === "ctrl" || !isMac ? "Control" : "Meta"];
   if (c.alt) parts.push("Alt");
   if (c.shift) parts.push("Shift");
   parts.push(c.label);
