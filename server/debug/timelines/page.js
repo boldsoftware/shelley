@@ -45,12 +45,18 @@
     for (const m of messages)
       for (const b of parse(m.llm_data)?.Content || [])
         if (b.Type === 5) uses.set(b.ID, {name: b.ToolName, input: b.ToolInput, request_id: m.message_id, model: m.model_name});
+    function count(usage, field) {
+      const n = usage[field];
+      if (n === undefined) return 0;
+      if (!Number.isSafeInteger(n) || n < 0) throw new Error(`Invalid ${field} token count`);
+      return n;
+    }
     function call(m, u, id, purpose, content = []) {
       const usage = {
-        input_tokens: u.input_tokens || 0,
-        cache_read_input_tokens: u.cache_read_input_tokens || 0,
-        cache_creation_input_tokens: u.cache_creation_input_tokens || 0,
-        output_tokens: u.output_tokens || 0,
+        input_tokens: count(u, 'input_tokens'),
+        cache_read_input_tokens: count(u, 'cache_read_input_tokens'),
+        cache_creation_input_tokens: count(u, 'cache_creation_input_tokens'),
+        output_tokens: count(u, 'output_tokens'),
         cost_usd: u.cost_usd || 0,
       };
       const tokens = usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens + usage.output_tokens;
@@ -60,6 +66,7 @@
         id, kind: 'llm', label: purpose === 'compaction' ? 'Compaction' : model || 'LLM', model: model || 'unknown',
         url: u.url || m.llm_api_url || '', purpose, start, end, at: m.created_at, seconds: seconds(start, end), usage, tokens,
         category: purpose === 'compaction' ? 'compaction' : content.some(b => b.Type === 2 && b.Text) ? 'chat' : 'thinking',
+        thinking: content.filter(b => b.Type === 3 && (b.Thinking || b.Text)).map(b => b.Thinking || b.Text),
         has_reply_text: content.some(b => [2, 3].includes(b.Type) && (b.Text || b.Thinking)),
       });
     }
@@ -75,7 +82,7 @@
         raw.push({
           id: `${m.message_id}:${b.ToolUseID}`, kind: 'tool', label: use.name, model: use.model, request_id: use.request_id,
           purpose: compaction ? 'compaction' : null, start, end, at: m.created_at, seconds: seconds(start, end),
-          error: !!b.ToolError, input: use.input, category: compaction ? 'compaction' : toolCategory(use.name, use.input),
+          error: !!b.ToolError, input: use.input, result: b.ToolResult, category: compaction ? 'compaction' : toolCategory(use.name, use.input),
         });
       }
     }
