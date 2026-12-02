@@ -487,6 +487,9 @@ type Server struct {
 	restartPendingNow func() bool
 	mediaRun          mediaCommandRunner
 	transcriber       recordingTranscriber
+	// vocabularyPath is the vocabulary file for transcriptions; see
+	// readVocabulary.
+	vocabularyPath    string
 	transcriptionMu   sync.Mutex
 	transcriptionJobs map[string]transcriptionJob
 	liveSessionURL    string
@@ -567,6 +570,7 @@ func NewServer(database *db.DB, llmManager LLMProvider, toolSetConfig claudetool
 		conversationVMs:       conversationVMState{cleanup: make(chan struct{}, 1), active: make(chan struct{})},
 		workspace:             workspaceState{reports: make(chan struct{}, 1)},
 		hooksDir:              defaultHooksDir(),
+		vocabularyPath:        userVocabularyPath(),
 		exitDelay:             500 * time.Millisecond,
 		exitProcess:           os.Exit,
 		restartPendingNow:     defaultRestartPending,

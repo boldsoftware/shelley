@@ -58,6 +58,9 @@ func TestOpenAIRecordingTranscriber(t *testing.T) {
 		if got := r.FormValue("prompt"); got != "Shelley on example-vm" {
 			t.Errorf("prompt = %q", got)
 		}
+		if got := r.MultipartForm.Value["keywords[]"]; !slices.Equal(got, []string{"Kosta", "bin/q"}) {
+			t.Errorf("keywords = %q", got)
+		}
 		file, header, err := r.FormFile("file")
 		if err != nil {
 			t.Fatal(err)
@@ -79,7 +82,7 @@ func TestOpenAIRecordingTranscriber(t *testing.T) {
 	defer api.Close()
 
 	transcriber := testOpenAIRecordingTranscriber(api.Client(), api.URL)
-	result, err := transcriber.Transcribe(t.Context(), mediaPath, "Shelley on example-vm", false)
+	result, err := transcriber.Transcribe(t.Context(), mediaPath, "Shelley on example-vm", []string{"Kosta", "bin/q"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +110,7 @@ func TestOpenAIRecordingTranscriberUsesModelAPIKey(t *testing.T) {
 			return models.TranscriptionModel{Model: modelName, Endpoint: api.URL, APIKey: "secret"}, nil
 		},
 	}
-	if _, err := transcriber.Transcribe(t.Context(), mediaPath, "context", false); err != nil {
+	if _, err := transcriber.Transcribe(t.Context(), mediaPath, "context", nil, false); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -137,7 +140,7 @@ func TestOpenAIRecordingTranscriberUsesOpenAICredentialRoutes(t *testing.T) {
 	if err := transcriber.Available(); err != nil {
 		t.Fatal(err)
 	}
-	result, err := transcriber.Transcribe(t.Context(), mediaPath, "context", false)
+	result, err := transcriber.Transcribe(t.Context(), mediaPath, "context", nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,6 +207,9 @@ func TestOpenAIRecordingTranscriberWithTimestamps(t *testing.T) {
 			if got := r.MultipartForm.Value["timestamp_granularities[]"]; len(got) != 0 {
 				t.Errorf("GPT timestamp granularities = %#v", got)
 			}
+			if got := r.MultipartForm.Value["keywords[]"]; !slices.Equal(got, []string{"Kosta"}) {
+				t.Errorf("GPT keywords = %q", got)
+			}
 			_, _ = io.WriteString(w, `{"text":" adjusted GPT words "}`)
 		case models.TranscriptionTimestampsModel:
 			whisperRequests.Add(1)
@@ -212,6 +218,9 @@ func TestOpenAIRecordingTranscriberWithTimestamps(t *testing.T) {
 			}
 			if got := r.MultipartForm.Value["timestamp_granularities[]"]; len(got) != 2 || got[0] != "word" || got[1] != "segment" {
 				t.Errorf("Whisper timestamp granularities = %#v", got)
+			}
+			if got := r.MultipartForm.Value["keywords[]"]; len(got) != 0 {
+				t.Errorf("Whisper keywords = %q", got)
 			}
 			_, _ = io.WriteString(w, `{"text":" literal whisper words ","words":[{"word":"literal","start":0.0,"end":0.4}],"segments":[{"text":"literal whisper words","start":0.0,"end":0.8}]}`)
 		default:
@@ -222,7 +231,7 @@ func TestOpenAIRecordingTranscriberWithTimestamps(t *testing.T) {
 	defer api.Close()
 
 	transcriber := testOpenAIRecordingTranscriber(api.Client(), api.URL)
-	result, err := transcriber.Transcribe(t.Context(), mediaPath, "Shelley on example-vm", true)
+	result, err := transcriber.Transcribe(t.Context(), mediaPath, "Shelley on example-vm", []string{"Kosta"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +299,7 @@ func TestOpenAIRecordingTranscriberTimesWordsWithDeepgram(t *testing.T) {
 	defer api.Close()
 
 	transcriber := deepgramTestTranscriber(api.Client(), api.URL)
-	result, err := transcriber.Transcribe(t.Context(), mediaPath, "context", true)
+	result, err := transcriber.Transcribe(t.Context(), mediaPath, "context", nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +412,7 @@ func TestOpenAIRecordingTranscriberIgnoresOpenAIRouteNamedLikeDeepgram(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := newOpenAIRecordingTranscriber(manager, false).Transcribe(t.Context(), mediaPath, "context", true)
+	result, err := newOpenAIRecordingTranscriber(manager, false).Transcribe(t.Context(), mediaPath, "context", nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,7 +444,7 @@ func TestOpenAIRecordingTranscriberReportsAPIError(t *testing.T) {
 	defer api.Close()
 
 	transcriber := testOpenAIRecordingTranscriber(api.Client(), api.URL)
-	_, err := transcriber.Transcribe(context.Background(), mediaPath, "context", false)
+	_, err := transcriber.Transcribe(context.Background(), mediaPath, "context", nil, false)
 	if err == nil || !strings.Contains(err.Error(), "unsupported recording") {
 		t.Fatalf("error = %v", err)
 	}
@@ -519,7 +528,7 @@ func TestOpenAIRecordingTranscriberDoesNotRetryOrdinaryErrors(t *testing.T) {
 			defer second.Close()
 
 			transcriber := testOpenAIRecordingTranscriber(first.Client(), first.URL)
-			_, err := transcriber.Transcribe(t.Context(), mediaPath, "context", false)
+			_, err := transcriber.Transcribe(t.Context(), mediaPath, "context", nil, false)
 			if err == nil || !strings.Contains(err.Error(), response.wantErr) {
 				t.Fatalf("error = %v", err)
 			}
@@ -542,7 +551,7 @@ func TestOpenAIRecordingTranscriberDoesNotRetryCancelledRequest(t *testing.T) {
 	cancel()
 
 	transcriber := testOpenAIRecordingTranscriber(api.Client(), api.URL)
-	if _, err := transcriber.Transcribe(ctx, mediaPath, "context", false); !errors.Is(err, context.Canceled) {
+	if _, err := transcriber.Transcribe(ctx, mediaPath, "context", nil, false); !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v", err)
 	}
 	if requests.Load() != 0 {
@@ -571,7 +580,7 @@ func TestOpenAIRecordingTranscriberRequiresTimestampArrays(t *testing.T) {
 			defer api.Close()
 
 			transcriber := testOpenAIRecordingTranscriber(api.Client(), api.URL)
-			if _, err := transcriber.Transcribe(t.Context(), mediaPath, "context", true); err == nil ||
+			if _, err := transcriber.Transcribe(t.Context(), mediaPath, "context", nil, true); err == nil ||
 				(!strings.Contains(err.Error(), "must be an array") &&
 					!strings.Contains(err.Error(), "cannot unmarshal")) {
 				t.Fatalf("error = %v", err)
@@ -598,7 +607,7 @@ func TestOpenAIRecordingTranscriberAcceptsEmptyTimingArraysForSilence(t *testing
 	defer api.Close()
 
 	transcriber := testOpenAIRecordingTranscriber(api.Client(), api.URL)
-	if _, err := transcriber.Transcribe(t.Context(), mediaPath, "context", true); err != nil {
+	if _, err := transcriber.Transcribe(t.Context(), mediaPath, "context", nil, true); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -618,7 +627,7 @@ func TestOpenAIRecordingTranscriberAttributesTimestampFailure(t *testing.T) {
 	defer api.Close()
 
 	transcriber := testOpenAIRecordingTranscriber(api.Client(), api.URL)
-	_, err := transcriber.Transcribe(t.Context(), mediaPath, "context", true)
+	_, err := transcriber.Transcribe(t.Context(), mediaPath, "context", nil, true)
 	var modelError *transcriptionModelError
 	if !errors.As(err, &modelError) || modelError.Model != models.TranscriptionTimestampsModel {
 		t.Fatalf("error = %#v", err)
@@ -660,7 +669,7 @@ func TestOpenAIRecordingTranscriberPreparesOversizedRecording(t *testing.T) {
 			return nil, os.WriteFile(args[len(args)-1], []byte("compressed audio"), 0o600)
 		},
 	}
-	result, err := transcriber.Transcribe(t.Context(), mediaPath, "context", false)
+	result, err := transcriber.Transcribe(t.Context(), mediaPath, "context", nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -715,7 +724,7 @@ func TestOpenAIRecordingTranscriberPreparesOversizedScreenRecordingOnce(t *testi
 		preparedPath = args[len(args)-1]
 		return nil, os.WriteFile(preparedPath, []byte("compressed screen audio"), 0o600)
 	}
-	result, err := transcriber.Transcribe(t.Context(), mediaPath, "context", true)
+	result, err := transcriber.Transcribe(t.Context(), mediaPath, "context", nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -756,7 +765,7 @@ func TestOpenAIRecordingTranscriberRejectsStillOversizedPreparedAudio(t *testing
 			return nil, os.Truncate(preparedPath, maxTranscriptionUpload+1)
 		},
 	}
-	if _, err := transcriber.Transcribe(t.Context(), mediaPath, "context", false); err == nil ||
+	if _, err := transcriber.Transcribe(t.Context(), mediaPath, "context", nil, false); err == nil ||
 		!strings.Contains(err.Error(), "split it or use the transcribing-audio skill") {
 		t.Fatalf("error = %v", err)
 	}

@@ -28,6 +28,7 @@ func TestMain(m *testing.M) {
 	setReflectionHTTPClient(&http.Client{Transport: defaultPortTestTransport{}})
 	refuseLinkLocalDials()
 	promptSudoAvailable = func() bool { return false } // see TestSystemPromptRunsNoSudo
+	userVocabularyPath = func() string { return "" }   // never touch the real home
 	// Isolate from any host-wide git config (e.g. core.hooksPath that
 	// enforces commit-message policy on agent-driven commits) so tests
 	// that invoke `git commit` behave deterministically.

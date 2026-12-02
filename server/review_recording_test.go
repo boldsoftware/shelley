@@ -372,7 +372,7 @@ type reviewRecordingTranscriber struct {
 
 func (*reviewRecordingTranscriber) Available() error { return nil }
 
-func (f *reviewRecordingTranscriber) Transcribe(_ context.Context, mediaPath, prompt string, timestamps bool) (transcriptionResult, error) {
+func (f *reviewRecordingTranscriber) Transcribe(_ context.Context, mediaPath, prompt string, _ []string, timestamps bool) (transcriptionResult, error) {
 	f.prompt, f.timestamps = prompt, timestamps
 	result := transcriptionResult{Text: "This line should just go away.", Model: models.TranscriptionTextModel}
 	if !timestamps {

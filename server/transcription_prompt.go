@@ -20,6 +20,17 @@ func (s *Server) transcriptionPrompt(ctx context.Context, conversationID string,
 	return buildTranscriptionPrompt(hostname, derefString(conversation.Cwd), derefString(conversation.Slug), review), nil
 }
 
+// transcriptionKeywords returns the vocabulary that a transcription should
+// spell as given. An unreadable vocabulary file is logged and ignored: it must
+// not cost the recording.
+func (s *Server) transcriptionKeywords() []string {
+	vocabulary, err := readVocabulary(s.vocabularyPath)
+	if err != nil {
+		s.logger.Warn("Reading transcription vocabulary", "path", s.vocabularyPath, "error", err)
+	}
+	return vocabulary
+}
+
 // buildTranscriptionPrompt describes a dictated instruction, or, when review
 // is non-nil, narration of a code review in the diff viewer or of a web page.
 func buildTranscriptionPrompt(hostname, cwd, slug string, review *reviewRecording) string {

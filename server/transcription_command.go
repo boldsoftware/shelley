@@ -257,7 +257,8 @@ func (s *Server) runQueuedTranscription(ctx context.Context, parentID string, qu
 		s.failQueuedTranscription(parentID, queued.ID, attemptID, nil, fmt.Errorf("build transcription prompt: %w", err))
 		return
 	}
-	toolUseID, toolUse, err := transcriptionToolUse(mediaPath, prompt, timestamps, review)
+	keywords := s.transcriptionKeywords()
+	toolUseID, toolUse, err := transcriptionToolUse(mediaPath, prompt, keywords, timestamps, review)
 	if err != nil {
 		s.failQueuedTranscription(parentID, queued.ID, attemptID, nil, err)
 		return
@@ -278,7 +279,7 @@ func (s *Server) runQueuedTranscription(ctx context.Context, parentID string, qu
 	queued = updated
 
 	started := time.Now()
-	result, err := s.transcriber.Transcribe(ctx, mediaPath, prompt, timestamps)
+	result, err := s.transcriber.Transcribe(ctx, mediaPath, prompt, keywords, timestamps)
 	finished := time.Now()
 	toolResult, auditErr := transcriptionToolResult(toolUseID, result, started, finished, err)
 	if auditErr != nil {
@@ -318,13 +319,16 @@ func (s *Server) queuedTranscriptionIsCurrent(ctx context.Context, parentID stri
 	return err == nil && validateCurrentQueuedTranscription(&current) == nil
 }
 
-func transcriptionToolUse(mediaPath, prompt string, timestamps bool, review *reviewRecording) (string, llm.Message, error) {
+func transcriptionToolUse(mediaPath, prompt string, keywords []string, timestamps bool, review *reviewRecording) (string, llm.Message, error) {
 	toolUseID := "transcription_" + uuid.NewString()
 	toolInputFields := map[string]any{
 		"file":            mediaPath,
 		"model":           textTranscription.Model,
 		"response_format": textTranscription.ResponseFormat,
 		"prompt_chars":    utf8.RuneCountInString(prompt),
+	}
+	if len(keywords) > 0 {
+		toolInputFields["keywords"] = len(keywords)
 	}
 	if timestamps {
 		// Which model times the words is known only once it runs; the

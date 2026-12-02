@@ -53,7 +53,9 @@ var (
 type recordingTranscriber interface {
 	// Available reports why recordings cannot be transcribed, or nil.
 	Available() error
-	Transcribe(context.Context, string, string, bool) (transcriptionResult, error)
+	// Transcribe transcribes the recording at mediaPath. The prompt and the
+	// keywords, terms to spell as given, steer the text, not the timings.
+	Transcribe(ctx context.Context, mediaPath, prompt string, keywords []string, timestamps bool) (transcriptionResult, error)
 }
 
 type transcriptionModelProvider interface {
@@ -182,7 +184,7 @@ func (t *openAIRecordingTranscriber) deepgramRoute() (models.TranscriptionModel,
 	return route, err
 }
 
-func (t *openAIRecordingTranscriber) Transcribe(ctx context.Context, mediaPath, prompt string, timestamps bool) (transcriptionResult, error) {
+func (t *openAIRecordingTranscriber) Transcribe(ctx context.Context, mediaPath, prompt string, keywords []string, timestamps bool) (transcriptionResult, error) {
 	uploadPath, cleanup, err := t.prepareUpload(ctx, mediaPath)
 	if err != nil {
 		return transcriptionResult{}, err
@@ -190,7 +192,7 @@ func (t *openAIRecordingTranscriber) Transcribe(ctx context.Context, mediaPath, 
 	defer cleanup()
 
 	if !timestamps {
-		response, err := t.transcribe(ctx, uploadPath, prompt, textTranscription)
+		response, err := t.transcribe(ctx, uploadPath, prompt, keywords, textTranscription)
 		if err != nil {
 			return transcriptionResult{}, withTranscriptionModel(textTranscription.Model, err)
 		}
@@ -210,7 +212,7 @@ func (t *openAIRecordingTranscriber) Transcribe(ctx context.Context, mediaPath, 
 	group, groupContext := errgroup.WithContext(ctx)
 	group.Go(func() error {
 		var err error
-		transcriptResponse, err = t.transcribe(groupContext, uploadPath, prompt, textTranscription)
+		transcriptResponse, err = t.transcribe(groupContext, uploadPath, prompt, keywords, textTranscription)
 		return withTranscriptionModel(textTranscription.Model, err)
 	})
 	group.Go(func() error {
@@ -241,7 +243,7 @@ func (t *openAIRecordingTranscriber) Transcribe(ctx context.Context, mediaPath, 
 // whisperTimings returns whisper-1's verbose JSON, which has the shape of
 // speechTimings.
 func (t *openAIRecordingTranscriber) whisperTimings(ctx context.Context, mediaPath, prompt string) ([]byte, error) {
-	response, err := t.transcribe(ctx, mediaPath, prompt, timestampTranscription)
+	response, err := t.transcribe(ctx, mediaPath, prompt, nil, timestampTranscription)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +370,7 @@ func validateTimestampResponse(body []byte) error {
 	return nil
 }
 
-func (t *openAIRecordingTranscriber) transcribe(ctx context.Context, mediaPath, prompt string, options transcriptionAPIOptions) (transcriptionAPIResponse, error) {
+func (t *openAIRecordingTranscriber) transcribe(ctx context.Context, mediaPath, prompt string, keywords []string, options transcriptionAPIOptions) (transcriptionAPIResponse, error) {
 	model, err := t.resolveModel(options.Model)
 	if err != nil {
 		return transcriptionAPIResponse{}, err
@@ -394,6 +396,11 @@ func (t *openAIRecordingTranscriber) transcribe(ctx context.Context, mediaPath, 
 	}
 	if err := writer.WriteField("prompt", prompt); err != nil {
 		return transcriptionAPIResponse{}, err
+	}
+	for _, keyword := range keywords {
+		if err := writer.WriteField("keywords[]", keyword); err != nil {
+			return transcriptionAPIResponse{}, err
+		}
 	}
 	part, err := writer.CreateFormFile("file", filepath.Base(mediaPath))
 	if err != nil {

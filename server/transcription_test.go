@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -25,7 +26,7 @@ type recordingTranscriberFunc func(context.Context, string, bool) (transcription
 
 func (recordingTranscriberFunc) Available() error { return nil }
 
-func (f recordingTranscriberFunc) Transcribe(ctx context.Context, path, _ string, timestamps bool) (transcriptionResult, error) {
+func (f recordingTranscriberFunc) Transcribe(ctx context.Context, path, _ string, _ []string, timestamps bool) (transcriptionResult, error) {
 	return f(ctx, path, timestamps)
 }
 
@@ -70,13 +71,15 @@ func TestTranscriptionToolResultAttributesModelFailure(t *testing.T) {
 }
 
 type promptCapturingTranscriber struct {
-	prompt chan string
-	text   string
+	prompt   chan string
+	keywords []string
+	text     string
 }
 
 func (*promptCapturingTranscriber) Available() error { return nil }
 
-func (t *promptCapturingTranscriber) Transcribe(_ context.Context, mediaPath, prompt string, timestamps bool) (transcriptionResult, error) {
+func (t *promptCapturingTranscriber) Transcribe(_ context.Context, mediaPath, prompt string, keywords []string, timestamps bool) (transcriptionResult, error) {
+	t.keywords = keywords
 	t.prompt <- prompt
 	result := transcriptionResult{Text: t.text, Model: models.TranscriptionTextModel}
 	if timestamps {
@@ -258,6 +261,10 @@ func TestTranscriptionCommandPersistsBeforeDetachedWork(t *testing.T) {
 		text:   "predictable spoken words",
 	}
 	server.transcriber = transcriber
+	server.vocabularyPath = filepath.Join(t.TempDir(), "vocabulary.txt")
+	if err := os.WriteFile(server.vocabularyPath, []byte("# comment\nexe.dev\nBleecher Snyder\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	mediaPath := transcriptionTestFile(t, "audio.webm")
 	metadataPath := mediaPath + ".json"
 	if err := os.WriteFile(metadataPath, []byte(`{"started_at":"2026-09-16T22:00:00Z","duration_ms":2000}`), 0o600); err != nil {
@@ -334,6 +341,9 @@ func TestTranscriptionCommandPersistsBeforeDetachedWork(t *testing.T) {
 		!strings.Contains(prompt, "Working directory: "+cwd) {
 		t.Fatalf("prompt = %q", prompt)
 	}
+	if want := []string{"exe.dev", "Bleecher Snyder"}; !slices.Equal(transcriber.keywords, want) {
+		t.Fatalf("keywords = %q, want %q", transcriber.keywords, want)
+	}
 	if strings.Contains(prompt, "Keep draft") {
 		t.Fatalf("prompt contains composer text: %q", prompt)
 	}
@@ -357,7 +367,8 @@ func TestTranscriptionCommandPersistsBeforeDetachedWork(t *testing.T) {
 	if err := json.Unmarshal(audit[0].Content[0].ToolInput, &auditedInput); err != nil {
 		t.Fatal(err)
 	}
-	if auditedInput["prompt_chars"] != float64(utf8.RuneCountInString(prompt)) {
+	if auditedInput["prompt_chars"] != float64(utf8.RuneCountInString(prompt)) ||
+		auditedInput["keywords"] != float64(2) {
 		t.Fatalf("audited input = %#v", auditedInput)
 	}
 	if auditedInput["model"] != "gpt-transcribe" || auditedInput["response_format"] != "json" {
@@ -613,7 +624,7 @@ type blockingRecordingTranscriber struct {
 
 func (*blockingRecordingTranscriber) Available() error { return nil }
 
-func (s *blockingRecordingTranscriber) Transcribe(ctx context.Context, _, _ string, _ bool) (transcriptionResult, error) {
+func (s *blockingRecordingTranscriber) Transcribe(ctx context.Context, _, _ string, _ []string, _ bool) (transcriptionResult, error) {
 	s.once.Do(func() { close(s.started) })
 	<-ctx.Done()
 	close(s.cancelled)
