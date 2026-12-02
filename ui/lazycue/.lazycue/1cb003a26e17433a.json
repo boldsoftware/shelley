@@ -1,0 +1,180 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "Keyboard shortcuts: the Brevity shortcut and the command palette's Toggle Brevity row both flip the conversation view, and the overflow menu shows which view is on. The browser is a 1280x900 desktop window. \"Press K on X\" means: focus X with an eval calling X.focus(), then press K (for example \"Control+Shift+D\" is the key \"D\" with modifiers Control+Shift, and \"Control+Backquote\" is the key \"`\" with modifier Control). \"The message input\" is data-testid \"message-input\"; \"the terminal input\" is the element with role \"textbox\" and accessible name exactly \"Terminal input\" that is visible; \"focused\" means it is document.activeElement. \"The brevity control\" is data-testid \"conversation-view-toggle\"; \"the conversation view setting\" is localStorage \"shelley-conversation-view\", which this browser keeps and which starts as \"all\". Perform the steps in order. 1. Navigate to /c/{{ID}} and wait for the message input to be visible. 2. Press Control+Shift+Y on the message input: the conversation view setting must be exactly \"end-of-turn\". 3. Press Control+Shift+Y on the message input again: it must be exactly \"all\". 4. Click the button with aria-label exactly \"More options\": \".chat-overflow-popover\" should be visible; the brevity control should have exactly 1 \".overflow-choice-option.is-selected\", the button named \"See All\"; and its \"kbd\" hint should be visible, with the text \"Ctrl+Shift+Y\". 5. Without clicking or focusing anything first, press Control+Shift+Y: the brevity control should have exactly 1 \".overflow-choice-option.is-selected\", the button named \"See End of Turn Messages Only\", and the conversation view setting must be exactly \"end-of-turn\". 6. Press Escape: \".chat-overflow-popover\" should be hidden. 7. Press Control+k on the message input: \".command-palette-input\" should be focused. 8. Type, key by key, \"toggle brev\" (each character is a key press; the palette input keeps focus): the first \".command-palette-item\" should contain the text \"Toggle Brevity\" and the text \"See All\". 9. Press Enter: there should be no \".command-palette-overlay\" (count 0), and the conversation view setting must be exactly \"all\". 10. Without reloading, click the button with aria-label exactly \"More options\": the brevity control should have exactly 1 \".overflow-choice-option.is-selected\", the button named \"See All\", so the palette flipped the running view and not just the stored setting.",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/c/{{ID}}"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='message-input']"
+    },
+    {
+      "action": "eval",
+      "expression": "document.querySelector('[data-testid=\"message-input\"]').focus()"
+    },
+    {
+      "action": "press_key",
+      "key": "Y",
+      "modifiers": "Control+Shift"
+    },
+    {
+      "action": "eval",
+      "expression": "localStorage.getItem('shelley-conversation-view')",
+      "expect": "end-of-turn"
+    },
+    {
+      "action": "eval",
+      "expression": "document.querySelector('[data-testid=\"message-input\"]').focus()"
+    },
+    {
+      "action": "press_key",
+      "key": "Y",
+      "modifiers": "Control+Shift"
+    },
+    {
+      "action": "eval",
+      "expression": "localStorage.getItem('shelley-conversation-view')",
+      "expect": "all"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "More options",
+      "exact": true
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".chat-overflow-popover"
+    },
+    {
+      "action": "assert_count",
+      "selector": "[data-testid='conversation-view-toggle'] .overflow-choice-option.is-selected",
+      "count": 1
+    },
+    {
+      "action": "assert_visible",
+      "within": {
+        "selector": "[data-testid='conversation-view-toggle']"
+      },
+      "role": "button",
+      "name": "See All"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-testid='conversation-view-toggle'] kbd"
+    },
+    {
+      "action": "assert_text",
+      "selector": "[data-testid='conversation-view-toggle'] kbd",
+      "text": "Ctrl+Shift+Y"
+    },
+    {
+      "action": "press_key",
+      "key": "Y",
+      "modifiers": "Control+Shift"
+    },
+    {
+      "action": "assert_count",
+      "selector": "[data-testid='conversation-view-toggle'] .overflow-choice-option.is-selected",
+      "count": 1
+    },
+    {
+      "action": "assert_visible",
+      "within": {
+        "selector": "[data-testid='conversation-view-toggle']"
+      },
+      "role": "button",
+      "name": "See End of Turn Messages Only"
+    },
+    {
+      "action": "eval",
+      "expression": "localStorage.getItem('shelley-conversation-view')",
+      "expect": "end-of-turn"
+    },
+    {
+      "action": "press_key",
+      "key": "Escape"
+    },
+    {
+      "action": "wait_hidden",
+      "selector": ".chat-overflow-popover"
+    },
+    {
+      "action": "eval",
+      "expression": "document.querySelector('[data-testid=\"message-input\"]').focus()"
+    },
+    {
+      "action": "press_key",
+      "key": "k",
+      "modifiers": "Control"
+    },
+    {
+      "action": "assert_focused",
+      "selector": ".command-palette-input"
+    },
+    {
+      "action": "type",
+      "value": "toggle brev"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": ".command-palette-item:first-child",
+      "text": "Toggle Brevity"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": ".command-palette-item:first-child",
+      "text": "See All"
+    },
+    {
+      "action": "press_key",
+      "key": "Enter"
+    },
+    {
+      "action": "assert_count",
+      "selector": ".command-palette-overlay",
+      "count": 0
+    },
+    {
+      "action": "eval",
+      "expression": "localStorage.getItem('shelley-conversation-view')",
+      "expect": "all"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "More options",
+      "exact": true
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".chat-overflow-popover"
+    },
+    {
+      "action": "assert_count",
+      "selector": "[data-testid='conversation-view-toggle'] .overflow-choice-option.is-selected",
+      "count": 1
+    },
+    {
+      "action": "assert_visible",
+      "within": {
+        "selector": "[data-testid='conversation-view-toggle']"
+      },
+      "role": "button",
+      "name": "See All"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-02T16:36:45.406750142Z",
+    "hostname": "exe-ci-04",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 101276,
+    "output_tokens": 2927,
+    "estimated_cost_usd": 0.1113651,
+    "ci_run": "https://buildkite.com/bold-software/exe-kite-queue/builds/26792",
+    "mode": "generated"
+  }
+}
