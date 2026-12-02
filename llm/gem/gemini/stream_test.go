@@ -119,8 +119,11 @@ func TestGenerateContentSSEPreservesGroundingPartIndexes(t *testing.T) {
 		t.Fatal(err)
 	}
 	candidate := response.Candidates[0]
-	if len(candidate.Content.Parts) != 2 || candidate.Content.Parts[1].Text != "Second." ||
-		candidate.GroundingMetadata.GroundingSupports[0].Segment.PartIndex != 1 {
+	if candidate.GroundingMetadata == nil || len(candidate.GroundingMetadata.GroundingSupports) == 0 ||
+		candidate.GroundingMetadata.GroundingSupports[0].Segment == nil ||
+		candidate.GroundingMetadata.GroundingSupports[0].Segment.PartIndex == nil ||
+		len(candidate.Content.Parts) != 2 || candidate.Content.Parts[1].Text != "Second." ||
+		*candidate.GroundingMetadata.GroundingSupports[0].Segment.PartIndex != 1 {
 		t.Fatalf("distinct content parts must retain their grounding indexes: %+v", candidate)
 	}
 }

@@ -3,6 +3,7 @@ package gem
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -31,7 +32,7 @@ func convertSearchResponse(res *gemini.Response) ([]llm.Content, error) {
 		partTargets[i] = len(content)
 		if part.ToolCall == nil && part.ToolResponse == nil {
 			if part.IsText() && !part.Thought && part.Text != "" {
-				answerParts = append(answerParts, len(content))
+				answerParts = append(answerParts, i)
 			}
 			one := &gemini.Response{Candidates: []gemini.Candidate{{Content: gemini.Content{Parts: []gemini.Part{part}}}}}
 			content = append(content, convertGeminiResponseToContent(one)...)
@@ -68,35 +69,65 @@ func convertSearchResponse(res *gemini.Response) ([]llm.Content, error) {
 	}
 	citations := make(map[int][]groundingCitation)
 	for _, support := range metadata.GroundingSupports {
+		invalid := func(reason string) { slog.Warn("skipping invalid Gemini grounding support", "reason", reason) }
 		if support.Segment == nil {
-			return nil, fmt.Errorf("Gemini grounding support has no segment")
+			invalid("missing segment")
+			continue
 		}
 		segment := support.Segment
-		if segment.PartIndex < 0 || segment.PartIndex >= len(partTargets) {
-			return nil, fmt.Errorf("Gemini grounding part %d out of range", segment.PartIndex)
+		start, endIndex := segment.StartIndex, segment.EndIndex
+		if start < 0 || endIndex <= start {
+			invalid("invalid byte range")
+			continue
 		}
-		part := candidate.Content.Parts[segment.PartIndex]
-		if !part.IsText() || part.Thought || part.Text == "" {
-			return nil, fmt.Errorf("Gemini grounding part %d is not answer text", segment.PartIndex)
+		matches := []int{}
+		indices := answerParts
+		if segment.PartIndex != nil {
+			if *segment.PartIndex < 0 || *segment.PartIndex >= len(partTargets) {
+				invalid(fmt.Sprintf("part index %d out of range", *segment.PartIndex))
+				continue
+			}
+			indices = []int{*segment.PartIndex}
+		} else if segment.Text == "" {
+			invalid("missing part index and cited text")
+			continue
 		}
-		target := partTargets[segment.PartIndex]
+		for _, i := range indices {
+			part := candidate.Content.Parts[i]
+			if !part.IsText() || part.Thought || part.Text == "" || start > len(part.Text) ||
+				endIndex > len(part.Text) || !utf8.ValidString(part.Text[start:endIndex]) {
+				continue
+			}
+			if segment.Text != "" && part.Text[start:endIndex] != segment.Text {
+				continue
+			}
+			matches = append(matches, i)
+		}
+		if len(matches) != 1 {
+			invalid("byte range does not uniquely identify answer text")
+			continue
+		}
+		i := matches[0]
+		target := partTargets[i]
 		text := content[target].Text
-		if segment.StartIndex < 0 || segment.EndIndex <= segment.StartIndex || segment.EndIndex > len(text) || !utf8.ValidString(text[segment.StartIndex:segment.EndIndex]) {
-			return nil, fmt.Errorf("invalid Gemini grounding byte range [%d,%d) for text part %d", segment.StartIndex, segment.EndIndex, segment.PartIndex)
-		}
 		// JavaScript string offsets count UTF-16 code units.
-		end := len(utf16.Encode([]rune(text[:segment.EndIndex])))
+		end := len(utf16.Encode([]rune(text[:endIndex])))
 		for _, index := range support.GroundingChunkIndices {
 			if index < 0 || index >= len(metadata.GroundingChunks) {
-				return nil, fmt.Errorf("Gemini grounding chunk index %d out of range", index)
+				invalid(fmt.Sprintf("chunk index %d out of range", index))
+				continue
 			}
 			web := metadata.GroundingChunks[index].Web
 			if web == nil || web.URI == "" {
-				return nil, fmt.Errorf("Gemini grounding chunk %d has no web source URI", index)
+				invalid(fmt.Sprintf("chunk %d has no web source URI", index))
+				continue
+			}
+			cited := segment.Text
+			if cited == "" {
+				cited = text[start:endIndex]
 			}
 			citations[target] = append(citations[target], groundingCitation{
-				EndUTF16: end,
-				Type:     "google_grounding", URL: web.URI, Title: web.Title, CitedText: support.Segment.Text,
+				EndUTF16: end, Type: "google_grounding", URL: web.URI, Title: web.Title, CitedText: cited,
 			})
 		}
 	}
@@ -108,7 +139,7 @@ func convertSearchResponse(res *gemini.Response) ([]llm.Content, error) {
 		content[target].Citations = raw
 	}
 	if entry := metadata.SearchEntryPoint; entry != nil && len(answerParts) > 0 && !toolSuggestions[entry.RenderedContent] {
-		content[answerParts[len(answerParts)-1]].GoogleSearchSuggestions = entry.RenderedContent
+		content[partTargets[answerParts[len(answerParts)-1]]].GoogleSearchSuggestions = entry.RenderedContent
 	}
 	return content, nil
 }

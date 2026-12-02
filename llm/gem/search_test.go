@@ -12,6 +12,8 @@ import (
 	"shelley.exe.dev/llm/gem/gemini"
 )
 
+func intPtr(v int) *int { return &v }
+
 func TestGroundedSearchRequest(t *testing.T) {
 	s := &Service{Model: "gemini-3.8-flash"}
 	req := &llm.Request{Tools: []*llm.Tool{
@@ -126,7 +128,7 @@ func TestGroundedSearchContentPartIndex(t *testing.T) {
 			GroundingMetadata: &gemini.GroundingMetadata{
 				GroundingChunks: []gemini.GroundingChunk{{Web: &gemini.GroundingWeb{URI: "https://example.org/paris"}}},
 				GroundingSupports: []gemini.GroundingSupport{{
-					Segment:               &gemini.GroundingSegment{PartIndex: 1, EndIndex: 6},
+					Segment:               &gemini.GroundingSegment{PartIndex: intPtr(1), EndIndex: 6},
 					GroundingChunkIndices: []int{0},
 				}},
 			},
@@ -138,9 +140,10 @@ func TestGroundedSearchContentPartIndex(t *testing.T) {
 		if len(content) != 2 || len(content[0].Citations) != 0 || len(content[1].Citations) == 0 {
 			t.Fatalf("citation must address the answer at content part 1: %+v", content)
 		}
-		res.Candidates[0].GroundingMetadata.GroundingSupports[0].Segment.PartIndex = 0
-		if _, err := convertSearchResponse(res); err == nil {
-			t.Fatal("grounding must not address thought or tool parts")
+		res.Candidates[0].GroundingMetadata.GroundingSupports[0].Segment.PartIndex = intPtr(0)
+		content, err = convertSearchResponse(res)
+		if err != nil || len(content[1].Citations) != 0 {
+			t.Fatalf("invalid grounding should be skipped: content=%+v err=%v", content, err)
 		}
 	}
 }
@@ -177,7 +180,7 @@ func TestGroundedSearchToolTurn(t *testing.T) {
 	candidate.GroundingMetadata = &gemini.GroundingMetadata{
 		SearchEntryPoint:  &gemini.SearchEntryPoint{RenderedContent: "<p>Paris</p>"},
 		GroundingChunks:   []gemini.GroundingChunk{{Web: &gemini.GroundingWeb{URI: "https://example.org/paris"}}},
-		GroundingSupports: []gemini.GroundingSupport{{Segment: &gemini.GroundingSegment{PartIndex: 3, EndIndex: len("🏟 Paris hosted."), Text: "🏟 Paris hosted."}, GroundingChunkIndices: []int{0}}},
+		GroundingSupports: []gemini.GroundingSupport{{Segment: &gemini.GroundingSegment{PartIndex: intPtr(3), EndIndex: len("🏟 Paris hosted."), Text: "🏟 Paris hosted."}, GroundingChunkIndices: []int{0}}},
 	}
 	blocks, err = convertSearchResponse(&res)
 	if err != nil {
@@ -190,5 +193,39 @@ func TestGroundedSearchToolTurn(t *testing.T) {
 	}
 	if len(cites) != 1 || cites[0].EndUTF16 != 16 || answer.Signature != "answer-signature" || answer.Text != candidate.Content.Parts[3].Text || answer.GoogleSearchSuggestions != "" {
 		t.Fatalf("incorrect grounded answer: %+v", answer)
+	}
+}
+
+func TestGroundingOmittedIndexAndInvalidChunks(t *testing.T) {
+	answer := gemini.Part{Text: "🏟 Paris hosted."}
+	res := &gemini.Response{Candidates: []gemini.Candidate{{Content: gemini.Content{Parts: []gemini.Part{
+		{ToolResponse: &gemini.ToolResponse{ToolType: "GOOGLE_SEARCH_WEB"}},
+		answer, {Text: "Other."},
+	}}, GroundingMetadata: &gemini.GroundingMetadata{
+		GroundingChunks: []gemini.GroundingChunk{{Web: &gemini.GroundingWeb{URI: "https://valid.example"}}, {}},
+		GroundingSupports: []gemini.GroundingSupport{
+			{Segment: &gemini.GroundingSegment{StartIndex: 5, EndIndex: len("🏟 Paris"), Text: "Paris"}, GroundingChunkIndices: []int{0, 99}},
+			{Segment: &gemini.GroundingSegment{StartIndex: 0, EndIndex: 6, Text: "wrong"}, GroundingChunkIndices: []int{0}},
+		},
+	}}}}
+	content, err := convertSearchResponse(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var citations []groundingCitation
+	if err := json.Unmarshal(content[1].Citations, &citations); err != nil {
+		t.Fatal(err)
+	}
+	if len(citations) != 1 || citations[0].URL != "https://valid.example" || content[1].Text != answer.Text {
+		t.Fatalf("valid source should survive malformed support/chunk: %+v", content)
+	}
+	res.Candidates[0].Content.Parts = append(res.Candidates[0].Content.Parts, answer)
+	res.Candidates[0].GroundingMetadata.GroundingSupports = []gemini.GroundingSupport{{
+		Segment:               &gemini.GroundingSegment{StartIndex: 5, EndIndex: len("🏟 Paris"), Text: "Paris"},
+		GroundingChunkIndices: []int{0},
+	}}
+	content, err = convertSearchResponse(res)
+	if err != nil || len(content[1].Citations) != 0 {
+		t.Fatalf("ambiguous match must be skipped: %+v %v", content, err)
 	}
 }
