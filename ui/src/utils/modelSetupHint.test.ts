@@ -138,8 +138,9 @@ check("unknown token still yields a title", !!modelSetupHintKeys("never-shipped"
 // (integrationsAddSuggestionPrompt / integrationsAttachSuggestionPrompt).
 // Anything outside those exact shapes yields a dead link: /suggest answers 400
 // "command is not enabled for suggestions", which would make the instructions
-// for fixing a broken VM themselves broken. execore/web_suggest_test.go
-// (TestAPISuggestServesShelleySetupLinks) asserts the same strings server-side.
+// for fixing a broken VM themselves broken.
+// TestAPISuggestServesShelleySetupLinks in
+// execore/tests/web/web_suggest_test.go asserts the same strings server-side.
 {
   const SUGGESTABLE = new Set([
     "integrations add reflection --name reflection --fields all --attach auto:all",
