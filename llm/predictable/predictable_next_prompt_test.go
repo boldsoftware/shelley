@@ -19,13 +19,34 @@ func TestNextPromptSuggestion(t *testing.T) {
 		resp, err := NewService().Do(t.Context(), &llm.Request{Messages: []llm.Message{
 			llm.UserStringMessage("echo: " + reply),
 			{Role: llm.MessageRoleAssistant, Content: llm.TextContent(reply)},
-			llm.UserStringMessage("<next_prompt_suggestion>\nWhat next?\n</next_prompt_suggestion>"),
+			llm.UserStringMessage(`<turn_end_request>{"suggestion": …}</turn_end_request>`),
 		}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got := llm.FirstText(resp); got != want {
 			t.Errorf("after %q: got %s, want %s", reply, got, want)
+		}
+	}
+}
+
+// The vocabulary is the pairs on the user's "Vocabulary:" lines, and only the
+// fields the prompt asks for are answered.
+func TestTurnEndVocabulary(t *testing.T) {
+	for prompt, want := range map[string]string{
+		`{"vocabulary": …}`:                  `{"vocabulary":[{"heard":"XCD","meant":"exed"},{"heard":"Shelly","meant":"Shelley"}]}`,
+		`{"suggestion": …, "vocabulary": …}`: `{"quick_replies":[],"suggestion":"echo: More about asked XCD","vocabulary":[{"heard":"XCD","meant":"exed"},{"heard":"Shelly","meant":"Shelley"}]}`,
+	} {
+		resp, err := NewService().Do(t.Context(), &llm.Request{Messages: []llm.Message{
+			llm.UserStringMessage("<user_message>\necho: ask XCD\nVocabulary: XCD=exed,Shelly=Shelley\n(dictated)\n</user_message>"),
+			{Role: llm.MessageRoleAssistant, Content: llm.TextContent("asked XCD")},
+			llm.UserStringMessage("<turn_end_request>" + prompt + "</turn_end_request>"),
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := llm.FirstText(resp); got != want {
+			t.Errorf("for %s: got %s, want %s", prompt, got, want)
 		}
 	}
 }

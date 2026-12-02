@@ -257,7 +257,7 @@ func (s *Server) runQueuedTranscription(ctx context.Context, parentID string, qu
 		s.failQueuedTranscription(parentID, queued.ID, attemptID, nil, fmt.Errorf("build transcription prompt: %w", err))
 		return
 	}
-	keywords := s.transcriptionKeywords()
+	keywords := s.transcriptionKeywords(ctx)
 	toolUseID, toolUse, err := transcriptionToolUse(mediaPath, prompt, keywords, timestamps, review)
 	if err != nil {
 		s.failQueuedTranscription(parentID, queued.ID, attemptID, nil, err)
@@ -405,7 +405,7 @@ func transcriptionParentMessage(transcriptionContext, text string, details ...st
 		// A voice recording ends as the iOS app's dictation does, so the
 		// model reads odd words as mishearings rather than intent. A screen
 		// or review recording's details already say so.
-		details = []string{"(dictated)"}
+		details = []string{dictatedMarker}
 	}
 	return llm.UserStringMessage(strings.Join(append(parts, details...), "\n\n"))
 }

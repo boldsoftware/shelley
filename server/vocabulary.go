@@ -5,14 +5,17 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 )
 
 // vocabularyTemplate seeds vocabulary.txt the first time Shelley transcribes.
 const vocabularyTemplate = `# Vocabulary for transcribing your recordings: names, jargon, and
 # identifiers that speech-to-text should spell exactly as written here.
 # One term per line; lines starting with # are ignored. A short list
-# works best: Shelley sends the first 15 terms.
+# works best: Shelley sends the first 15 terms, these and then those it
+# learned from your dictation (vocabulary.learned.txt).
 `
 
 // maxVocabularyTerms bounds the keywords sent with a recording. The more
@@ -28,18 +31,26 @@ var userVocabularyPath = func() string {
 	return filepath.Join(home, ".config", "shelley", "vocabulary.txt")
 }
 
-// readVocabulary returns the first maxVocabularyTerms terms in the vocabulary
-// file at path. When the file does not exist, it creates it from
-// vocabularyTemplate.
-func readVocabulary(path string) ([]string, error) {
+// readVocabulary returns the terms in the vocabulary file at path and then,
+// with learned, those in the learned vocabulary beside it, up to
+// maxVocabularyTerms. When the file at path does not exist, it creates it
+// from vocabularyTemplate. With an error, it returns the terms it could read.
+func readVocabulary(path string, learned bool) ([]string, error) {
 	if path == "" {
 		return nil, nil
 	}
-	terms, err := readVocabularyFile(path)
+	users, err := readVocabularyFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, createVocabulary(path)
+		err = createVocabulary(path)
 	}
-	return terms[:min(len(terms), maxVocabularyTerms)], err
+	if learned {
+		learnedTerms, learnedErr := readVocabularyFile(learnedVocabularyPath(path))
+		if errors.Is(learnedErr, fs.ErrNotExist) {
+			learnedErr = nil
+		}
+		users, err = mergeVocabulary(users, learnedTerms), errors.Join(err, learnedErr)
+	}
+	return users[:min(len(users), maxVocabularyTerms)], err
 }
 
 // readVocabularyFile returns the terms in the file at path, in order.
@@ -57,6 +68,18 @@ func readVocabularyFile(path string) ([]string, error) {
 	return terms, nil
 }
 
+// mergeVocabulary returns first and then the terms in rest that are not
+// already in it or earlier in rest, ignoring case.
+func mergeVocabulary(first, rest []string) []string {
+	merged := slices.Clone(first)
+	for _, term := range rest {
+		if !slices.ContainsFunc(merged, func(t string) bool { return strings.EqualFold(t, term) }) {
+			merged = append(merged, term)
+		}
+	}
+	return merged
+}
+
 // vocabularyTerm returns line without surrounding or repeated whitespace.
 func vocabularyTerm(line string) string {
 	return strings.Join(strings.Fields(line), " ")
@@ -67,6 +90,43 @@ func vocabularyTerm(line string) string {
 // rejects.
 func validVocabularyTerm(term string) bool {
 	return term != "" && !strings.HasPrefix(term, "#") && !strings.ContainsAny(term, "<>")
+}
+
+// learnedVocabularyPath locates the learned vocabulary beside the user's
+// vocabulary file at path. Shelley maintains it; the user's file is theirs.
+func learnedVocabularyPath(path string) string {
+	return filepath.Join(filepath.Dir(path), "vocabulary.learned.txt")
+}
+
+const learnedVocabularyHeader = "# Terms Shelley learned from dictation, most recent first. It rewrites this file; add your own to vocabulary.txt.\n"
+
+// learnedVocabularyMu serializes learnVocabulary's read-modify-write.
+var learnedVocabularyMu sync.Mutex
+
+// learnVocabulary puts terms first in the learned vocabulary beside the
+// vocabulary file at path, unless the user's file has them, keeping the
+// maxVocabularyTerms most recently learned.
+func learnVocabulary(path string, terms []string) error {
+	if path == "" {
+		return nil
+	}
+	learnedVocabularyMu.Lock()
+	defer learnedVocabularyMu.Unlock()
+	users, err := readVocabularyFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	learnedPath := learnedVocabularyPath(path)
+	learned, err := readVocabularyFile(learnedPath)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	learned = mergeVocabulary(users, slices.Concat(terms, learned))[len(users):]
+	learned = learned[:min(len(learned), maxVocabularyTerms)]
+	if err := os.MkdirAll(filepath.Dir(learnedPath), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(learnedPath, []byte(learnedVocabularyHeader+strings.Join(learned, "\n")+"\n"), 0o600)
 }
 
 func createVocabulary(path string) error {

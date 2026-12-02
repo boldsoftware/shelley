@@ -1135,6 +1135,51 @@ func (q *Queries) ListMessagesThrough(ctx context.Context, arg ListMessagesThrou
 	return items, nil
 }
 
+const listTurnUserMessages = `-- name: ListTurnUserMessages :many
+SELECT m.llm_data FROM messages m
+WHERE m.conversation_id = ?1 AND m.type = 'user'
+  AND m.sequence_id < ?2
+  AND m.llm_data LIKE '%(dictated)%'
+  AND m.sequence_id > COALESCE((
+    SELECT e.sequence_id FROM messages e
+    WHERE e.conversation_id = ?1 AND e.sequence_id < ?2
+      AND e.type IN ('agent', 'error') AND json_extract(e.llm_data, '$.EndOfTurn') = 1
+    ORDER BY e.sequence_id DESC
+    LIMIT 1
+  ), 0)
+ORDER BY m.sequence_id
+`
+
+type ListTurnUserMessagesParams struct {
+	ConversationID string `json:"conversation_id"`
+	EndSequenceID  int64  `json:"end_sequence_id"`
+}
+
+// The user messages that mention dictation in the turn that ends at
+// end_sequence_id: those after the end-of-turn message before it.
+func (q *Queries) ListTurnUserMessages(ctx context.Context, arg ListTurnUserMessagesParams) ([]*string, error) {
+	rows, err := q.db.QueryContext(ctx, listTurnUserMessages, arg.ConversationID, arg.EndSequenceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []*string{}
+	for rows.Next() {
+		var llm_data *string
+		if err := rows.Scan(&llm_data); err != nil {
+			return nil, err
+		}
+		items = append(items, llm_data)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTypedUserMessages = `-- name: ListTypedUserMessages :many
 SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id FROM messages
 WHERE conversation_id = ? AND type = 'user'

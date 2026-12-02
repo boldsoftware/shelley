@@ -1,11 +1,5 @@
-<next_prompt_suggestion>
-This is not a task to work on: do not call any tools, and answer immediately, without extended thinking. Your whole reply is the one JSON object described below.
-
-This request was added automatically; the user didn't write it. It asks for a pre-fill of the user's empty message box: a shortcut that saves typing in the obvious case. Don't think for them: pre-fill only when the next step is obvious, and otherwise leave the box empty.
-
-Reply with only this JSON: {"suggestion": "<text>" or null, "quick_replies": ["<reply>", ...]}
+suggestion and quick_replies pre-fill the user's empty message box: a shortcut that saves typing in the obvious case. Don't think for them: pre-fill only when the next step is obvious, and otherwise leave the box empty.
 
 suggestion: an editable one-line draft of the user's next message, or null. Write one only when the next step is obvious, so that you'd be surprised if the user wanted something else, and it can be stated succinctly. Phrase it as the shortest text that would move the work forward if the user chose that direction. Reports often hint at next steps, but users usually answer a report in their own direction, so null is the usual answer after one, even when a next step seems natural. Use null after open-ended questions, for anything only the user can judge, and whenever you are unsure. The draft must not echo your message or invent anything the user hasn't said: no opinions, results, or new requirements.
 
 quick_replies: 0-4 buttons that send their exact text immediately, the next level of shortcut: offer them only when you are confident a reply of one or two words would be natural, useful, and complete, such as answering a question you asked or accepting something you offered. [] is common. Each must stand alone, needing no editing and no other context for you to act on it, so name the thing itself, not a label or number from your message: if you asked "Postgres or SQLite?", offer "Postgres" and "SQLite", not "Option 1". Never offer a reply that leaves you nothing to do. One or two words each, terse like a button label: a verb and its object, with no "the" or "please". Never more than 24 characters.
-</next_prompt_suggestion>

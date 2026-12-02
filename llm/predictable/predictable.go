@@ -204,9 +204,11 @@ func (s *Service) Do(ctx context.Context, req *llm.Request) (*llm.Response, erro
 		}
 		inputText = strings.TrimSpace(external.Text)
 	}
+	// A dictated message's commands work too.
+	inputText = strings.TrimSpace(strings.TrimSuffix(inputText, "(dictated)"))
 
-	if strings.HasPrefix(inputText, "<next_prompt_suggestion>") {
-		return s.makeNextPromptSuggestionResponse(req, inputTokens), nil
+	if strings.HasPrefix(inputText, "<turn_end_request>") {
+		return s.makeTurnEndResponse(req, inputText, inputTokens), nil
 	}
 
 	// A conversation's title: its first message, as a model would sum it up
@@ -1583,13 +1585,16 @@ const wideTablesMarkdown = `Here are some wide tables to test rendering:
 
 That's a variety of table widths for testing!`
 
-// makeNextPromptSuggestionResponse suggests asking for more about the reply
-// the suggestion request follows, as an echo so that sending it works too.
-// A reply of "no suggestion" gets none. A reply whose last line is
-// "Quick replies: a,b" offers those, split at commas but otherwise verbatim
-// so tests can try what the server keeps; otherwise, one ending in "?"
-// offers "Yes" and "No".
-func (s *Service) makeNextPromptSuggestionResponse(req *llm.Request, inputTokens uint64) *llm.Response {
+// makeTurnEndResponse answers the fields the turn-end prompt asks for.
+//
+// It suggests asking for more about the reply the request follows, as an
+// echo so that sending it works too. A reply of "no suggestion" gets none. A
+// reply whose last line is "Quick replies: a,b" offers those, split at commas
+// but otherwise verbatim so tests can try what the server keeps; otherwise,
+// one ending in "?" offers "Yes" and "No".
+//
+// Its vocabulary is the pairs on the user's lines "Vocabulary: heard=meant,…".
+func (s *Service) makeTurnEndResponse(req *llm.Request, prompt string, inputTokens uint64) *llm.Response {
 	var reply string
 	if n := len(req.Messages); n >= 2 {
 		for _, c := range req.Messages[n-2].Content {
@@ -1597,6 +1602,30 @@ func (s *Service) makeNextPromptSuggestionResponse(req *llm.Request, inputTokens
 				reply = c.Text
 			}
 		}
+	}
+	answer := map[string]any{}
+	if strings.Contains(prompt, `"vocabulary":`) {
+		vocabulary := []map[string]string{}
+		for _, m := range req.Messages[:len(req.Messages)-1] {
+			for _, c := range m.Content {
+				if m.Role != llm.MessageRoleUser || c.Type != llm.ContentTypeText {
+					continue
+				}
+				for line := range strings.Lines(c.Text) {
+					if list, ok := strings.CutPrefix(strings.TrimSpace(line), "Vocabulary: "); ok {
+						for pair := range strings.SplitSeq(list, ",") {
+							heard, meant, _ := strings.Cut(pair, "=")
+							vocabulary = append(vocabulary, map[string]string{"heard": heard, "meant": meant})
+						}
+					}
+				}
+			}
+		}
+		answer["vocabulary"] = vocabulary
+	}
+	if !strings.Contains(prompt, `"suggestion":`) {
+		text, _ := json.Marshal(answer)
+		return s.makeResponse(string(text), inputTokens)
 	}
 	suggestion := any(nil)
 	if reply != "no suggestion" {
@@ -1610,7 +1639,8 @@ func (s *Service) makeNextPromptSuggestionResponse(req *llm.Request, inputTokens
 	} else if strings.HasSuffix(strings.TrimSpace(reply), "?") {
 		quickReplies = []string{"Yes", "No"}
 	}
-	text, _ := json.Marshal(map[string]any{"suggestion": suggestion, "quick_replies": quickReplies})
+	answer["suggestion"], answer["quick_replies"] = suggestion, quickReplies
+	text, _ := json.Marshal(answer)
 	return s.makeResponse(string(text), inputTokens)
 }
 

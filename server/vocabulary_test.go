@@ -14,7 +14,7 @@ func TestReadVocabulary(t *testing.T) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := readVocabulary(path)
+	got, err := readVocabulary(path, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +25,7 @@ func TestReadVocabulary(t *testing.T) {
 
 func TestReadVocabularyCreatesTemplate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".config", "shelley", "vocabulary.txt")
-	got, err := readVocabulary(path)
+	got, err := readVocabulary(path, true)
 	if err != nil || got != nil {
 		t.Fatalf("readVocabulary = %q, %v; want nil, nil", got, err)
 	}
@@ -36,7 +36,7 @@ func TestReadVocabularyCreatesTemplate(t *testing.T) {
 	if string(data) != vocabularyTemplate {
 		t.Fatalf("created %q", data)
 	}
-	if got, err := readVocabulary(path); err != nil || got != nil {
+	if got, err := readVocabulary(path, true); err != nil || got != nil {
 		t.Fatalf("template yields %q, %v; want nil, nil", got, err)
 	}
 }
@@ -52,7 +52,7 @@ func TestReadVocabularyLimits(t *testing.T) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := readVocabulary(path)
+	got, err := readVocabulary(path, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestReadVocabularyLimits(t *testing.T) {
 }
 
 func TestReadVocabularyNoPath(t *testing.T) {
-	if got, err := readVocabulary(""); err != nil || got != nil {
-		t.Fatalf("readVocabulary(\"\") = %q, %v", got, err)
+	if got, err := readVocabulary("", true); err != nil || got != nil {
+		t.Fatalf("readVocabulary(\"\", true) = %q, %v", got, err)
 	}
 }

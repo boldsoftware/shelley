@@ -207,6 +207,22 @@ WHERE conversation_id = ? AND type = 'user'
   )
 ORDER BY COALESCE(user_data LIKE '%compaction_carried%', 0), sequence_id DESC;
 
+-- name: ListTurnUserMessages :many
+-- The user messages that mention dictation in the turn that ends at
+-- end_sequence_id: those after the end-of-turn message before it.
+SELECT m.llm_data FROM messages m
+WHERE m.conversation_id = sqlc.arg('conversation_id') AND m.type = 'user'
+  AND m.sequence_id < sqlc.arg('end_sequence_id')
+  AND m.llm_data LIKE '%(dictated)%'
+  AND m.sequence_id > COALESCE((
+    SELECT e.sequence_id FROM messages e
+    WHERE e.conversation_id = sqlc.arg('conversation_id') AND e.sequence_id < sqlc.arg('end_sequence_id')
+      AND e.type IN ('agent', 'error') AND json_extract(e.llm_data, '$.EndOfTurn') = 1
+    ORDER BY e.sequence_id DESC
+    LIMIT 1
+  ), 0)
+ORDER BY m.sequence_id;
+
 -- name: GetAgentMessageBefore :one
 -- The newest agent message before sequence_id: for a tool-result message,
 -- the message whose tool calls it answers.

@@ -23,8 +23,13 @@ func (s *Server) transcriptionPrompt(ctx context.Context, conversationID string,
 // transcriptionKeywords returns the vocabulary that a transcription should
 // spell as given. An unreadable vocabulary file is logged and ignored: it must
 // not cost the recording.
-func (s *Server) transcriptionKeywords() []string {
-	vocabulary, err := readVocabulary(s.vocabularyPath)
+func (s *Server) transcriptionKeywords(ctx context.Context) []string {
+	// Learned terms come from any conversation; with learning off, none go out.
+	learned, err := s.flagOn(ctx, FlagDictationVocabulary)
+	if err != nil {
+		s.logger.Warn("Leaving out learned transcription vocabulary", "error", err)
+	}
+	vocabulary, err := readVocabulary(s.vocabularyPath, learned)
 	if err != nil {
 		s.logger.Warn("Reading transcription vocabulary", "path", s.vocabularyPath, "error", err)
 	}

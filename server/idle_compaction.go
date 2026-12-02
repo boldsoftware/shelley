@@ -118,7 +118,7 @@ func (cm *ConversationManager) scheduleIdleWork(endSeq int64) {
 	}
 	now := time.Now()
 	cm.scheduleCacheWarmLocked(version, now.Add(warmFor), now)
-	cm.suggestNextPromptLocked(endSeq)
+	cm.requestAfterTurnLocked(endSeq)
 	cm.indexChaptersLocked(endSeq)
 }
 

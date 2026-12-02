@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"shelley.exe.dev/db/generated"
 	"shelley.exe.dev/llm"
 	"shelley.exe.dev/llm/llmhttp"
 )
@@ -21,17 +22,39 @@ var nextPromptSuggestionPrompt string
 
 const (
 	nextPromptSuggestionPurpose  = "next_prompt_suggestion"
+	dictationVocabularyPurpose   = "dictation_vocabulary"
 	nextPromptSuggestionMaxRunes = 240
 	nextPromptQuickRepliesMax    = 4
 	nextPromptQuickReplyMaxRunes = 24
 )
 
-// suggestNextPromptLocked asks the model, in the background, what the user
-// will type after the turn that ended at endSeq. The request is the next
-// turn's would-be prefix, the turn's last request and what followed it, plus
-// the suggestion prompt, so the provider's prompt cache covers nearly all of
-// it. Idle work cancellation stops it. The caller holds mu.
-func (cm *ConversationManager) suggestNextPromptLocked(endSeq int64) {
+// turnEndPrompt asks for a next-prompt suggestion, dictation vocabulary, or
+// both, as one JSON object.
+func turnEndPrompt(suggest, vocabulary bool) string {
+	var fields, sections []string
+	if suggest {
+		fields = append(fields, `"suggestion": "<text>" or null, "quick_replies": ["<reply>", ...]`)
+		sections = append(sections, nextPromptSuggestionPrompt)
+	}
+	if vocabulary {
+		fields = append(fields, `"vocabulary": [{"heard": "<text>", "meant": "<term>"}, ...]`)
+		sections = append(sections, dictationVocabularyPrompt)
+	}
+	return "<turn_end_request>\n" +
+		"This is not a task to work on: do not call any tools, and answer immediately, without extended thinking. Your whole reply is the one JSON object described below.\n\n" +
+		"This request was added automatically; the user didn't write it.\n\n" +
+		"Reply with only this JSON: {" + strings.Join(fields, ", ") + "}\n\n" +
+		strings.Join(sections, "\n") +
+		"</turn_end_request>"
+}
+
+// requestAfterTurnLocked asks the model, in the background, what the user will
+// type after the turn that ended at endSeq, and which terms the transcription
+// of the turn's dictation got wrong: whichever of the two is on and applies.
+// The request is the next turn's would-be prefix, the turn's last request and
+// what followed it, plus the prompt, so the provider's prompt cache covers
+// nearly all of it. Idle work cancellation stops it. The caller holds mu.
+func (cm *ConversationManager) requestAfterTurnLocked(endSeq int64) {
 	tail := cm.cacheWarmTail
 	// Providers reject empty messages, and an empty reply leaves nothing to
 	// follow up on anyway.
@@ -39,53 +62,89 @@ func (cm *ConversationManager) suggestNextPromptLocked(endSeq int64) {
 		return
 	}
 	req := *cm.cacheWarmRequest
-	req.Messages = slices.Concat(req.Messages, tail, []llm.Message{llm.UserStringMessage(nextPromptSuggestionPrompt)})
+	req.Messages = slices.Concat(req.Messages, tail)
 	service := cm.cacheWarmService
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	cm.cancelSuggestion = cancel
 	go func() {
 		defer cancel()
-		if err := cm.suggestNextPrompt(ctx, endSeq, service, &req); err != nil && !errors.Is(ctx.Err(), context.Canceled) {
-			cm.logger.Warn("next prompt suggestion failed", "error", err)
+		if err := cm.requestAfterTurn(ctx, endSeq, service, &req); err != nil && !errors.Is(ctx.Err(), context.Canceled) {
+			cm.logger.Warn("turn-end request failed", "error", err)
 		}
 	}()
 }
 
-func (cm *ConversationManager) suggestNextPrompt(ctx context.Context, endSeq int64, service llm.Service, req *llm.Request) error {
+func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int64, service llm.Service, req *llm.Request) error {
 	s := cm.server
-	if on, err := s.flagOn(ctx, FlagNextPromptSuggestions); err != nil || !on {
-		return err
+	suggest, err := cm.wantNextPromptSuggestion(ctx)
+	if err != nil {
+		cm.logger.Warn("Not suggesting a next prompt", "error", err)
 	}
-	// Spend nothing on a suggestion the composer will not show: the user
-	// answers channel conversations, and texted messages, in their chat, and
-	// other work will start another turn first.
-	conversation, err := s.db.GetConversationByID(ctx, cm.conversationID)
-	if err != nil || conversation.ExternalConversationID != nil {
-		return err
+	// Learned terms help only this server's transcriptions.
+	var dictated []string
+	if on, err := s.flagOn(ctx, FlagDictationVocabulary); err != nil {
+		cm.logger.Warn("Not learning dictation vocabulary", "error", err)
+	} else if on && s.transcriber.Available() == nil {
+		if dictated, err = s.turnDictation(ctx, cm.conversationID, endSeq); err != nil {
+			cm.logger.Warn("Not learning dictation vocabulary", "error", err)
+		}
 	}
-	if texted, err := s.db.LatestUserExternalMessageID(ctx, cm.conversationID); err != nil || texted != "" {
-		return err
+	if !suggest && len(dictated) == 0 {
+		return nil
 	}
-	if quiet, err := s.conversationQuiet(ctx, conversation); err != nil || !quiet {
-		return err
+	history := req.Messages
+	req.Messages = append(history, llm.UserStringMessage(turnEndPrompt(suggest, len(dictated) > 0)))
+	purpose := nextPromptSuggestionPurpose
+	if !suggest {
+		purpose = dictationVocabularyPurpose
 	}
-	ctx = llmhttp.WithConversationID(llm.WithPurpose(ctx, nextPromptSuggestionPurpose), cm.conversationID)
+	ctx = llmhttp.WithConversationID(llm.WithPurpose(ctx, purpose), cm.conversationID)
 	resp, err := service.Do(ctx, req)
 	if err != nil {
 		return err
 	}
-	text, quickReplies, err := parseNextPromptSuggestion(resp)
-	if err != nil {
-		cm.logger.Warn("unusable next prompt suggestion", "error", err)
-	}
 	// Record what was spent even if the conversation moved on meanwhile.
-	usage := llm.PurposedUsage{Purpose: nextPromptSuggestionPurpose, Usage: resp.UsageWithMeta()}
-	marker, err := s.db.SetNextPromptSuggestion(context.WithoutCancel(ctx), cm.conversationID, endSeq, text, quickReplies, usage)
-	if err != nil {
-		return err
+	usage := llm.PurposedUsage{Purpose: purpose, Usage: resp.UsageWithMeta()}
+	var marker *generated.Message
+	if suggest {
+		text, quickReplies, err := parseNextPromptSuggestion(resp)
+		if err != nil {
+			cm.logger.Warn("unusable next prompt suggestion", "error", err)
+		}
+		marker, err = s.db.SetNextPromptSuggestion(context.WithoutCancel(ctx), cm.conversationID, endSeq, text, quickReplies, usage)
+		if err != nil {
+			return err
+		}
+	} else {
+		marker, err = s.db.CreateUsageMessage(context.WithoutCancel(ctx), cm.conversationID, []llm.PurposedUsage{usage})
+		if err != nil {
+			return err
+		}
 	}
 	s.notifySubscribers(context.WithoutCancel(ctx), cm.conversationID, *marker)
+	if len(dictated) > 0 {
+		cm.learnDictationVocabulary(resp, dictated, req.System, history)
+	}
 	return nil
+}
+
+// wantNextPromptSuggestion reports whether the composer would show a
+// suggestion after this turn: the user answers channel conversations, and
+// texted messages, in their chat, and other work will start another turn
+// first.
+func (cm *ConversationManager) wantNextPromptSuggestion(ctx context.Context) (bool, error) {
+	s := cm.server
+	if on, err := s.flagOn(ctx, FlagNextPromptSuggestions); err != nil || !on {
+		return false, err
+	}
+	conversation, err := s.db.GetConversationByID(ctx, cm.conversationID)
+	if err != nil || conversation.ExternalConversationID != nil {
+		return false, err
+	}
+	if texted, err := s.db.LatestUserExternalMessageID(ctx, cm.conversationID); err != nil || texted != "" {
+		return false, err
+	}
+	return s.conversationQuiet(ctx, conversation)
 }
 
 // parseNextPromptSuggestion returns the suggested message, or "" when the

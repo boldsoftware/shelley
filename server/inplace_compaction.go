@@ -65,9 +65,12 @@ func compactedContext(logger logWarner, rows []generated.Message) (history []con
 	return history, system, nil
 }
 
+// compactionNotePrefix starts the text of every compaction note.
+const compactionNotePrefix = "[Messages compacted:"
+
 // compactionNoteText is what the model sees in place of squished messages.
 func compactionNoteText(conversationID string, from, to int64, summary string) string {
-	return fmt.Sprintf("[Messages compacted: conversation_id %s sequence_id %d-%d. Summary:]\n%s", conversationID, from, to, summary)
+	return fmt.Sprintf(compactionNotePrefix+" conversation_id %s sequence_id %d-%d. Summary:]\n%s", conversationID, from, to, summary)
 }
 
 // trimmedToolOutputPrefix starts every trimmed tool output. Real tool output

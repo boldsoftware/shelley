@@ -16,20 +16,24 @@ import (
 	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
+	"shelley.exe.dev/featureflags"
 	"shelley.exe.dev/llm"
 	"shelley.exe.dev/llm/predictable"
 	"shelley.exe.dev/loop"
 	"shelley.exe.dev/models"
 )
 
-// setupTestDB creates a test database. Next prompt suggestions are off: they
-// are a model request after every turn, which would race the requests and
-// messages other tests inspect. Their own tests turn them back on.
+// setupTestDB creates a test database. Next prompt suggestions and dictation
+// vocabulary are off: they are a model request after a turn, which would race
+// the requests and messages other tests inspect. Their own tests turn them
+// back on.
 func setupTestDB(t *testing.T) (*db.DB, func()) {
 	t.Helper()
 	database, cleanup := db.NewTestDB(t)
-	if err := database.SetFeatureFlagOverride(t.Context(), FlagNextPromptSuggestions.Name, "false"); err != nil {
-		t.Fatal(err)
+	for _, flag := range []featureflags.Flag{FlagNextPromptSuggestions, FlagDictationVocabulary} {
+		if err := database.SetFeatureFlagOverride(t.Context(), flag.Name, "false"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return database, cleanup
 }

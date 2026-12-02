@@ -40,6 +40,15 @@ var FlagNextPromptSuggestions = featureflags.Register(featureflags.Flag{
 	Default:     true,
 })
 
+// FlagDictationVocabulary asks the model, after each top-level turn that
+// answers dictation, which terms the transcription got wrong, and adds them
+// to the vocabulary that steers later transcriptions.
+var FlagDictationVocabulary = featureflags.Register(featureflags.Flag{
+	Name:        "dictation-vocabulary",
+	Description: "After a turn that answers dictation, learn the names and terms the transcription got wrong, and send them to the transcription provider with this VM's later recordings. Joins the next-prompt suggestion request, or makes its own, mostly prompt-cached.",
+	Default:     true,
+})
+
 // flagOn reports whether the boolean flag f is on: its stored override, or
 // else its default.
 func (s *Server) flagOn(ctx context.Context, f featureflags.Flag) (bool, error) {

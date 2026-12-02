@@ -74,7 +74,7 @@ func suggestionRequests(h *TestHarness) []*llm.Request {
 	var out []*llm.Request
 	for _, req := range h.llm.GetRecentRequests() {
 		last := req.Messages[len(req.Messages)-1]
-		if last.Role == llm.MessageRoleUser && len(last.Content) == 1 && last.Content[0].Text == nextPromptSuggestionPrompt {
+		if last.Role == llm.MessageRoleUser && len(last.Content) == 1 && last.Content[0].Text == turnEndPrompt(true, false) {
 			out = append(out, req)
 		}
 	}
