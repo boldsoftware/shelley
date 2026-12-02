@@ -194,7 +194,7 @@ type GroundingSupport struct {
 }
 
 type GroundingSegment struct {
-	PartIndex  int    `json:"partIndex,omitempty"`
+	PartIndex  *int   `json:"partIndex,omitempty"`
 	StartIndex int    `json:"startIndex,omitempty"`
 	EndIndex   int    `json:"endIndex,omitempty"`
 	Text       string `json:"text,omitempty"`
