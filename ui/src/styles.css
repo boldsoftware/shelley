@@ -12565,6 +12565,11 @@ kbd {
   border-radius: 0;
 }
 
+.markdown-content .shelley-code-block.shelley-code-wrapped pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .shelley-code-header {
   height: 26px;
   padding: 0 7px 0 11px;
@@ -12577,7 +12582,14 @@ kbd {
   font-size: 10px;
 }
 
-.shelley-code-copy {
+.shelley-code-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.shelley-code-copy,
+.shelley-code-wrap {
   position: relative;
   display: flex;
   width: 14px;
@@ -12592,13 +12604,16 @@ kbd {
   cursor: pointer;
 }
 
-.shelley-code-copy::before {
+.shelley-code-copy::before,
+.shelley-code-wrap::before {
   content: "";
   position: absolute;
   inset: -5px;
 }
 
-.shelley-code-copy:hover {
+.shelley-code-copy:hover,
+.shelley-code-wrap:hover,
+.shelley-code-wrap[aria-pressed="true"] {
   background: var(--bg-tertiary);
   color: var(--text-primary);
 }

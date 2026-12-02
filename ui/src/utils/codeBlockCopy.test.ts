@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { addCodeBlockHeaders, codeBlockText, setCodeBlockCopied } from "./codeBlockCopy";
+import {
+  addCodeBlockHeaders,
+  codeBlockText,
+  setCodeBlockCopied,
+  toggleCodeBlockWrap,
+} from "./codeBlockCopy";
 
 const dom = new JSDOM();
 Object.assign(globalThis, {
@@ -36,3 +41,20 @@ assert.equal(button.dataset.tooltip, "Copied");
 setCodeBlockCopied(button, false);
 assert(!button.classList.contains("shelley-code-copy-success"));
 assert.equal(button.getAttribute("aria-label"), "Copy code");
+
+const wrapButton = blocks[0].querySelector<HTMLButtonElement>(".shelley-code-wrap");
+assert(wrapButton);
+assert.equal(wrapButton.getAttribute("aria-label"), "Wrap lines");
+assert.equal(wrapButton.getAttribute("aria-pressed"), "false");
+assert(!blocks[0].classList.contains("shelley-code-wrapped"));
+
+assert.equal(toggleCodeBlockWrap(wrapButton), true);
+assert(blocks[0].classList.contains("shelley-code-wrapped"));
+assert.equal(wrapButton.getAttribute("aria-pressed"), "true");
+assert.equal(wrapButton.getAttribute("aria-label"), "Unwrap lines");
+assert.equal(wrapButton.dataset.tooltip, "Unwrap lines");
+
+assert.equal(toggleCodeBlockWrap(wrapButton), false);
+assert(!blocks[0].classList.contains("shelley-code-wrapped"));
+assert.equal(wrapButton.getAttribute("aria-pressed"), "false");
+assert.equal(wrapButton.getAttribute("aria-label"), "Wrap lines");

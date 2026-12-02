@@ -22,7 +22,12 @@
 import { responseDetail } from "../../services/responseDetail";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { highlightCode, normalizeCodeLanguage } from "../../services/markdownHighlight";
-import { addCodeBlockHeaders, codeBlockText, setCodeBlockCopied } from "../../utils/codeBlockCopy";
+import {
+  addCodeBlockHeaders,
+  codeBlockText,
+  setCodeBlockCopied,
+  toggleCodeBlockWrap,
+} from "../../utils/codeBlockCopy";
 import { applyHighlightTokens } from "../../utils/codeHighlight";
 import { COMMENT_ICON } from "../../utils/icons";
 import { localhostLinkOptionsFromInit } from "../../utils/linkify";
@@ -299,6 +304,11 @@ async function onImageError(e: Event) {
 function onActivate(e: MouseEvent | KeyboardEvent) {
   const target = e.target;
   if (e instanceof MouseEvent && target instanceof Element) {
+    const wrapButton = target.closest<HTMLButtonElement>(".shelley-code-wrap");
+    if (wrapButton) {
+      toggleCodeBlockWrap(wrapButton);
+      return;
+    }
     const button = target.closest<HTMLButtonElement>(".shelley-code-copy");
     if (button) {
       void copyCodeBlock(button);
