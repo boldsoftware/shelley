@@ -41,7 +41,9 @@ func WithAssistantTools(overrides map[string]string) map[string]string {
 
 // builtinProfiles is the single source of shipped profile settings.
 var builtinProfiles = map[string]string{
-	"Default":        "{}",
+	// A warm prompt cache makes the next message within 20 minutes a cheap
+	// cache read instead of a rewrite of the whole context.
+	"Default":        `{"cache_keep_warm_minutes":20}`,
 	AssistantProfile: assistantProfile(),
 }
 

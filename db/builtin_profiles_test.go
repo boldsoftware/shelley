@@ -172,6 +172,20 @@ func builtinSettings(t *testing.T, original string, edits map[string]any) string
 	return string(encoded)
 }
 
+// Default keeps the prompt cache warm for 20 minutes and never compacts a
+// quiet conversation by itself.
+func TestBuiltinDefaultKeepsCacheWarm(t *testing.T) {
+	db := setupTestDB(t)
+	def := builtinProfile(t, db, "Default")
+	if !def.Builtin || def.UserEdited {
+		t.Fatalf("Default: %+v", def)
+	}
+	opts := ParseConversationOptions(def.Settings)
+	if opts.CacheKeepWarmMinutes != 20 || opts.IdleCompactionMinutes != 0 {
+		t.Fatalf("Default idle policy: %+v", opts)
+	}
+}
+
 // Assistant is installed opt-in, with its idle policy and guidance.
 func TestBuiltinAssistant(t *testing.T) {
 	db := setupTestDB(t)

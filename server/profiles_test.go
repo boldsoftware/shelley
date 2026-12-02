@@ -390,7 +390,7 @@ func TestConversationSwitchesProfiles(t *testing.T) {
 	if settings.Profile != "Default" || settings.Model != "model-b" || settings.SystemPrompt != "" || settings.ToolOverrides == nil {
 		t.Fatalf("settings after switching: %+v", settings)
 	}
-	if got := e.want(200, "GET", "/api/conversation/"+id+"/settings", ""); strings.TrimSpace(got) != `{"profile":"Default","model":"model-b","thinking_level":"","tool_overrides":{},"compact_nudge_tokens":0,"idle_compaction_minutes":0,"idle_compaction_prompt":"","cache_keep_warm_minutes":0,"system_prompt":"","disable_notifications":false}` {
+	if got := e.want(200, "GET", "/api/conversation/"+id+"/settings", ""); strings.TrimSpace(got) != `{"profile":"Default","model":"model-b","thinking_level":"","tool_overrides":{},"compact_nudge_tokens":0,"idle_compaction_minutes":0,"idle_compaction_prompt":"","cache_keep_warm_minutes":20,"system_prompt":"","disable_notifications":false}` {
 		t.Fatalf("GET settings: %s", got)
 	}
 	marker := lastModelChange(listMessages(t, e.database, id))
@@ -404,7 +404,7 @@ func TestConversationSwitchesProfiles(t *testing.T) {
 	if ud.Previous == nil || ud.Previous.Profile != "Terse" || ud.Previous.ToolOverrides["bash"] != "off" {
 		t.Fatalf("marker's previous settings: %+v", ud.Previous)
 	}
-	if ud.Text != "Profile changed to Default; tools turned on: bash; system prompt changed." {
+	if ud.Text != "Profile changed to Default; tools turned on: bash; cache kept warm for 20 minutes; system prompt changed." {
 		t.Fatalf("marker text: %q", ud.Text)
 	}
 
@@ -428,7 +428,7 @@ func TestConversationSwitchesProfiles(t *testing.T) {
 	}
 	// Saving the settings as a new profile only relabels the conversation:
 	// a marker, but no new system prompt.
-	e.want(201, "POST", "/api/profiles", `{"name":"Same","model":"model-b"}`)
+	e.want(201, "POST", "/api/profiles", `{"name":"Same","model":"model-b","cache_keep_warm_minutes":20}`)
 	e.want(200, "POST", "/api/conversation/"+id+"/settings", `{"profile":"Same"}`)
 	msgs := listMessages(t, e.database, id)
 	if len(msgs) != n+1 || !strings.Contains(*msgs[n].UserData, `"text":"Profile changed to Same."`) {

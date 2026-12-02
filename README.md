@@ -65,7 +65,8 @@ default).
 The nudge's mechanics are global; `idle_compaction_prompt` adds the profile's
 guidance on what to keep.
 New input cancels the pending timer. `cache_keep_warm_minutes` keeps the
-provider prompt cache warm while the conversation is idle.
+provider prompt cache warm while the conversation is idle; the Default profile
+ships with 20.
 
 # History
 

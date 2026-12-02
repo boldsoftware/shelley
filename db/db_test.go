@@ -157,7 +157,8 @@ func TestDB_Migrate_TracksByName(t *testing.T) {
 }
 
 // Default predates managed profiles: the upgrade marks it built-in and keeps
-// any customization, which also stops shipped updates for it.
+// any customization, which also stops shipped updates for it. An untouched
+// Default gets the shipped settings.
 func TestDB_Migrate_MarksDefaultBuiltin(t *testing.T) {
 	for _, settings := range []string{`{}`, `{"model":"custom-default","system_prompt":"Keep my instructions"}`} {
 		t.Run(settings, func(t *testing.T) {
@@ -176,7 +177,11 @@ func TestDB_Migrate_MarksDefaultBuiltin(t *testing.T) {
 				t.Fatal(err)
 			}
 			after := listMigrationProfiles(t, db)
-			if p := after[0]; p.Name != "Default" || p.Settings != settings || !p.IsDefault || !p.Builtin || p.UserEdited != (settings != `{}`) {
+			want := settings
+			if settings == `{}` {
+				want = builtinProfiles["Default"]
+			}
+			if p := after[0]; p.Name != "Default" || p.Settings != want || !p.IsDefault || !p.Builtin || p.UserEdited != (settings != `{}`) {
 				t.Fatalf("upgrade marked Default wrong: %+v", p)
 			}
 		})
