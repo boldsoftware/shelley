@@ -129,7 +129,7 @@ func (cm *ConversationManager) prepareProfileTurn(ctx context.Context, message l
 	cfg := cm.turnToolConfig
 	returnTo := opts.Profile
 	cm.mu.Unlock()
-	opts.SystemPrompt = profile.SystemPrompt
+	opts.SystemPrompt, opts.Profile = profile.SystemPrompt, profile.Name
 	prompt, err := cm.renderSystemPrompt(ctx, opts)
 	if err != nil {
 		return nil, err

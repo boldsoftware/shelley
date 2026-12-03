@@ -54,7 +54,7 @@ func skillCatalogEntry(skill skills.Skill) SkillCatalogEntry {
 // prompt, run hooks, or change the model's conversation snapshot.
 func (s *Server) handleSkills(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	catalog, status, err := s.skillCatalog(r.Context(), r.URL.Query().Get("cwd"), r.URL.Query().Get("conversation_id"))
+	catalog, status, err := s.skillCatalog(r.Context(), r.URL.Query().Get("cwd"), r.URL.Query().Get("conversation_id"), "")
 	if err != nil {
 		http.Error(w, err.Error(), status)
 		return
@@ -63,9 +63,10 @@ func (s *Server) handleSkills(w http.ResponseWriter, r *http.Request) {
 }
 
 // skillCatalog returns the skills a conversation's model was told about: the
-// current prompt's catalog once started, otherwise a fresh discovery for cwd.
+// current prompt's catalog once started, otherwise a fresh discovery for cwd
+// with the conversation's profile, or, without one, profile.
 // The int is the HTTP status to report with a non-nil error.
-func (s *Server) skillCatalog(ctx context.Context, cwd, conversationID string) ([]SkillCatalogEntry, int, error) {
+func (s *Server) skillCatalog(ctx context.Context, cwd, conversationID, profile string) ([]SkillCatalogEntry, int, error) {
 	var prompt *generated.Message
 	if id := conversationID; id != "" {
 		var conversation generated.Conversation
@@ -73,8 +74,12 @@ func (s *Server) skillCatalog(ctx context.Context, cwd, conversationID string) (
 		err := s.db.Queries(ctx, func(q *generated.Queries) error {
 			var err error
 			conversation, err = q.GetConversation(ctx, id)
-			if err != nil || conversation.IsDraft {
+			if err != nil {
 				return err
+			}
+			profile = db.ParseConversationOptions(conversation.ConversationOptions).Profile
+			if conversation.IsDraft {
+				return nil
 			}
 			// A conversation with no messages yet (e.g. created by /new and
 			// never sent) has no prompt; its catalog is still discovery's.
@@ -126,17 +131,22 @@ func (s *Server) skillCatalog(ctx context.Context, cwd, conversationID string) (
 	if !info.IsDir() {
 		return nil, http.StatusBadRequest, errors.New("cwd is not a directory")
 	}
+	env, integrations, err := s.listIntegrations(ctx)
+	if err != nil {
+		s.logger.Warn("failed to list integrations for skills", "error", err)
+	}
 	// ListAllWithIntegrations resolves the git root when it is empty. Use the
 	// same discovery, precedence and environment filter as prompts.
 	catalog := make([]SkillCatalogEntry, 0)
-	for _, skill := range collectSkills(cwd, "", s.integrationSkills.Skills(ctx), skills.Env{ExeDev: isExeDev()}) {
+	for _, skill := range collectSkills(cwd, "", s.integrationSkills.Skills(ctx), skillEnv(profile, exeDevIntegrationsOf(env, integrations))) {
 		catalog = append(catalog, skillCatalogEntry(skill))
 	}
 	return catalog, http.StatusOK, nil
 }
 
-// validateSelectedSkills checks names against the conversation's catalog.
-func (s *Server) validateSelectedSkills(ctx context.Context, message, cwd, conversationID string, names []string) ([]string, int, error) {
+// validateSelectedSkills checks names against the conversation's catalog;
+// profile is a new conversation's.
+func (s *Server) validateSelectedSkills(ctx context.Context, message, cwd, conversationID, profile string, names []string) ([]string, int, error) {
 	if len(names) == 0 {
 		return nil, http.StatusOK, nil
 	}
@@ -147,7 +157,7 @@ func (s *Server) validateSelectedSkills(ctx context.Context, message, cwd, conve
 	if strings.HasPrefix(t, "/") || strings.HasPrefix(t, "!") {
 		return nil, http.StatusBadRequest, errors.New("skills can only be attached to a plain message")
 	}
-	catalog, status, err := s.skillCatalog(ctx, cwd, conversationID)
+	catalog, status, err := s.skillCatalog(ctx, cwd, conversationID, profile)
 	if err != nil {
 		return nil, status, fmt.Errorf("loading skills: %w", err)
 	}

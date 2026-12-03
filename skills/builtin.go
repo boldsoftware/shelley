@@ -29,40 +29,21 @@ func BuiltinSkills() []Skill {
 			panic(fmt.Sprintf("reading embedded skill %s: %v", path, err))
 		}
 
-		frontmatter, err := parseFrontmatter(string(data))
+		skill, err := ParseContent(string(data))
 		if err != nil {
 			panic(fmt.Sprintf("parsing embedded skill %s: %v", path, err))
 		}
 
-		name, _ := frontmatter["name"].(string)
-		description, _ := frontmatter["description"].(string)
-		if name == "" || description == "" {
-			panic(fmt.Sprintf("embedded skill %s: name and description are required", path))
-		}
-
 		// Validate name matches parent directory
 		parentDir := filepath.Base(filepath.Dir(path))
-		if name != parentDir {
-			panic(fmt.Sprintf("embedded skill %s: name %q does not match directory %q", path, name, parentDir))
+		if skill.Name != parentDir {
+			panic(fmt.Sprintf("embedded skill %s: name %q does not match directory %q", path, skill.Name, parentDir))
 		}
 
-		var when string
-		if w, ok := frontmatter["when"].(string); ok {
-			when = w
-		}
-
-		// Extract the body (everything after the second ---)
-		body := extractBody(string(data))
-
-		out = append(out, Skill{
-			Name:        name,
-			Description: description,
-			When:        when,
-			Body:        body,
-			Activate:    "shelley skill cat " + name,
-			Source:      "skills/" + path,
-			Origin:      "Built into Shelley",
-		})
+		skill.Body = extractBody(string(data))
+		skill.Source = "skills/" + path
+		skill.Origin = "Built into Shelley"
+		out = append(out, skill)
 		return nil
 	})
 

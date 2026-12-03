@@ -1242,7 +1242,7 @@ func (s *Server) handleChatConversation(w http.ResponseWriter, r *http.Request, 
 	if existing.IsDraft && req.Cwd != "" {
 		skillCwd = req.Cwd
 	}
-	skillNames, status, err := s.validateSelectedSkills(ctx, req.Message, skillCwd, conversationID, req.Skills)
+	skillNames, status, err := s.validateSelectedSkills(ctx, req.Message, skillCwd, conversationID, "", req.Skills)
 	if err != nil {
 		http.Error(w, err.Error(), status)
 		return
@@ -1729,7 +1729,7 @@ func (s *Server) newConversation(w http.ResponseWriter, r *http.Request, req New
 		return
 	}
 
-	skillNames, status, err := s.validateSelectedSkills(ctx, req.Message, req.Cwd, "", req.Skills)
+	skillNames, status, err := s.validateSelectedSkills(ctx, req.Message, req.Cwd, "", convOpts.Profile, req.Skills)
 	if err != nil {
 		http.Error(w, err.Error(), status)
 		return

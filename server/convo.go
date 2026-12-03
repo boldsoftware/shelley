@@ -2179,7 +2179,7 @@ func (cm *ConversationManager) renderSystemPrompt(ctx context.Context, opts db.C
 		promptOpts = append(promptOpts, WithUserEmail(cm.userEmail))
 	}
 	servers, exeDev := cm.promptIntegrations(ctx)
-	promptOpts = append(promptOpts, WithMCPServers(servers), WithExeDevIntegrations(exeDev), WithTemplate(opts.SystemPrompt))
+	promptOpts = append(promptOpts, WithMCPServers(servers), WithExeDevIntegrations(exeDev), WithTemplate(opts.SystemPrompt), WithProfile(opts.Profile))
 	text, promptSkills, err := generateSystemPromptWithIntegrationSkills(discoveryDir, cm.integrationSkills.Skills(ctx), promptOpts...)
 	if err != nil {
 		return renderedSystemPrompt{}, fmt.Errorf("failed to generate system prompt: %w", err)
@@ -2315,7 +2315,7 @@ func (cm *ConversationManager) renderSubagentSystemPrompt(ctx context.Context, o
 	if cm.role == roleSubagent {
 		mcpServers, exeDev = cm.promptIntegrations(ctx)
 	}
-	text, promptSkills, err := generateSubagentSystemPromptWithIntegrationSkills(discoveryDir, cm.role == roleSubagent, cm.integrationSkills.Skills(ctx), mcpServers, exeDev, &initialDir)
+	text, promptSkills, err := generateSubagentSystemPromptWithIntegrationSkills(discoveryDir, cm.role == roleSubagent, cm.integrationSkills.Skills(ctx), mcpServers, exeDev, opts.Profile, &initialDir)
 	if err != nil {
 		return renderedSystemPrompt{}, fmt.Errorf("failed to generate subagent system prompt: %w", err)
 	}

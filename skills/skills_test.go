@@ -738,11 +738,11 @@ func TestSkillsFoundRegardlessOfWorkingDir(t *testing.T) {
 
 func TestBuiltinSkills(t *testing.T) {
 	builtins := BuiltinSkills()
-	if len(builtins) != 11 {
-		t.Fatalf("expected exactly 11 built-in skills, got %d: %v", len(builtins), skillNames(builtins))
+	if len(builtins) != 12 {
+		t.Fatalf("expected exactly 12 built-in skills, got %d: %v", len(builtins), skillNames(builtins))
 	}
 
-	wantSkills := []string{"commit-highlights", "customizing-shelley", "excalidraw", "mcp", "node-and-js-frameworks", "previous-conversations", "reflection-integration", "schedule", "shelley-hooks", "suggesting-exe-dev-actions", "transcribing-audio"}
+	wantSkills := []string{"commit-highlights", "customizing-shelley", "excalidraw", "exe-vm-conversations", "mcp", "node-and-js-frameworks", "previous-conversations", "reflection-integration", "schedule", "shelley-hooks", "suggesting-exe-dev-actions", "transcribing-audio"}
 	for _, wantName := range wantSkills {
 		found := skillByName(builtins, wantName)
 		if found == nil {
@@ -1076,6 +1076,92 @@ func TestFilterWhen(t *testing.T) {
 	got = Filter(in, Env{ExeDev: true})
 	if len(got) != 2 || got[0].Name != "always" || got[1].Name != "on-exe" {
 		t.Errorf("ExeDev=true: got %v, want [always on-exe]", skillNames(got))
+	}
+}
+
+func TestParseProfiles(t *testing.T) {
+	parse := func(profiles string) (Skill, error) {
+		return ParseContent("---\nname: foo\ndescription: Foo skill.\n" + profiles + "---\n\nbody\n")
+	}
+	for frontmatter, want := range map[string][]string{
+		"":                                     nil,
+		"profiles: Assistant\n":                {"Assistant"},
+		"profiles: [Assistant, Work]\n":        {"Assistant", "Work"},
+		"profiles:\n  - Assistant\n  - Work\n": {"Assistant", "Work"},
+	} {
+		s, err := parse(frontmatter)
+		if err != nil {
+			t.Fatalf("%q: %v", frontmatter, err)
+		}
+		if !slices.Equal(s.Profiles, want) {
+			t.Errorf("%q: Profiles = %q, want %q", frontmatter, s.Profiles, want)
+		}
+	}
+	// A malformed list fails rather than listing the skill for every profile.
+	for _, frontmatter := range []string{
+		"profiles:\n", "profiles: ''\n", "profiles: []\n", "profiles: [Assistant, '']\n",
+		"profiles: {Assistant: yes}\n", "profiles: [[Assistant]]\n",
+	} {
+		if s, err := parse(frontmatter); err == nil {
+			t.Errorf("%q: parsed as %+v, want an error", frontmatter, s)
+		}
+	}
+}
+
+func TestParseWhenMustBeAName(t *testing.T) {
+	// A malformed condition fails rather than listing the skill everywhere.
+	for _, when := range []string{"[exe.dev]", "{exe.dev: yes}"} {
+		if s, err := ParseContent("---\nname: foo\ndescription: Foo skill.\nwhen: " + when + "\n---\n"); err == nil {
+			t.Errorf("%q: parsed as %+v, want an error", when, s)
+		}
+	}
+	// A blank one is no condition.
+	for _, when := range []string{"", "''", "' '"} {
+		if s, err := ParseContent("---\nname: foo\ndescription: Foo skill.\nwhen: " + when + "\n---\n"); err != nil || s.When != "" {
+			t.Errorf("%q: parsed as %+v, %v", when, s, err)
+		}
+	}
+}
+
+func TestFilterProfilesAndExeDevIntegration(t *testing.T) {
+	in := []Skill{
+		{Name: "always", Description: "x"},
+		{Name: "assistant", Description: "x", Profiles: []string{"Assistant"}},
+		{Name: "assistant-or-work", Description: "x", Profiles: []string{"Assistant", "Work"}},
+		{Name: "integration", Description: "x", When: "exe-dev-integration"},
+		{Name: "assistant-integration", Description: "x", When: "exe-dev-integration", Profiles: []string{"Assistant"}},
+	}
+	for _, tc := range []struct {
+		env  Env
+		want []string
+	}{
+		{Env{}, []string{"always"}},
+		{Env{ExeDev: true}, []string{"always"}},
+		{Env{Profile: "Default"}, []string{"always"}},
+		{Env{Profile: "assistant"}, []string{"always"}},
+		{Env{Profile: "Work"}, []string{"always", "assistant-or-work"}},
+		{Env{Profile: "Assistant"}, []string{"always", "assistant", "assistant-or-work"}},
+		{Env{ExeDevIntegration: true}, []string{"always", "integration"}},
+		{Env{ExeDevIntegration: true, Profile: "Assistant"}, []string{"always", "assistant", "assistant-or-work", "integration", "assistant-integration"}},
+	} {
+		if got := skillNames(Filter(in, tc.env)); !slices.Equal(got, tc.want) {
+			t.Errorf("%+v: got %v, want %v", tc.env, got, tc.want)
+		}
+	}
+}
+
+func TestExeVMConversationsBuiltinIsForTheAssistant(t *testing.T) {
+	skill := skillByName(BuiltinSkills(), "exe-vm-conversations")
+	if skill == nil {
+		t.Fatal("exe-vm-conversations built-in skill not found")
+	}
+	if skill.When != "exe-dev-integration" || !slices.Equal(skill.Profiles, []string{"Assistant"}) {
+		t.Errorf("when = %q, profiles = %q", skill.When, skill.Profiles)
+	}
+	for _, want := range []string{"/http-token/", "X-Exedev-Authorization", "search_content=true", "/c/SLUG"} {
+		if !strings.Contains(skill.Body, want) {
+			t.Errorf("instructions missing %q", want)
+		}
 	}
 }
 

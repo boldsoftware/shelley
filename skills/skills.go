@@ -31,7 +31,8 @@ type Skill struct {
 	Description     string            `json:"description"`
 	License         string            `json:"license,omitempty"`
 	Compatibility   string            `json:"compatibility,omitempty"`
-	When            string            `json:"when,omitempty"`
+	When            string            `json:"when,omitempty"`     // Condition the environment must meet; see Env
+	Profiles        []string          `json:"profiles,omitempty"` // If set, the only conversation profiles that list the skill
 	AllowedTools    string            `json:"allowed_tools,omitempty"`
 	Metadata        map[string]string `json:"metadata,omitempty"`
 	Path            string            `json:"path"`               // Path to SKILL.md file (empty for non-filesystem skills)
@@ -226,8 +227,20 @@ func ParseContent(content string) (Skill, error) {
 		skill.AllowedTools = tools
 	}
 
-	if when, ok := frontmatter["when"].(string); ok {
-		skill.When = when
+	if raw, ok := frontmatter["when"]; ok {
+		when, ok := raw.(string)
+		if !ok {
+			return Skill{}, &ValidationError{Message: "when must be a condition name"}
+		}
+		skill.When = strings.TrimSpace(when)
+	}
+
+	if raw, ok := frontmatter["profiles"]; ok {
+		profiles, err := parseProfiles(raw)
+		if err != nil {
+			return Skill{}, err
+		}
+		skill.Profiles = profiles
 	}
 
 	if metadata, ok := frontmatter["metadata"].(map[string]any); ok {
@@ -240,6 +253,31 @@ func ParseContent(content string) (Skill, error) {
 	}
 
 	return skill, nil
+}
+
+// parseProfiles reads a `profiles:` value: a profile name or a list of them.
+// Anything else is an error, rather than a skill listed for every profile.
+func parseProfiles(raw any) ([]string, error) {
+	invalid := &ValidationError{Message: "profiles must be a profile name or a list of profile names"}
+	var values []any
+	switch v := raw.(type) {
+	case string:
+		values = []any{v}
+	case []any:
+		values = v
+	}
+	if len(values) == 0 {
+		return nil, invalid
+	}
+	profiles := make([]string, 0, len(values))
+	for _, v := range values {
+		name, ok := v.(string)
+		if !ok || strings.TrimSpace(name) == "" {
+			return nil, invalid
+		}
+		profiles = append(profiles, strings.TrimSpace(name))
+	}
+	return profiles, nil
 }
 
 // ValidationError represents a skill validation error.
@@ -685,21 +723,27 @@ func isBuiltinCheckout(skill Skill) bool {
 	return err == nil && builtinErr == nil && string(file) == string(builtin)
 }
 
-// Env describes the runtime environment used to gate skills with a `when:`
-// condition. Currently only ExeDev is checked; extend as new conditions are
-// added. The zero value satisfies no conditions, so skills with a `when:`
-// clause are filtered out by default.
+// Env describes the conversation and runtime environment that gate skills
+// with a `when:` condition or a `profiles:` list. The zero value satisfies no
+// conditions and no profiles, so such skills are filtered out by default.
 type Env struct {
+	// ExeDev satisfies `when: exe.dev`: Shelley runs on an exe.dev VM.
 	ExeDev bool
+	// ExeDevIntegration satisfies `when: exe-dev-integration`: at least one
+	// exe-dev integration is attached.
+	ExeDevIntegration bool
+	// Profile is the conversation's profile, matched against `profiles:`.
+	Profile string
 }
 
 // Filter returns the subset of skills whose `when:` condition is satisfied by
-// env. Skills without a `when:` clause are always included. Unknown condition
-// values cause the skill to be filtered out (fail-closed).
+// env and whose `profiles:`, if any, include env.Profile. Skills without
+// either are always included. Unknown condition values cause the skill to be
+// filtered out (fail-closed).
 func Filter(in []Skill, env Env) []Skill {
 	out := make([]Skill, 0, len(in))
 	for _, s := range in {
-		if s.When == "" || matchWhen(s.When, env) {
+		if (s.When == "" || matchWhen(s.When, env)) && (len(s.Profiles) == 0 || slices.Contains(s.Profiles, env.Profile)) {
 			out = append(out, s)
 		}
 	}
@@ -710,6 +754,8 @@ func matchWhen(when string, env Env) bool {
 	switch strings.TrimSpace(when) {
 	case "exe.dev":
 		return env.ExeDev
+	case "exe-dev-integration":
+		return env.ExeDevIntegration
 	default:
 		return false
 	}

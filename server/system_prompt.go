@@ -49,6 +49,7 @@ type SystemPromptData struct {
 	ExeDevIntegrations []ExeDevIntegrationInfo
 
 	template string // the template to render, "" for the built-in one
+	profile  string // the conversation's profile, for skills pinned to profiles
 }
 
 // SystemPromptVariable documents a field of SystemPromptData for people
@@ -317,6 +318,19 @@ func WithExeDevIntegrations(integrations []ExeDevIntegrationInfo) SystemPromptOp
 	}
 }
 
+// WithProfile lists the skills pinned to the profile.
+func WithProfile(profile string) SystemPromptOption {
+	return func(d *SystemPromptData) {
+		d.profile = profile
+	}
+}
+
+// skillEnv is the environment skills' `when:` and `profiles:` are checked
+// against.
+func skillEnv(profile string, exeDev []ExeDevIntegrationInfo) skills.Env {
+	return skills.Env{ExeDev: isExeDev(), ExeDevIntegration: len(exeDev) > 0, Profile: profile}
+}
+
 // GenerateSystemPrompt generates the system prompt using the embedded template.
 // If workingDir is empty, it uses the current working directory.
 func GenerateSystemPrompt(workingDir string, opts ...SystemPromptOption) (string, error) {
@@ -329,13 +343,9 @@ func generateSystemPrompt(workingDir string, opts ...SystemPromptOption) (string
 }
 
 func generateSystemPromptWithIntegrationSkills(workingDir string, integrationSkills []skills.Skill, opts ...SystemPromptOption) (string, []skills.Skill, error) {
-	data, err := collectSystemData(workingDir, integrationSkills)
+	data, err := collectSystemData(workingDir, integrationSkills, opts...)
 	if err != nil {
 		return "", nil, fmt.Errorf("failed to collect system data: %w", err)
-	}
-
-	for _, opt := range opts {
-		opt(data)
 	}
 
 	prompt, err := renderSystemPrompt(data)
@@ -860,7 +870,9 @@ func runHookIn(hooksDir, name, prompt string) (string, error) {
 	return result, nil
 }
 
-func collectSystemData(workingDir string, integrationSkills []skills.Skill) (*SystemPromptData, error) {
+// collectSystemData applies opts before collecting skills, which depend on
+// the profile and integrations they set.
+func collectSystemData(workingDir string, integrationSkills []skills.Skill, opts ...SystemPromptOption) (*SystemPromptData, error) {
 	wd := workingDir
 	if wd == "" {
 		var err error
@@ -873,6 +885,9 @@ func collectSystemData(workingDir string, integrationSkills []skills.Skill) (*Sy
 	data := &SystemPromptData{
 		InitialWorkingDirectory: wd,
 		WorkingDirectory:        wd,
+	}
+	for _, opt := range opts {
+		opt(data)
 	}
 
 	// collectGitInfo shells out to `git rev-parse`; resolve it first so the
@@ -908,7 +923,7 @@ func collectSystemData(workingDir string, integrationSkills []skills.Skill) (*Sy
 	}()
 	go func() {
 		defer wg.Done()
-		foundSkills = collectSkills(wd, gitRoot, integrationSkills, skills.Env{ExeDev: data.IsExeDev})
+		foundSkills = collectSkills(wd, gitRoot, integrationSkills, skillEnv(data.profile, data.ExeDevIntegrations))
 	}()
 
 	// Run the remaining cheap synchronous probes while the walks are in flight.
@@ -1150,7 +1165,7 @@ func exeDevDefaultPortIn(env exeenv.Environment) int {
 // collectSkills discovers skills from default directories, project .skills dirs,
 // the project tree, integration-discovered skills, and built-in skills. See
 // skills.ListAllWithIntegrations for precedence rules. Skills with a `when:`
-// clause are filtered against env.
+// clause or `profiles:` are filtered against env.
 func collectSkills(workingDir, gitRoot string, integrationSkills []skills.Skill, env skills.Env) []skills.Skill {
 	return skills.Filter(skills.ListAllWithIntegrations(workingDir, gitRoot, integrationSkills), env)
 }
@@ -1204,15 +1219,17 @@ func (d *SubagentSystemPromptData) ExeDevIntegrationsXML() string {
 
 // GenerateSubagentSystemPrompt generates a minimal system prompt for subagent conversations.
 func GenerateSubagentSystemPrompt(workingDir, parentConversationID string) (string, error) {
-	prompt, _, err := generateSubagentSystemPromptData(workingDir, parentConversationID, true, nil, nil, nil, nil)
+	prompt, _, err := generateSubagentSystemPromptData(workingDir, parentConversationID, true, nil, nil, nil, "", nil)
 	return prompt, err
 }
 
-func generateSubagentSystemPromptWithIntegrationSkills(workingDir string, messageParent bool, integrationSkills []skills.Skill, mcpServers []MCPServerInfo, exeDev []ExeDevIntegrationInfo, initialDir *string) (string, []skills.Skill, error) {
-	return generateSubagentSystemPromptData(workingDir, "", messageParent, integrationSkills, mcpServers, exeDev, initialDir)
+// generateSubagentSystemPromptWithIntegrationSkills lists the skills pinned
+// to profile, the subagent's own (subagents don't inherit their parent's).
+func generateSubagentSystemPromptWithIntegrationSkills(workingDir string, messageParent bool, integrationSkills []skills.Skill, mcpServers []MCPServerInfo, exeDev []ExeDevIntegrationInfo, profile string, initialDir *string) (string, []skills.Skill, error) {
+	return generateSubagentSystemPromptData(workingDir, "", messageParent, integrationSkills, mcpServers, exeDev, profile, initialDir)
 }
 
-func generateSubagentSystemPromptData(workingDir, parentConversationID string, messageParent bool, integrationSkills []skills.Skill, mcpServers []MCPServerInfo, exeDev []ExeDevIntegrationInfo, initialDir *string) (string, []skills.Skill, error) {
+func generateSubagentSystemPromptData(workingDir, parentConversationID string, messageParent bool, integrationSkills []skills.Skill, mcpServers []MCPServerInfo, exeDev []ExeDevIntegrationInfo, profile string, initialDir *string) (string, []skills.Skill, error) {
 	wd := workingDir
 	if wd == "" {
 		var err error
@@ -1264,7 +1281,7 @@ func generateSubagentSystemPromptData(workingDir, parentConversationID string, m
 	if gitInfo != nil {
 		gitRoot = gitInfo.Root
 	}
-	data.Skills = collectSkills(wd, gitRoot, integrationSkills, skills.Env{ExeDev: isExeDev()})
+	data.Skills = collectSkills(wd, gitRoot, integrationSkills, skillEnv(profile, exeDev))
 	data.SkillsXML = skills.ToPromptXML(data.Skills)
 
 	tmpl, err := template.New("subagent_system_prompt").Parse(subagentSystemPromptTemplate)

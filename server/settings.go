@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
 	"shelley.exe.dev/llm"
+	"shelley.exe.dev/skills"
 )
 
 // Settings are the user-adjustable configuration of a conversation: its
@@ -474,9 +476,9 @@ func (s *Server) handleConversationSettings(w http.ResponseWriter, r *http.Reque
 // ApplySettings changes the conversation's settings for subsequent turns:
 // change gets the current ones and returns new ones, or an error to abort. It
 // returns the settings in effect. Unless only the profile label, other than
-// to or from the Assistant profile, or notifications change, it stops a running turn first, keeping queued messages for the caller to
+// to or from the Assistant profile or one with pinned skills, or notifications change, it stops a running turn first, keeping queued messages for the caller to
 // drain, and drops the loop so the next turn is built from the new settings. It renders a new system prompt if the
-// template or the tools changed (the latest system prompt is the one in
+// template, the tools, or the profile's pinned skills changed (the latest system prompt is the one in
 // effect; see compactedContext), and records a marker that says what changed.
 // models name the models and their default reasoning in the marker.
 func (cm *ConversationManager) ApplySettings(ctx context.Context, models []ModelInfo, change func(ConversationSettings) (ConversationSettings, error)) (ConversationSettings, error) {
@@ -515,6 +517,10 @@ func (cm *ConversationManager) ApplySettings(ctx context.Context, models []Model
 	// The Assistant profile's label brings the texting and Slack tools
 	// (see chats).
 	reload = reload || (from.Profile == db.AssistantProfile) != (to.Profile == db.AssistantProfile)
+	// Skills pinned to a profile come and go with its label.
+	if !regenerate && from.Profile != to.Profile && cm.profileSkillsDiffer(ctx, from.Profile, to.Profile) {
+		regenerate, reload = true, true
+	}
 	// The manual Compact in Place button turns the tool on without nudges.
 	// Configuring tools or the nudge yourself brings them back.
 	keepNudgesOff := opts.DisableCompactNudges &&
@@ -719,6 +725,25 @@ func settingsMarker(opts db.ConversationOptions, from, to ConversationSettings, 
 	text := strings.Join(parts, "; ")
 	m.Text = strings.ToUpper(text[:1]) + text[1:] + "."
 	return &m, m.SystemPromptChanged || len(m.ToolsOn)+len(m.ToolsOff) > 0, len(parts) > labelParts
+}
+
+// profileSkillsDiffer reports whether the conversation would list different
+// skills with profile a than with profile b.
+func (cm *ConversationManager) profileSkillsDiffer(ctx context.Context, a, b string) bool {
+	all := skills.ListAllWithIntegrations(cm.HostDir(), "", cm.integrationSkills.Skills(ctx))
+	differ := func(integration bool) bool {
+		listed := func(profile string) []skills.Skill {
+			return skills.Filter(all, skills.Env{ExeDev: isExeDev(), ExeDevIntegration: integration, Profile: profile})
+		}
+		return !slices.EqualFunc(listed(a), listed(b), func(x, y skills.Skill) bool { return x.Name == y.Name })
+	}
+	env, integrations, err := cm.listIntegrations(ctx)
+	if err != nil {
+		// Whether an exe-dev integration is attached is unknown.
+		cm.logger.Warn("failed to list integrations for skills", "error", err)
+		return differ(false) || differ(true)
+	}
+	return differ(len(exeDevIntegrationsOf(env, integrations)) > 0)
 }
 
 func compactNudgeTokens(n int) int {

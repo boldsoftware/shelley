@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -18,6 +19,7 @@ import (
 	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
+	"shelley.exe.dev/exeenv"
 	"shelley.exe.dev/llm"
 	"shelley.exe.dev/skills"
 )
@@ -315,7 +317,7 @@ func TestSelectedSkills(t *testing.T) {
 		{"shell", "!ls", []string{"a"}, nil, 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, status, err := server.validateSelectedSkills(t.Context(), tc.message, cwd, conversation.ConversationID, tc.names)
+			got, status, err := server.validateSelectedSkills(t.Context(), tc.message, cwd, conversation.ConversationID, "", tc.names)
 			if status != tc.status || (err != nil) != (tc.status != 200) || !slices.Equal(got, tc.want) {
 				t.Fatalf("got %v, %d, %v; want %v, %d", got, status, err, tc.want, tc.status)
 			}
@@ -484,5 +486,214 @@ func TestParsePromptSkillsTemplates(t *testing.T) {
 				t.Fatalf("template catalog = %+v, err=%v", got, err)
 			}
 		})
+	}
+}
+
+// TestProfilePinnedSkill verifies that the built-in exe-vm-conversations skill
+// is listed, in the prompt and the catalog, only for Assistant conversations
+// with an exe-dev integration attached: not for other profiles, not for their
+// subagents, and not without the integration.
+func TestProfilePinnedSkill(t *testing.T) {
+	t.Parallel()
+	const name = "exe-vm-conversations"
+	e := newProfileEnv(t)
+	env, err := exeenv.New("https", "example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var attached []reflectionIntegration
+	e.srv.listIntegrations = func(context.Context) (exeenv.Environment, []reflectionIntegration, error) {
+		return env, attached, nil
+	}
+	cwd := t.TempDir()
+	catalogLists := func(id string) bool {
+		t.Helper()
+		query := url.Values{"cwd": {cwd}}
+		if id != "" {
+			query.Set("conversation_id", id)
+		}
+		var response SkillsResponse
+		if err := json.Unmarshal([]byte(e.want(200, "GET", "/api/skills?"+query.Encode(), "")), &response); err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(response.Skills, func(s SkillCatalogEntry) bool { return s.Name == name })
+	}
+	// listed starts a conversation with profile and reports whether its
+	// prompt and catalog list the skill, before and after it starts.
+	listed := func(profile string) bool {
+		t.Helper()
+		unstarted, err := e.database.CreateConversation(t.Context(), nil, true, &cwd, nil, db.ConversationOptions{Profile: profile})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := catalogLists(unstarted.ConversationID)
+		var created struct {
+			ConversationID string `json:"conversation_id"`
+		}
+		body, _ := json.Marshal(map[string]any{"message": "hello", "cwd": cwd, "conversation_options": map[string]string{"profile": profile}})
+		if err := json.Unmarshal([]byte(e.want(201, "POST", "/api/conversations/new", string(body))), &created); err != nil {
+			t.Fatal(err)
+		}
+		e.waitTurn(created.ConversationID, 0)
+		prompt := strings.Contains(systemText(e.lastTurnRequest()), "<name>"+name+"</name>")
+		if catalog := catalogLists(created.ConversationID); prompt != catalog || prompt != before {
+			t.Fatalf("%s: prompt lists it %v, catalog %v, before the first message %v", profile, prompt, catalog, before)
+		}
+		return prompt
+	}
+
+	attached = []reflectionIntegration{{Name: "proxy", Type: "http-proxy"}}
+	if listed("Assistant") {
+		t.Fatal("listed without an exe-dev integration")
+	}
+	attached = append(attached, reflectionIntegration{Name: "exe-dev", Type: "exe-dev"})
+	if !listed("Assistant") {
+		t.Fatal("not listed for the Assistant with an exe-dev integration")
+	}
+	if listed("Default") {
+		t.Fatal("listed for the Default profile")
+	}
+	if catalogLists("") {
+		t.Fatal("listed for a conversation with no profile")
+	}
+	// The first message may select it in the profile that lists it.
+	for profile, code := range map[string]int{"Assistant": 201, "Default": 400} {
+		body, _ := json.Marshal(map[string]any{"message": "hello", "cwd": cwd, "conversation_options": map[string]string{"profile": profile}, "skills": []string{name}})
+		var created struct {
+			ConversationID string `json:"conversation_id"`
+		}
+		if got := e.want(code, "POST", "/api/conversations/new", string(body)); code == 201 {
+			if err := json.Unmarshal([]byte(got), &created); err != nil {
+				t.Fatal(err)
+			}
+			e.waitTurn(created.ConversationID, 0)
+		}
+	}
+
+	// A one-turn +Assistant mention brings its skills; the next turn doesn't.
+	var created struct {
+		ConversationID string `json:"conversation_id"`
+	}
+	if err := json.Unmarshal([]byte(e.want(201, "POST", "/api/conversations/new", `{"message":"+Assistant hello","cwd":"`+cwd+`"}`)), &created); err != nil {
+		t.Fatal(err)
+	}
+	e.waitTurn(created.ConversationID, 0)
+	if !strings.Contains(systemText(e.lastTurnRequest()), "<name>"+name+"</name>") {
+		t.Fatal("not listed for a +Assistant turn")
+	}
+	before := len(listMessages(t, e.database, created.ConversationID))
+	e.want(202, "POST", "/api/conversation/"+created.ConversationID+"/chat", `{"message":"ordinary followup"}`)
+	e.waitTurn(created.ConversationID, before)
+	if strings.Contains(systemText(e.lastTurnRequest()), "<name>"+name+"</name>") {
+		t.Fatal("listed after the +Assistant turn")
+	}
+
+	// Switching profiles brings and drops the skills pinned to them, even if
+	// the settings are the same.
+	work := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(work, ".skills", "work-skill"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, ".skills", "work-skill", "SKILL.md"), []byte("---\nname: work-skill\ndescription: For work.\nprofiles: [Work]\n---\nbody\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.want(201, "POST", "/api/profiles", `{"name":"Work"}`)
+	e.want(201, "POST", "/api/profiles", `{"name":"Play"}`)
+	if err := json.Unmarshal([]byte(e.want(201, "POST", "/api/conversations/new", `{"message":"hello","cwd":"`+work+`","conversation_options":{"profile":"Play"}}`)), &created); err != nil {
+		t.Fatal(err)
+	}
+	e.waitTurn(created.ConversationID, 0)
+	for _, profile := range []string{"Work", "Play"} {
+		e.want(200, "POST", "/api/conversation/"+created.ConversationID+"/settings", `{"profile":"`+profile+`"}`)
+		before := len(listMessages(t, e.database, created.ConversationID))
+		e.want(202, "POST", "/api/conversation/"+created.ConversationID+"/chat", `{"message":"again"}`)
+		e.waitTurn(created.ConversationID, before)
+		var response SkillsResponse
+		if err := json.Unmarshal([]byte(e.want(200, "GET", "/api/skills?"+url.Values{"cwd": {work}, "conversation_id": {created.ConversationID}}.Encode(), "")), &response); err != nil {
+			t.Fatal(err)
+		}
+		catalog := slices.ContainsFunc(response.Skills, func(s SkillCatalogEntry) bool { return s.Name == "work-skill" })
+		prompt := strings.Contains(systemText(e.lastTurnRequest()), "<name>work-skill</name>")
+		if want := profile == "Work"; prompt != want || catalog != want {
+			t.Fatalf("on %s: prompt lists work-skill %v, catalog %v", profile, prompt, catalog)
+		}
+	}
+
+	// Subagents carry no profile, so an Assistant's subagent doesn't list it.
+	parent, err := e.database.CreateConversation(t.Context(), nil, true, &cwd, nil, db.ConversationOptions{Profile: "Assistant"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := e.database.CreateSubagentConversation(t.Context(), "subagent", parent.ConversationID, &cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.srv.getOrCreateConversationManager(t.Context(), child.ConversationID, ""); err != nil {
+		t.Fatal(err)
+	}
+	msgs := listMessages(t, e.database, child.ConversationID)
+	if len(msgs) == 0 || msgs[0].Type != string(db.MessageTypeSystem) || msgs[0].LlmData == nil {
+		t.Fatalf("subagent has no system prompt: %+v", msgs)
+	}
+	if !strings.Contains(*msgs[0].LlmData, "exe_dev_integrations") || strings.Contains(*msgs[0].LlmData, name) {
+		t.Fatalf("subagent prompt: %s", *msgs[0].LlmData)
+	}
+}
+
+// TestProfileSwitchWithoutIntegrationListing verifies that a label-only
+// switch renders a new prompt, when it can't list the integrations, only if
+// that might change the skills listed.
+func TestProfileSwitchWithoutIntegrationListing(t *testing.T) {
+	t.Parallel()
+	e := newProfileEnv(t)
+	env, err := exeenv.New("https", "example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listErr error
+	e.srv.listIntegrations = func(context.Context) (exeenv.Environment, []reflectionIntegration, error) {
+		if listErr != nil {
+			return env, nil, listErr
+		}
+		return env, []reflectionIntegration{{Name: "exe-dev", Type: "exe-dev"}}, nil
+	}
+	pinned := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(pinned, ".skills", "work-skill"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pinned, ".skills", "work-skill", "SKILL.md"), []byte("---\nname: work-skill\ndescription: For work.\nwhen: exe-dev-integration\nprofiles: Work\n---\nbody\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.want(201, "POST", "/api/profiles", `{"name":"Work"}`)
+	e.want(201, "POST", "/api/profiles", `{"name":"Play"}`)
+	for _, tc := range []struct {
+		cwd   string
+		added int
+	}{{t.TempDir(), 1}, {pinned, 2}} {
+		listErr = nil
+		var created struct {
+			ConversationID string `json:"conversation_id"`
+		}
+		if err := json.Unmarshal([]byte(e.want(201, "POST", "/api/conversations/new", `{"message":"hello","cwd":"`+tc.cwd+`","conversation_options":{"profile":"Work"}}`)), &created); err != nil {
+			t.Fatal(err)
+		}
+		id := created.ConversationID
+		e.waitTurn(id, 0)
+		if got := strings.Contains(systemText(e.lastTurnRequest()), "<name>work-skill</name>"); got != (tc.cwd == pinned) {
+			t.Fatalf("%s: prompt lists work-skill: %v", tc.cwd, got)
+		}
+		listErr = errors.New("reflection timed out")
+		n := len(listMessages(t, e.database, id))
+		e.want(200, "POST", "/api/conversation/"+id+"/settings", `{"profile":"Play"}`)
+		if got := len(listMessages(t, e.database, id)) - n; got != tc.added {
+			t.Fatalf("%s: the switch added %d messages, want %d", tc.cwd, got, tc.added)
+		}
+		var response SkillsResponse
+		if err := json.Unmarshal([]byte(e.want(200, "GET", "/api/skills?"+url.Values{"cwd": {tc.cwd}, "conversation_id": {id}}.Encode(), "")), &response); err != nil {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(response.Skills, func(s SkillCatalogEntry) bool { return s.Name == "work-skill" }) {
+			t.Fatalf("%s: still listed after the switch", tc.cwd)
+		}
 	}
 }

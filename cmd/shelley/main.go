@@ -171,6 +171,9 @@ func runSkill(args []string) {
 			if s.When != "" {
 				desc = "[when: " + s.When + "] " + desc
 			}
+			if len(s.Profiles) > 0 {
+				desc = "[profiles: " + strings.Join(s.Profiles, ", ") + "] " + desc
+			}
 			fmt.Printf("%s\t%s\n", s.Name, desc)
 		}
 

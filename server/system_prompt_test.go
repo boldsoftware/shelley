@@ -905,7 +905,7 @@ func TestSubagentSystemPromptIncludesGuidancePaths(t *testing.T) {
 	}
 
 	for _, delegated := range []bool{true, false} {
-		prompt, _, err := generateSubagentSystemPromptWithIntegrationSkills(cwd, delegated, nil, nil, nil, nil)
+		prompt, _, err := generateSubagentSystemPromptWithIntegrationSkills(cwd, delegated, nil, nil, nil, "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -989,7 +989,7 @@ func TestSubagentSystemPromptKeepsStableSkillsFirst(t *testing.T) {
 	prompt, _, err := generateSubagentSystemPromptWithIntegrationSkills(dir, true, []skills.Skill{{
 		Name:        "stable-prefix",
 		Description: "Keep reusable guidance first.",
-	}}, nil, nil, nil)
+	}}, nil, nil, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1347,7 +1347,7 @@ func TestIntegrationSkillSnapshotIncludedInTopLevelAndSubagentPrompts(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	subagent, subSkills, err := generateSubagentSystemPromptWithIntegrationSkills(workingDir, true, integrationSkills, nil, nil, nil)
+	subagent, subSkills, err := generateSubagentSystemPromptWithIntegrationSkills(workingDir, true, integrationSkills, nil, nil, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
