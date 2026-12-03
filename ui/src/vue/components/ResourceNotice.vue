@@ -1,6 +1,6 @@
 <template>
   <div
-    class="resource-notice"
+    class="resource-notice hook-health-notice"
     :class="{ 'resource-notice-critical': status.critical }"
     :data-testid="`${status.kind}-notice`"
   >
@@ -27,10 +27,52 @@
       :href="resizeUrl"
       target="_blank"
       rel="noopener noreferrer"
-      class="resource-notice-link"
+      class="resource-notice-link notice-external"
       :data-testid="`${status.kind}-notice-link`"
-      >{{ t("resizeVM") }}</a
-    >
+      ><span>{{ t("resizeDiskOnExe") }} <NoticeExternalIcon /></span
+    ></a>
+    <template v-if="status.kind === 'memory'">
+      <button
+        type="button"
+        class="resource-notice-link"
+        :aria-label="t('memoryPressureDetails')"
+        aria-haspopup="dialog"
+        @click="panel?.toggle($event)"
+      >
+        {{ t("noticeDetails") }}
+      </button>
+      <Popover ref="panel" :aria-label="t('memoryUsage')">
+        <div class="notice-popout">
+          <header>
+            <strong>{{ t("memoryUsage") }}</strong
+            ><button
+              type="button"
+              class="btn-icon"
+              :aria-label="t('closeDetails')"
+              @click="panel?.hide()"
+            >
+              ×
+            </button>
+          </header>
+          <p>
+            <strong>{{ formatBytes(status.available_bytes) }}</strong> {{ t("noticeAvailable")
+            }}<span v-if="status.total_bytes">
+              {{ t("noticeOutOf") }} {{ formatBytes(status.total_bytes) }}</span
+            >.
+          </p>
+          <p v-if="stallPercent">
+            {{ t("memoryWaitingDetail").replace("{percent}", String(stallPercent)) }}
+          </p>
+          <footer>
+            <button type="button" class="resource-notice-link" :disabled="busy" @click="act">
+              {{ t("investigateWithShelley") }}
+            </button>
+            <small>{{ t("noticeDraftExplanation") }}</small
+            ><small v-if="feedback" role="alert">{{ feedback }}</small>
+          </footer>
+        </div>
+      </Popover>
+    </template>
     <button
       type="button"
       class="btn-icon resource-notice-dismiss"
@@ -46,12 +88,34 @@
 <script setup lang="ts">
 // A server-wide low disk space or memory pressure notice, shown once per
 // episode until dismissed. Pairs with resource_status on the stream.
-import { computed } from "vue";
+import { computed, ref } from "vue";
+import Popover from "primevue/popover";
+import NoticeExternalIcon from "./NoticeExternalIcon.vue";
+import { api } from "../../services/api";
+import { navigateToConversationSlug } from "../composables/subagentLive";
 import type { ResourceKind, ResourceStatus } from "../../types";
 import type { TranslationKeys } from "../../i18n/types";
 import { useI18n } from "../composables/i18n";
 
 const props = defineProps<{ status: ResourceStatus }>();
+const panel = ref<InstanceType<typeof Popover>>();
+const busy = ref(false);
+const feedback = ref("");
+async function act() {
+  busy.value = true;
+  feedback.value = "";
+  try {
+    const draft = await api.createDraft({
+      draft: `${formatBytes(props.status.available_bytes)} of memory available. Help me inspect memory usage and identify what is using the most. Start read-only; ask before changing anything.`,
+    });
+    panel.value?.hide();
+    navigateToConversationSlug(encodeURIComponent(draft.conversation_id));
+  } catch (error) {
+    feedback.value = String(error);
+  } finally {
+    busy.value = false;
+  }
+}
 const emit = defineEmits<{ dismiss: [status: ResourceStatus] }>();
 const { t } = useI18n();
 

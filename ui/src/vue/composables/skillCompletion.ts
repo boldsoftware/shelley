@@ -1,6 +1,7 @@
 import { computed, nextTick, onScopeDispose, ref, watch, type Ref } from "vue";
 import { api, type SkillDescriptor } from "../../services/api";
 import { filterSkills, removeSkillToken, skillTokenAt } from "../../utils/skillCompletion";
+import { handledIntegrationAuthWarning } from "./integrationAuth";
 
 /** Fetch once per open/context; query edits filter the in-memory catalog. */
 export function useSkillCompletion(options: {
@@ -17,7 +18,10 @@ export function useSkillCompletion(options: {
   const selected = ref(0);
   const loading = ref(false);
   const error = ref("");
-  const warning = ref("");
+  const warnings = ref<string[]>([]);
+  const warning = computed(() =>
+    warnings.value.filter((w) => !handledIntegrationAuthWarning(w)).join("\n"),
+  );
   const skills = ref<SkillDescriptor[]>([]);
   const token = computed(() =>
     skillTokenAt(
@@ -71,7 +75,7 @@ export function useSkillCompletion(options: {
     skills.value = [];
     selected.value = 0;
     error.value = "";
-    warning.value = "";
+    warnings.value = [];
     loading.value = false;
   }
   watch(context, reset, { flush: "sync" });
@@ -100,7 +104,7 @@ export function useSkillCompletion(options: {
         );
         if (controller === mine) {
           skills.value = result.skills;
-          warning.value = result.warnings?.join("\n") ?? "";
+          warnings.value = result.warnings ?? [];
         }
       } catch (err) {
         if (controller !== mine) return;

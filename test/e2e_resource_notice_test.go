@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -129,7 +130,7 @@ func TestE2EResourceNoticeDiskDismissesEpisode(t *testing.T) {
 }
 
 func TestE2EResourceNoticeExeDevResizeLink(t *testing.T) {
-	e2e(t, useful(0), `Resource notices link disk, not memory, to an exe.dev resize on exe.dev hosts. The page believes it runs on exe.dev as host myvm.exe.xyz, and its live stream (/api/stream2) reports both low disk space and high memory pressure. Perform the steps in order. 1. Navigate to /. 2. The element with data-testid "disk-notice-link" should have exactly the text "Resize this VM" (allow 30s). 3. Its href attribute must be exactly "https://exe.dev/suggest?command=resize%20myvm%20--disk%3D90GB". 4. The element with data-testid "memory-notice" should be visible. 5. There must be exactly 0 elements with data-testid "memory-notice-link".`, func(s *shelley) {
+	e2e(t, useful(0), `Resource notices link disk, not memory, to an exe.dev resize on exe.dev hosts. The page believes it runs on exe.dev as host myvm.exe.xyz, and its live stream (/api/stream2) reports both low disk space and high memory pressure. Perform the steps in order. 1. Navigate to /. 2. The element with data-testid "disk-notice-link" should have exactly the text "Resize disk on exe.dev" (allow 30s). 3. Its href attribute must be exactly "https://exe.dev/suggest?command=resize%20myvm%20--disk%3D90GB". 4. The element with data-testid "memory-notice" should be visible. 5. There must be exactly 0 elements with data-testid "memory-notice-link".`, func(s *shelley) {
 		s.patchInit(map[string]any{"is_exe_dev": true, "hostname": "myvm.exe.xyz"})
 		s.resourceNotices(lowDisk, highMemory)
 	})
@@ -174,5 +175,21 @@ func TestE2EResourceNoticeDropsUnreportedKind(t *testing.T) {
 func TestE2EResourceNoticeOmitsZeroStall(t *testing.T) {
 	e2e(t, useful(0), `Resource notices omit the stall share when nothing is stalled. The page's live stream (/api/stream2) reports high memory pressure with 1.2 GB available and a stall share of only 0.4%. Perform the steps in order. 1. Navigate to /. 2. The text of the element with data-testid "memory-notice" should contain "1.2 GB available" (allow 30s). 3. Its text must not contain "stalled".`, func(s *shelley) {
 		s.resourceNotices(highMemory.with(resourceStatus{"stall_percent": 0.4}))
+	})
+}
+
+func TestE2EResourceNoticeMemoryInvestigationDraft(t *testing.T) {
+	e2e(t, useful(0), `Memory investigation opens an unsent editable draft in the same tab. The stream reports high memory pressure. Call "sent chats" counts POSTs to /api/conversations/new and paths ending in /chat. 1. Navigate to /c/{{SLUG}}. 2. The memory notice should be visible. 3. Fill [data-testid="message-input"] with "keep my current unsent note". 4. Click the button "Memory pressure details", then "Investigate with Shelley". 5. The page should leave /c/{{SLUG}}. 6. The message input should contain "memory" and be editable; there should be no user messages in the new chat. 7. Call "sent chats" with expect "0". 8. Navigate back to /c/{{SLUG}}. 9. The input value should be exactly "keep my current unsent note".`, func(s *shelley) {
+		s.resourceNotices(highMemory)
+		s.v("SLUG", s.conversation("echo: inspect memory", "").Slug)
+		s.call("sent chats", func() string {
+			n := 0
+			for _, req := range s.requestLog() {
+				if strings.HasPrefix(req, "POST /api/conversations/new") || (strings.HasPrefix(req, "POST ") && strings.Contains(req, "/chat")) {
+					n++
+				}
+			}
+			return fmt.Sprint(n)
+		})
 	})
 }

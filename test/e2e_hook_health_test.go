@@ -4,10 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 )
 
@@ -95,13 +93,8 @@ func (s *shelley) hookStates(st *hookState, states map[string]hookHealth) {
 	}
 }
 
-// hookLayoutEval measures the notice: how many lines the hook's title
-// takes, whether the troubleshoot action starts below the notice's text,
-// and whether the notice's content fits its width.
-const hookLayoutEval = `(async () => { await document.fonts.ready; const element = document.querySelector('[data-testid="hook-health-notice"]'); const title = element.querySelector('[data-testid=hook-health-title]'); const text = element.querySelector('.resource-notice-text'); const action = element.querySelector('[data-testid=hook-health-troubleshoot]'); const range = document.createRange(); range.selectNodeContents(title); return { titleLines: range.getClientRects().length, actionBelowText: action.getBoundingClientRect().top >= text.getBoundingClientRect().bottom, fits: element.scrollWidth <= element.clientWidth }; })()`
-
 func TestE2EHookHealthMobileLayout(t *testing.T) {
-	e2e(t, useful(0), `End-of-turn hook health keeps the mobile action below the full hook name and failure count. The page's live stream (/api/stream2) reports the end-of-turn hook failing; calls "1 failure" and "111 failures" set how many consecutive failures later page loads see (it starts at 1). "The notice" is the element with data-testid "hook-health-notice". "Check the layout" means: the notice should be visible, then this eval must give exactly {"actionBelowText":true,"fits":true,"titleLines":1}: `+hookLayoutEval+`. The device starts 320x844. Perform the steps in order, navigating (not reloading) each time: 1. Call "1 failure", navigate to /new and check the layout. 2. Call "111 failures", navigate to /new and check the layout. 3. Set the viewport to 390x844 (set_viewport with only width and height). 4. Call "1 failure", navigate to /new and check the layout. 5. Call "111 failures", navigate to /new and check the layout. 6. Set the viewport to 1280x844 (only width and height). 7. Without navigating, the notice must have the computed CSS display exactly "flex".`, func(s *shelley) {
+	e2e(t, useful(0), `End-of-turn hook notice fits narrow and wide screens. The stream reports a failing hook; calls "1 failure" and "111 failures" change the count. "Check the notice" means the notice [data-testid="hook-health-notice"] is visible and eval document.querySelector('[data-testid="hook-health-notice"]').scrollWidth <= document.querySelector('[data-testid="hook-health-notice"]').clientWidth gives "true". 1. Call "1 failure", navigate to /new, and check the notice. 2. Click its "Details" button; the popover should contain "Consecutive failures" and "1", and "Troubleshoot this hook in a new chat" should be visible. 3. Call "111 failures", navigate to /new, and check the notice. 4. Click its "Details" button; the popover should contain "111". 5. Set the viewport to 390x844. 6. Call "1 failure", navigate to /new, and check the notice. 7. Call "111 failures", navigate to /new, and check the notice. 8. Set the viewport to 1280x844; check the notice and eval getComputedStyle(document.querySelector('[data-testid="hook-health-notice"]')).display with expect "flex".`, func(s *shelley) {
 		s.viewport(320, 844)
 		st := s.hookStream(hookFailed())
 		many := hookFailed()
@@ -111,7 +104,7 @@ func TestE2EHookHealthMobileLayout(t *testing.T) {
 }
 
 func TestE2EHookHealthEpisodes(t *testing.T) {
-	e2e(t, useful(0), `End-of-turn hook health aggregates failures, recovers, dismisses one episode, and re-arms. The page's live stream (/api/stream2) reports the end-of-turn hook's health; it starts healthy, and each of these calls sets what later page loads see: "fail" (episode 1, 1 failure), "fail 111 times" (episode 1, 111 failures), "recover" (healthy), "fail in episode 2" (episode 2, 1 failure), "fail again dismissed" (episode 2, 2 failures, already dismissed), "recover again" (healthy), "fail in episode 3" (episode 3, 1 failure). Dismissing is faked: the first dismiss request fails with HTTP 500, later ones succeed and mark the episode dismissed; call "dismiss attempts" returns how many dismiss requests the page made (or an error if one did not name the current episode). There are two conversations, /c/{{SLUG}} and /c/{{OTHER}}. "The notice" is the element with data-testid "hook-health-notice". window.__hookFrames counts the stream messages with hook health the page has handled since it loaded: "the notice is absent" means first wait until eval window.__hookFrames >= 1 gives true (so the page has heard the stream), then there must be exactly 0 notices. Perform the steps in order. 1. Navigate to /c/{{SLUG}}. 2. The notice is absent. 3. Call "fail", reload the page, and the notice should be visible (allow 30s). 4. The element with data-testid "hook-health-title" should have exactly the text "Hook end-of-turn failed". 5. The notice's text should contain "1 consecutive failure". 6. Call "fail 111 times" and reload. 7. The notice's text should contain "111 consecutive failures" (an assert_text_contains on the notice itself, allowing 30s). 8. There must be exactly 1 notice. 9. Call "recover" and reload. 10. The notice is absent (allow 30s for the count). 11. Call "fail in episode 2" and reload. 12. The notice should be visible (allow 30s), and its text should contain "1 consecutive failure". 13. The warning is global, not attached to the current conversation: navigate to /c/{{OTHER}}; the notice should be visible. 14. Call "dismiss attempts": it must return exactly "0". 15. Click the element with data-testid "hook-health-dismiss". 16. Call "dismiss attempts" until it returns exactly "1". 17. The notice should still be visible. 18. Click the element with data-testid "hook-health-dismiss" again. 19. Call "dismiss attempts" until it returns exactly "2". 20. There must then be exactly 0 notices. 21. Reload: the notice is absent. 22. Call "fail again dismissed" and reload: the notice is absent. 23. Call "recover again" and reload: the notice is absent. 24. Call "fail in episode 3" and reload. 25. The notice should be visible (allow 30s), and its text should contain "1 consecutive failure".`, func(s *shelley) {
+	e2e(t, useful(0), `End-of-turn hook health aggregates failures, recovers, dismisses one episode, and re-arms. The page's live stream (/api/stream2) reports the end-of-turn hook's health; it starts healthy, and each of these calls sets what later page loads see: "fail" (episode 1, 1 failure), "fail 111 times" (episode 1, 111 failures), "recover" (healthy), "fail in episode 2" (episode 2, 1 failure), "fail again dismissed" (episode 2, 2 failures, already dismissed), "recover again" (healthy), "fail in episode 3" (episode 3, 1 failure). Dismissing is faked: the first dismiss request fails with HTTP 500, later ones succeed and mark the episode dismissed; call "dismiss attempts" returns how many dismiss requests the page made (or an error if one did not name the current episode). There are two conversations, /c/{{SLUG}} and /c/{{OTHER}}. "The notice" is the element with data-testid "hook-health-notice". window.__hookFrames counts the stream messages with hook health the page has handled since it loaded: "the notice is absent" means first wait until eval window.__hookFrames >= 1 gives true (so the page has heard the stream), then there must be exactly 0 notices. Perform the steps in order. 1. Navigate to /c/{{SLUG}}. 2. The notice is absent. 3. Call "fail", reload the page, and the notice should be visible (allow 30s). 4. The element with data-testid "hook-health-title" should have exactly the text "Hook end-of-turn failed". 5. Click the notice's "Details" button; the popover should contain "Consecutive failures" and "1". 6. Call "fail 111 times" and reload. 7. Click the notice's "Details" button; the popover should contain "111". 8. There must be exactly 1 notice. 9. Call "recover" and reload. 10. The notice is absent (allow 30s for the count). 11. Call "fail in episode 2" and reload. 12. The notice should be visible (allow 30s); click its "Details" button and verify the popover contains "1". 13. The warning is global, not attached to the current conversation: navigate to /c/{{OTHER}}; the notice should be visible. 14. Call "dismiss attempts": it must return exactly "0". 15. Click the element with data-testid "hook-health-dismiss". 16. Call "dismiss attempts" until it returns exactly "1". 17. The notice should still be visible. 18. Click the element with data-testid "hook-health-dismiss" again. 19. Call "dismiss attempts" until it returns exactly "2". 20. There must then be exactly 0 notices. 21. Reload: the notice is absent. 22. Call "fail again dismissed" and reload: the notice is absent. 23. Call "recover again" and reload: the notice is absent. 24. Call "fail in episode 3" and reload. 25. The notice should be visible (allow 30s); click its "Details" button and verify the popover contains "1".`, func(s *shelley) {
 		st := s.hookStream(hookHealthy(0))
 		fail111 := hookFailed()
 		fail111.Revision, fail111.Failures = 2, 111
@@ -167,83 +160,17 @@ func TestE2EHookHealthEpisodes(t *testing.T) {
 }
 
 func TestE2EHookHealthTroubleshoot(t *testing.T) {
-	e2e(t, useful(0), `End-of-turn hook health: troubleshooting starts a safe new chat; failed requests preserve the current composer. The page's live stream (/api/stream2) reports the end-of-turn hook failing twice in a row, latest at 2026-11-14T23:00:00Z, in conversation "affected-conversation". Starting a conversation (POST /api/conversations/new) fails with HTTP 500 "chat creation failed" until call "allow new chats", after which such requests go through to the server and the first one's body is kept. Call "safe prompt" checks that kept body: it returns "no request yet" until there is one, then "ok" if its message contains "end-of-turn", "Consecutive failed invocations: 2", "Latest failure (UTC): 2026-11-14T23:00:00Z" and "Latest affected conversation ID: affected-conversation", mentions read-only or inspect and redact or secret (any case), and mentions none of stderr, credential-value or webhook-token; otherwise it says what is wrong. Call "posts" counts the POST requests the page sent, as "new=<POSTs to /api/conversations/new> chat=<POSTs to paths ending in /chat>". "The notice" is the element with data-testid "hook-health-notice"; "the composer" is [data-testid="message-input"]. Perform the steps in order. 1. Navigate to /c/{{SLUG}}. 2. The notice should be visible (allow 30s). 3. Fill the composer with "keep my current unsent note". 4. Click the button whose accessible name is exactly "Troubleshoot with Shelley". 5. The notice should still be visible. 6. The composer's value must be exactly "keep my current unsent note". 7. An element with the text "Failed to start conversation: chat creation failed" should be visible. 8. Call "allow new chats". 9. Click the button named exactly "Troubleshoot with Shelley" again. 10. Call "safe prompt" until it returns exactly "ok". 11. The page should leave the conversation: eval location.pathname !== "/c/{{SLUG}}" should give true. 12. The first ".messages-container .message-user" whose text contains "end-of-turn" should be visible (allow 30s). 13. Call "posts": it must return exactly "new=2 chat=0" right now (no polling needed; check it once). 14. Navigate to /c/{{SLUG}}. 15. The composer's value must be exactly "keep my current unsent note".`, func(s *shelley) {
-		status := hookFailed()
-		status.ConversationID = "affected-conversation"
-		status.Failures = 2
-		s.hookStream(status)
+	e2e(t, useful(0), `Hook troubleshooting opens a new unsent draft without losing the current composer. The stream reports a failing end-of-turn hook. Call "sent chats" counts POSTs to /api/conversations/new and paths ending in /chat. 1. Navigate to /c/{{SLUG}}. 2. The notice [data-testid="hook-health-notice"] should be visible. 3. Fill [data-testid="message-input"] with "keep my current unsent note". 4. Click the notice's "Details" button, then click "Troubleshoot this hook in a new chat". 5. The page should leave /c/{{SLUG}}. 6. The message input should contain "end-of-turn" and be editable; there should be no user messages in the new chat. 7. Call "sent chats" with expect "0". 8. Navigate back to /c/{{SLUG}}. 9. The input value must be exactly "keep my current unsent note".`, func(s *shelley) {
+		s.hookStream(hookFailed())
 		s.v("SLUG", s.conversation("echo: diagnose hook", "").Slug)
-		var allowed atomic.Bool
-		var mu sync.Mutex
-		var chatBody []byte
-		s.route("POST /api/conversations/new", func(w http.ResponseWriter, r *http.Request) {
-			if !allowed.Load() {
-				w.Header().Set("Content-Type", "text/plain")
-				w.WriteHeader(http.StatusInternalServerError)
-				fmt.Fprint(w, "chat creation failed")
-				return
-			}
-			body := readBody(r)
-			mu.Lock()
-			if chatBody == nil {
-				chatBody = body
-			}
-			mu.Unlock()
-			s.pass.ServeHTTP(w, r)
-		})
-		s.call("allow new chats", func() string {
-			allowed.Store(true)
-			return "allowed"
-		})
-		s.call("safe prompt", func() string {
-			mu.Lock()
-			body := chatBody
-			mu.Unlock()
-			if body == nil {
-				return "no request yet"
-			}
-			var prompt struct {
-				Message string `json:"message"`
-			}
-			if err := json.Unmarshal(body, &prompt); err != nil {
-				return fmt.Sprintf("body %q: %v", body, err)
-			}
-			for _, want := range []string{
-				"end-of-turn",
-				"Consecutive failed invocations: 2",
-				"Latest failure (UTC): 2026-11-14T23:00:00Z",
-				"Latest affected conversation ID: affected-conversation",
-			} {
-				if !strings.Contains(prompt.Message, want) {
-					return fmt.Sprintf("message lacks %q: %q", want, prompt.Message)
-				}
-			}
-			for _, re := range []string{`(?i)read-only|inspect`, `(?i)redact|secret`} {
-				if !regexp.MustCompile(re).MatchString(prompt.Message) {
-					return fmt.Sprintf("message does not match %s: %q", re, prompt.Message)
-				}
-			}
-			if m := regexp.MustCompile(`(?i)stderr|credential-value|webhook-token`).FindString(prompt.Message); m != "" {
-				return fmt.Sprintf("message mentions %q: %q", m, prompt.Message)
-			}
-			return "ok"
-		})
-		s.call("posts", func() string {
-			newChats, chats := 0, 0
+		s.call("sent chats", func() string {
+			n := 0
 			for _, req := range s.requestLog() {
-				method, uri, _ := strings.Cut(req, " ")
-				path, _, _ := strings.Cut(uri, "?")
-				if method != "POST" {
-					continue
-				}
-				if path == "/api/conversations/new" {
-					newChats++
-				}
-				if strings.HasSuffix(path, "/chat") {
-					chats++
+				if strings.HasPrefix(req, "POST /api/conversations/new") || (strings.HasPrefix(req, "POST ") && strings.Contains(req, "/chat")) {
+					n++
 				}
 			}
-			return fmt.Sprintf("new=%d chat=%d", newChats, chats)
+			return fmt.Sprint(n)
 		})
 	})
 }

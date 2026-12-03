@@ -485,7 +485,7 @@
       @dismiss="dismissHookHealth"
       @troubleshoot="troubleshootHook"
     />
-
+    <IntegrationAuthNotice />
     <SkillSourceNotice
       :cwd="!conversationId || currentConversation?.is_draft ? selectedCwd : currentConversation?.cwd || selectedCwd"
       :conversation-id="conversationId"
@@ -1166,8 +1166,9 @@ import MarkdownContent from "./MarkdownContent.vue";
 import InlineText from "./InlineText.vue";
 import ThinkingContent from "./tools/ThinkingContent.vue";
 import ResourceNotice from "./ResourceNotice.vue";
-import SkillSourceNotice from "./SkillSourceNotice.vue";
 import HookHealthNotice from "./HookHealthNotice.vue";
+import IntegrationAuthNotice from "./IntegrationAuthNotice.vue";
+import SkillSourceNotice from "./SkillSourceNotice.vue";
 import ModelUpgradeBanner from "./ModelUpgradeBanner.vue";
 
 // Props mirror ChatInterfaceProps in the React source. Callbacks that
@@ -1182,7 +1183,7 @@ const props = withDefaults(
     onResourceStatus?: (status: ResourceStatus) => void;
     hookHealth?: HookHealthStatus | null;
     onHookHealth?: (status: HookHealthStatus) => void;
-    onTroubleshootHook?: (status: HookHealthStatus, model: string) => Promise<void>;
+    onTroubleshootHook?: (status: HookHealthStatus) => Promise<void>;
     onOpenDrawer: () => void;
     onNewConversation: () => Promise<boolean>;
     onNewProjectConversation?: () => void;
@@ -1543,10 +1544,7 @@ async function dismissHookHealth(status: HookHealthStatus) {
 async function troubleshootHook(status: HookHealthStatus) {
   hookHealthBusy.value = true;
   try {
-    if (!canSendWithModel(selectedModel.value, readyModelIds.value, providerIds.value)) {
-      throw new Error(noModelErrorMessage());
-    }
-    await props.onTroubleshootHook?.(status, selectedModel.value);
+    await props.onTroubleshootHook?.(status);
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {

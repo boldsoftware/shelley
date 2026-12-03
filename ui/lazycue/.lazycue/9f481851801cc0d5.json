@@ -1,0 +1,88 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "Hook troubleshooting opens a new unsent draft without losing the current composer. The stream reports a failing end-of-turn hook. Call \"sent chats\" counts POSTs to /api/conversations/new and paths ending in /chat. 1. Navigate to /c/{{SLUG}}. 2. The notice [data-testid=\"hook-health-notice\"] should be visible. 3. Fill [data-testid=\"message-input\"] with \"keep my current unsent note\". 4. Click the notice's \"Details\" button, then click \"Troubleshoot this hook in a new chat\". 5. The page should leave /c/{{SLUG}}. 6. The message input should contain \"end-of-turn\" and be editable; there should be no user messages in the new chat. 7. Call \"sent chats\" with expect \"0\". 8. Navigate back to /c/{{SLUG}}. 9. The input value must be exactly \"keep my current unsent note\".",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/c/{{SLUG}}"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid=\"hook-health-notice\"]"
+    },
+    {
+      "action": "fill",
+      "selector": "[data-testid=\"message-input\"]",
+      "value": "keep my current unsent note"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Details"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid=\"hook-health-troubleshoot\"]"
+    },
+    {
+      "action": "click",
+      "selector": "[data-testid=\"hook-health-troubleshoot\"]"
+    },
+    {
+      "action": "wait_url",
+      "text": "/c/",
+      "timeout": "15s"
+    },
+    {
+      "action": "eval",
+      "expression": "!location.pathname.endsWith('/{{SLUG}}')",
+      "expect": "true"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid=\"message-input\"]"
+    },
+    {
+      "action": "eval",
+      "expression": "document.querySelector('[data-testid=\"message-input\"]').value.includes('end-of-turn')",
+      "expect": "true"
+    },
+    {
+      "action": "assert_enabled",
+      "selector": "[data-testid=\"message-input\"]"
+    },
+    {
+      "action": "assert_count",
+      "selector": "[data-testid=\"message-user-bubble\"]",
+      "count": 0
+    },
+    {
+      "action": "call",
+      "value": "sent chats",
+      "expect": "0"
+    },
+    {
+      "action": "navigate",
+      "url": "/c/{{SLUG}}"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid=\"message-input\"]"
+    },
+    {
+      "action": "assert_value",
+      "selector": "[data-testid=\"message-input\"]",
+      "value": "keep my current unsent note"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-03T02:41:29.802405915Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 107936,
+    "output_tokens": 3143,
+    "estimated_cost_usd": 0.1075074,
+    "mode": "generated"
+  }
+}

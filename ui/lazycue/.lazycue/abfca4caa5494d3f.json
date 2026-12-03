@@ -1,0 +1,135 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "End-of-turn hook notice fits narrow and wide screens. The stream reports a failing hook; calls \"1 failure\" and \"111 failures\" change the count. \"Check the notice\" means the notice [data-testid=\"hook-health-notice\"] is visible and eval document.querySelector('[data-testid=\"hook-health-notice\"]').scrollWidth \u003c= document.querySelector('[data-testid=\"hook-health-notice\"]').clientWidth gives \"true\". 1. Call \"1 failure\", navigate to /new, and check the notice. 2. Click its \"Details\" button; the popover should contain \"Consecutive failures\" and \"1\", and \"Troubleshoot this hook in a new chat\" should be visible. 3. Call \"111 failures\", navigate to /new, and check the notice. 4. Click its \"Details\" button; the popover should contain \"111\". 5. Set the viewport to 390x844. 6. Call \"1 failure\", navigate to /new, and check the notice. 7. Call \"111 failures\", navigate to /new, and check the notice. 8. Set the viewport to 1280x844; check the notice and eval getComputedStyle(document.querySelector('[data-testid=\"hook-health-notice\"]')).display with expect \"flex\".",
+  "version": 1,
+  "steps": [
+    {
+      "action": "call",
+      "value": "1 failure"
+    },
+    {
+      "action": "navigate",
+      "url": "/new"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='hook-health-notice']"
+    },
+    {
+      "action": "eval",
+      "expression": "document.querySelector('[data-testid=\"hook-health-notice\"]').scrollWidth \u003c= document.querySelector('[data-testid=\"hook-health-notice\"]').clientWidth",
+      "expect": "true"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Details"
+    },
+    {
+      "action": "wait_text",
+      "text": "Consecutive failures"
+    },
+    {
+      "action": "wait_text",
+      "text": "1"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "*",
+      "has_text": "Troubleshoot this hook in a new chat"
+    },
+    {
+      "action": "call",
+      "value": "111 failures"
+    },
+    {
+      "action": "navigate",
+      "url": "/new"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='hook-health-notice']"
+    },
+    {
+      "action": "eval",
+      "expression": "document.querySelector('[data-testid=\"hook-health-notice\"]').scrollWidth \u003c= document.querySelector('[data-testid=\"hook-health-notice\"]').clientWidth",
+      "expect": "true"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Details"
+    },
+    {
+      "action": "wait_text",
+      "text": "111"
+    },
+    {
+      "action": "set_viewport",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "action": "call",
+      "value": "1 failure"
+    },
+    {
+      "action": "navigate",
+      "url": "/new"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='hook-health-notice']"
+    },
+    {
+      "action": "eval",
+      "expression": "document.querySelector('[data-testid=\"hook-health-notice\"]').scrollWidth \u003c= document.querySelector('[data-testid=\"hook-health-notice\"]').clientWidth",
+      "expect": "true"
+    },
+    {
+      "action": "call",
+      "value": "111 failures"
+    },
+    {
+      "action": "navigate",
+      "url": "/new"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='hook-health-notice']"
+    },
+    {
+      "action": "eval",
+      "expression": "document.querySelector('[data-testid=\"hook-health-notice\"]').scrollWidth \u003c= document.querySelector('[data-testid=\"hook-health-notice\"]').clientWidth",
+      "expect": "true"
+    },
+    {
+      "action": "set_viewport",
+      "width": 1280,
+      "height": 844
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='hook-health-notice']"
+    },
+    {
+      "action": "eval",
+      "expression": "document.querySelector('[data-testid=\"hook-health-notice\"]').scrollWidth \u003c= document.querySelector('[data-testid=\"hook-health-notice\"]').clientWidth",
+      "expect": "true"
+    },
+    {
+      "action": "eval",
+      "expression": "getComputedStyle(document.querySelector('[data-testid=\"hook-health-notice\"]')).display",
+      "expect": "flex"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-03T02:37:04.492597639Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 59950,
+    "output_tokens": 1390,
+    "estimated_cost_usd": 0.04904445,
+    "mode": "generated"
+  }
+}

@@ -463,7 +463,7 @@ import { initialDrawerCollapsed, saveDrawerCollapsedPreference } from "../utils/
 import { perfCount } from "../utils/perf";
 import { storedSelectedCwd, storeSelectedCwd } from "../utils/selectedCwd";
 import { useI18n } from "./composables/i18n";
-import { ConversationsListKey, CurrentConversationIdKey } from "./composables/subagentLive";
+import { ConversationsListKey, CurrentConversationIdKey, navigateToConversationSlug } from "./composables/subagentLive";
 import { UiUpdatedKey } from "./composables/uiUpdated";
 import {
   COMPOSER_ROW_ID,
@@ -1325,21 +1325,9 @@ function selectConversation(conversation: Conversation) {
   drawerOpen.value = false;
 }
 
-async function troubleshootHook(status: HookHealthStatus, model: string) {
-  const response = await api.sendMessageWithNewConversation({
-    message: hookDiagnosticPrompt(status),
-    model,
-    cwd: window.__SHELLEY_INIT__?.default_cwd,
-  });
-  const id = response.conversation_id;
-  const listed = conversations.value.find((conversation) => conversation.conversation_id === id);
-  messageStore.setAgentWorking(id, listed?.working ?? true);
-  currentVm.value = null;
-  workspace.projectView.value = null;
-  viewedConversation.value = null;
-  currentConversationId.value = id;
-  drawerOpen.value = false;
-  handleMessageSent(id);
+async function troubleshootHook(status: HookHealthStatus) {
+  const draft = await api.createDraft({ draft: hookDiagnosticPrompt(status) });
+  navigateToConversationSlug(encodeURIComponent(draft.conversation_id));
 }
 
 // Picking a conversation (or the Assistant) in the drawer focuses the composer. The
