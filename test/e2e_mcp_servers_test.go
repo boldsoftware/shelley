@@ -141,7 +141,14 @@ func TestE2EMcpServersSignInAfterChallenge(t *testing.T) {
 func mcpServersToolsRetry(t *testing.T, useful lazycue.Useful, index int, label, href string) {
 	server := mcpServersWith(index, map[string]any{"auth": ""})
 	name := server["name"].(string)
-	e2e(t, useful, `In the MCP tools dialog, "`+label+`" is actionable, and tools load again when the page regains focus after authentication. `+mcpServersOpen+`The server lists one MCP server, "`+name+`". Asking for its tools fails with 401 "MCP server needs authentication: /mcp/login/`+name+`" until call "authenticate"; after that it answers one tool, "ready_tool". Call "probes" returns how many times the page has asked for its tools. "The tools dialog" is the dialog named "`+name+` tools" (the element [role="dialog"]:has(.modal-wide)); "the action" is its link named "`+label+`". Perform the steps in order. 1. Open the panel and click its button named "Tools". 2. The action should have the attribute href="`+href+`" and the attribute target="_blank". 3. The tools dialog should have no element with role "alert" (count 0), and must not contain the text "/mcp/login/". 4. Call "probes": it must return "1". 5. Call "authenticate", then eval window.dispatchEvent(new Event("focus")). 6. The element in the tools dialog whose text is exactly "ready_tool" should be visible, and there should be no action (count 0). 7. Call "probes": it must return "2".`, func(s *shelley) {
+	// Loading a page asks every integration-managed server for its tools
+	// once, to warn about an integration that needs signing in again, so
+	// those servers see one probe before the panel opens.
+	load, onLoad := 0, ""
+	if server["integration"] != nil {
+		load, onLoad = 1, `Loading the page asks this server for its tools once, before the panel opens. `
+	}
+	e2e(t, useful, `In the MCP tools dialog, "`+label+`" is actionable, and tools load again when the page regains focus after authentication. `+mcpServersOpen+`The server lists one MCP server, "`+name+`". Asking for its tools fails with 401 "MCP server needs authentication: /mcp/login/`+name+`" until call "authenticate"; after that it answers one tool, "ready_tool". Call "probes" returns how many times the page has asked for its tools. `+onLoad+`"The tools dialog" is the dialog named "`+name+` tools" (the element [role="dialog"]:has(.modal-wide)); "the action" is its link named "`+label+`". Perform the steps in order. 1. Open the panel and click its button named "Tools". 2. The action should have the attribute href="`+href+`" and the attribute target="_blank". 3. The tools dialog should have no element with role "alert" (count 0), and must not contain the text "/mcp/login/". 4. Call "probes": it must return "`+strconv.Itoa(load+1)+`". 5. Call "authenticate", then eval window.dispatchEvent(new Event("focus")). 6. The element in the tools dialog whose text is exactly "ready_tool" should be visible, and there should be no action (count 0). 7. Call "probes": it must return "`+strconv.Itoa(load+2)+`".`, func(s *shelley) {
 		s.route("/api/mcp/servers", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, []any{server})
 		})
