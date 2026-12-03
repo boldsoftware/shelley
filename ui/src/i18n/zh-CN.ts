@@ -2,18 +2,10 @@ import type { TranslationKeys } from "./types";
 
 export const zhCN: TranslationKeys = {
   // App-level
-  skillSourcesCount: "有 {count} 个技能名称出现在多个来源中",
-  skillSourceSingle: "有 1 个技能名称出现在多个来源中",
-  skillSourcesDetails: "技能来源详情",
-  skillSourcesTitle: "技能来源",
-  skillSourcesDismiss: "关闭技能提示",
-  skillSourcesClose: "关闭来源列表",
   skillSourceUnavailable: "不可用",
+  skillOtherSources: "其他来源",
   skillSourceInUse: "使用中",
-  skillSourceUnknown: "没有已保存的来源",
   skillSourceAlsoFound: "也在以下来源中找到",
-  skillSourcesReview: "开始新的审查对话",
-  skillSourcesReviewHint: "开始新对话，并附上一条可在发送前编辑的消息。",
   integrationSignIn: "登录以使用 {servers}",
   integrationManageSignIn: "在 exe.dev 上管理登录",
   skillUnavailableHint: "不可用：多个来源使用了此名称。",

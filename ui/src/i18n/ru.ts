@@ -2,19 +2,10 @@ import type { TranslationKeys } from "./types";
 
 export const ru: TranslationKeys = {
   // App-level
-  skillSourcesCount: "Названия навыков, встречающиеся в нескольких источниках: {count}",
-  skillSourceSingle: "1 название навыка встречается в нескольких источниках",
-  skillSourcesDetails: "Сведения об источнике навыка",
-  skillSourcesTitle: "Источники навыков",
-  skillSourcesDismiss: "Скрыть уведомление о навыках",
-  skillSourcesClose: "Закрыть список источников",
   skillSourceUnavailable: "Недоступно",
+  skillOtherSources: "Другие источники",
   skillSourceInUse: "Используется",
-  skillSourceUnknown: "Нет сохранённого источника",
   skillSourceAlsoFound: "Также найдено",
-  skillSourcesReview: "Начать новый чат для проверки",
-  skillSourcesReviewHint:
-    "Открывает новый чат с сообщением, которое можно изменить перед отправкой.",
   integrationSignIn: "Войдите, чтобы использовать {servers}",
   integrationManageSignIn: "Управление входом на exe.dev",
   skillUnavailableHint: "Недоступно: это название встречается в нескольких источниках.",

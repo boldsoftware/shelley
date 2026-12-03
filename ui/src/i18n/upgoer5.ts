@@ -2,18 +2,10 @@ import type { TranslationKeys } from "./types";
 
 export const upgoer5: TranslationKeys = {
   // App-level
-  skillSourcesCount: "{count} names for things you can do come from more than one place",
-  skillSourceSingle: "1 name for a thing you can do comes from more than one place",
-  skillSourcesDetails: "More about where this comes from",
-  skillSourcesTitle: "Where these things come from",
-  skillSourcesDismiss: "Hide the note about things you can do",
-  skillSourcesClose: "Close the list of places",
   skillSourceUnavailable: "Can't be used",
+  skillOtherSources: "Other places",
   skillSourceInUse: "In use",
-  skillSourceUnknown: "No place saved",
   skillSourceAlsoFound: "Also found here",
-  skillSourcesReview: "Start a new talk to check things",
-  skillSourcesReviewHint: "Starts a new talk with words you can change before you send them.",
   integrationSignIn: "Sign in to use {servers}",
   integrationManageSignIn: "Change how you sign in on exe.dev",
   skillUnavailableHint: "Can't be used: more than one place uses this name.",

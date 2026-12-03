@@ -224,35 +224,40 @@
           </div>
           <div v-else class="skill-picker-split">
             <div :id="skillMenuId" role="listbox" aria-label="Skills" class="skill-picker-names">
-              <button
-                v-for="(item, index) in skillMatches"
-                :id="`${skillMenuId}-${index}`"
-                :key="item.name"
-                type="button"
-                tabindex="-1"
-                :class="['slash-command-item', { selected: index === skillSelected }]"
-                role="option"
-                :aria-selected="index === skillSelected"
-                :aria-disabled="item.unavailable || undefined"
-                :aria-label="`${item.name}: ${item.description}`"
-                @mousedown.prevent
-                @mouseenter="skillSelected = index"
-                @click="chooseSkill(index)"
-              >
-                <span class="slash-command-name skill-picker-label">
-                  <span class="truncate">{{ item.mcp_tool || item.name }}</span>
-                  <span v-if="item.unavailable">{{ t("skillSourceUnavailable") }}</span>
-                  <span v-if="item.mcp_server" class="skill-mcp-badge">{{ item.mcp_server }}</span>
-                </span>
-                <span v-if="mobileSkillPicker" class="skill-picker-description">{{ item.description }}</span>
-                <span v-if="mobileSkillPicker" class="skill-picker-add" aria-hidden="true">
-                  <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg>
-                </span>
-              </button>
+              <template v-for="(item, index) in skillMatches" :key="item.name">
+                <button
+                  :id="`${skillMenuId}-${index}`"
+                  type="button"
+                  tabindex="-1"
+                  :class="['slash-command-item', { selected: index === skillSelected }]"
+                  role="option"
+                  :aria-selected="index === skillSelected"
+                  :aria-disabled="item.unavailable || undefined"
+                  :aria-label="`${item.name}: ${item.description}`"
+                  @mousedown.prevent
+                  @mouseenter="skillSelected = index"
+                  @click="chooseSkill(index)"
+                >
+                  <span class="slash-command-name skill-picker-label">
+                    <span class="truncate">{{ item.mcp_tool || item.name }}</span>
+                    <span v-if="item.unavailable">{{ t("skillSourceUnavailable") }}</span>
+                    <span v-if="item.mcp_server" class="skill-mcp-badge">{{ item.mcp_server }}</span>
+                  </span>
+                  <span v-if="mobileSkillPicker" class="skill-picker-description">{{ item.description }}</span>
+                  <span v-if="mobileSkillPicker" class="skill-picker-add" aria-hidden="true">
+                    <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 5v14M5 12h14" /></svg>
+                  </span>
+                </button>
+                <details v-if="mobileSkillPicker && item.shadowed_sources?.length" class="skill-source-note" @mousedown.prevent>
+                  <summary>{{ t("skillOtherSources") }}</summary>
+                  <div>{{ t(item.unavailable ? "skillSourceUnavailable" : "skillSourceInUse") }}: <code>{{ item.source_path }}</code></div>
+                  <div v-for="path in item.shadowed_sources" :key="path">{{ t("skillSourceAlsoFound") }}: <code>{{ path }}</code></div>
+                </details>
+              </template>
             </div>
             <div
               v-if="!mobileSkillPicker && skillMatches[skillSelected]"
-              class="skill-picker-detail" aria-hidden="true">
+              class="skill-picker-detail">
               <div class="skill-picker-detail-name">{{ skillMatches[skillSelected].mcp_tool || skillMatches[skillSelected].name }}</div>
               <p>{{ skillMatches[skillSelected].description }}</p>
               <p v-if="skillMatches[skillSelected].unavailable">{{ t("skillUnavailableHint") }}</p>
@@ -270,13 +275,16 @@
                 <div class="skill-picker-source">Read tool schema before calling</div>
                 <code class="skill-mcp-activate">{{ skillMatches[skillSelected].activate }}</code>
               </template>
-              <div class="skill-picker-source">
-                {{
-                  [skillMatches[skillSelected].origin, skillMatches[skillSelected].source_path]
-                    .filter(Boolean)
-                    .join(" · ")
-                }}
-              </div>
+              <dl v-if="skillMatches[skillSelected].source_path || skillMatches[skillSelected].origin" class="skill-source-rows">
+                <dt>{{ skillMatches[skillSelected].origin || "Source" }}</dt>
+                <dd><code>{{ skillMatches[skillSelected].source_path }}</code></dd>
+              </dl>
+              <details v-if="skillMatches[skillSelected].shadowed_sources?.length" :key="skillMatches[skillSelected].name" class="other-skill-sources" @mousedown.prevent>
+                <summary>{{ t("skillOtherSources") }}</summary>
+                <ul>
+                  <li v-for="path in skillMatches[skillSelected].shadowed_sources" :key="path"><code>{{ path }}</code></li>
+                </ul>
+              </details>
             </div>
           </div>
         </div>

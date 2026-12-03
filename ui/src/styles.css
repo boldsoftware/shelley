@@ -4895,6 +4895,49 @@ diffs-container {
   overflow-wrap: anywhere;
 }
 
+.skill-source-note {
+  padding: 0 12px 8px;
+  font-size: var(--font-size-12);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.skill-source-note summary,
+.other-skill-sources summary {
+  cursor: pointer;
+}
+
+.skill-source-rows {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 10px;
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-12);
+  line-height: 1.45;
+}
+
+.skill-source-rows dd {
+  margin: 0;
+  padding: 0;
+}
+
+.skill-source-rows code {
+  overflow-wrap: anywhere;
+}
+
+.other-skill-sources {
+  margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-12);
+}
+
+.other-skill-sources ul {
+  margin: 4px 0 0;
+  padding-inline-start: 1.25em;
+  overflow-wrap: anywhere;
+}
+
 .skill-picker-mobile .skill-picker-head {
   flex: none;
   align-items: center;

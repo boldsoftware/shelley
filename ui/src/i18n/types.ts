@@ -2,18 +2,10 @@ export type Locale = "en" | "ja" | "fr" | "ru" | "es" | "zh-CN" | "zh-TW" | "upg
 
 export interface TranslationKeys {
   // App-level
-  skillSourcesCount: string;
-  skillSourceSingle: string;
-  skillSourcesDetails: string;
-  skillSourcesTitle: string;
-  skillSourcesDismiss: string;
-  skillSourcesClose: string;
   skillSourceUnavailable: string;
+  skillOtherSources: string;
   skillSourceInUse: string;
-  skillSourceUnknown: string;
   skillSourceAlsoFound: string;
-  skillSourcesReview: string;
-  skillSourcesReviewHint: string;
   integrationSignIn: string;
   integrationManageSignIn: string;
   skillUnavailableHint: string;
