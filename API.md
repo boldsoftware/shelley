@@ -18,8 +18,9 @@ it, and an older server that doesn't ship the field is equivalent to
 advertising none.
 
 Capabilities advertise optional behavior. Current capabilities include
-`thinking-levels`, `drafts`, `queued-transcriptions`, `composer-text`, and
-`mark-unread`; clients that do not recognize one ignore it.
+`thinking-levels`, `drafts`, `queued-transcriptions`, `composer-text`,
+`mark-unread`, and `conversation-tail`; clients that do not recognize one
+ignore it.
 
 ## Stream architecture
 
@@ -166,7 +167,25 @@ These timestamps are private to the requesting identity.
   `usage_data`, `other_usage_data`, and `display_data`) are encoded as JSON
   strings on the wire. `llm_data.Content` carries text, thinking, tool-use,
   and tool-result blocks. Provider continuation secrets and inline image data
-  are removed before serving.
+  are removed before serving. `max_sequence_id` is the highest returned
+  `sequence_id`; `context_window_size` is the newest context usage among
+  the returned messages. Query params (`last_sequence_id` excludes the
+  other two, else `400`):
+    - `?last_sequence_id=<n>` — only messages with `sequence_id > n`.
+    - `?tail=<n>` (capability `conversation-tail`; `1 <= n <= 2000`) — the
+      newest `n` messages, in sequence order, for opening a long
+      conversation; prefer it to the stream's `tail` frame, which proxies
+      may hold back. Like the stream's `tail`, `n` counts visible messages;
+      invisible bookkeeping rows (`slug`, `livetranscript`) from the window
+      down to the next older visible message are returned too, so paging
+      skips no stored row (forks may still have gaps in `sequence_id`).
+      `context_window_size` is the conversation's, even when its usage
+      precedes the page. `has_older: true` (omitted when false) says older
+      visible messages exist.
+    - `?before_sequence_id=<s>&tail=<n>` — the `n` messages just before
+      `s` (pass the first `sequence_id` you hold), with `has_older`, to
+      scroll up. These pages omit `max_sequence_id` and
+      `context_window_size`, which describe the conversation's newest end.
 - `GET /api/conversation/<id>/stream` — **legacy** SSE: messages, state,
   no list patches. Used by iOS, CLI, and Go tests; new clients should
   use `/api/stream2`. Query params:

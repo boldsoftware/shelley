@@ -156,6 +156,10 @@ type StreamResponse struct {
 	// initialize its known-max cursor. Stream events leave this 0; clients
 	// derive max from delivered messages.
 	MaxSequenceID int64 `json:"max_sequence_id,omitempty"`
+	// HasOlder, on a GET /api/conversation/<id>?tail= page, says the
+	// conversation has rows before the page's first message; fetch them
+	// with ?before_sequence_id=<that sequence_id>&tail=N.
+	HasOlder bool `json:"has_older,omitempty"`
 	// SnapshotComplete marks the boundary between the stream's initial
 	// replay and live updates. Sent exactly once per connection,
 	// unconditionally — even when the replay is empty. Clients can use

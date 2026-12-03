@@ -120,7 +120,8 @@ WHERE m.conversation_id = sqlc.arg('conversation_id')
     0);
 
 -- name: ListMessagesTail :many
--- Returns the last N messages in ascending order. If fewer than N
+-- Returns the last N messages in ascending order, before before_sequence_id
+-- when it is set (NULL means the conversation's newest). If fewer than N
 -- exist, returns all of them.
 --
 -- N counts VISIBLE messages, but invisible slug/call-transcript bookkeeping
@@ -129,19 +130,52 @@ WHERE m.conversation_id = sqlc.arg('conversation_id')
 -- nothing displayable), yet dropping markers from the middle would punch holes
 -- in the sequence space, and clients that detect lost messages by sequence
 -- contiguity (see the iOS store's firstGapBoundary) would read those holes as
--- missing data and re-fetch forever.
+-- missing data and re-fetch forever. The window reaches down to just after
+-- the next older visible message, so bookkeeping rows never form a page of
+-- their own when paging back with before_sequence_id.
 SELECT m.* FROM messages m
 WHERE m.conversation_id = sqlc.arg('conversation_id')
-  AND m.sequence_id >= COALESCE((
-    SELECT MIN(v.sequence_id) FROM (
-      SELECT vis.sequence_id FROM messages vis
-      WHERE vis.conversation_id = sqlc.arg('conversation_id')
-        AND vis.type NOT IN ('slug', 'livetranscript')
-      ORDER BY vis.sequence_id DESC
-      LIMIT sqlc.arg('limit')
-    ) v
-  ), 0)
+  AND m.sequence_id <= COALESCE(CAST(sqlc.narg('before_sequence_id') AS INTEGER) - 1, 9223372036854775807)
+  AND m.sequence_id > COALESCE((
+    SELECT vis.sequence_id FROM messages vis
+    WHERE vis.conversation_id = sqlc.arg('conversation_id')
+      AND vis.sequence_id <= COALESCE(CAST(sqlc.narg('before_sequence_id') AS INTEGER) - 1, 9223372036854775807)
+      AND vis.type NOT IN ('slug', 'livetranscript')
+    ORDER BY vis.sequence_id DESC
+    LIMIT 1 OFFSET sqlc.arg('limit')
+  ), -1)
 ORDER BY m.sequence_id ASC;
+
+-- name: GetLatestContextUsage :one
+-- What calculateContextWindowSize finds over the whole conversation, for a
+-- page that may not reach back to it: the usage_data of the newest message of
+-- the latest generation that reports context use
+-- (llm.Usage.ContextWindowUsed() != 0), or '{}'. The walk back stops at the
+-- generation's first row (found on the generation index; excluded_from_context
+-- is boolean, so the IN covers every row), so a generation with no usage yet
+-- doesn't scan the ones before it. A generation whose provider reports no
+-- usage at all is walked whole, as calculateContextWindowSize walks it.
+SELECT CAST(COALESCE((
+  SELECT m.usage_data FROM messages m
+  WHERE m.conversation_id = sqlc.arg('conversation_id')
+    AND m.generation = (SELECT MAX(generation) FROM messages WHERE conversation_id = sqlc.arg('conversation_id'))
+    AND m.sequence_id >= (
+      SELECT MIN(g.sequence_id) FROM messages g
+      WHERE g.conversation_id = sqlc.arg('conversation_id') AND g.excluded_from_context IN (FALSE, TRUE)
+        AND g.generation = (SELECT MAX(generation) FROM messages WHERE conversation_id = sqlc.arg('conversation_id')))
+    AND CASE WHEN json_valid(m.usage_data) THEN
+      COALESCE(m.usage_data ->> 'input_tokens', 0) + COALESCE(m.usage_data ->> 'cache_creation_input_tokens', 0)
+      + COALESCE(m.usage_data ->> 'cache_read_input_tokens', 0) + COALESCE(m.usage_data ->> 'output_tokens', 0)
+      + COALESCE(m.usage_data ->> 'context_window_tokens', 0)
+    ELSE 0 END > 0
+  ORDER BY m.sequence_id DESC
+  LIMIT 1
+), '{}') AS TEXT);
+
+-- name: HasMessagesBefore :one
+SELECT CAST(EXISTS (
+  SELECT 1 FROM messages WHERE conversation_id = ? AND sequence_id < ?
+) AS BOOLEAN);
 
 -- name: ListMessagesBefore :many
 -- A page of rows before a sequence id, newest first.

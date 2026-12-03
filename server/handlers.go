@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1060,31 +1061,93 @@ func (s *Server) registerConversationRoutes(mux *http.ServeMux) {
 	})
 }
 
+// maxConversationTail bounds GET /api/conversation/<id>?tail=N.
+const maxConversationTail = 2000
+
 // handleGetConversation handles GET /conversation/<id>
 func (s *Server) handleGetConversation(w http.ResponseWriter, r *http.Request, conversationID string) {
 	ctx := r.Context()
+	// URL.Query would drop a malformed pair, turning a page into the
+	// whole conversation.
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		http.Error(w, "invalid query: "+err.Error(), http.StatusBadRequest)
+		return
+	}
 	// Optional cursor: clients that already have a partial cache pass
 	// `?last_sequence_id=N` and we return only the tail (matches the
 	// SSE stream's resume semantics). Absent / unparsable / negative
 	// values fall back to a full list.
 	var lastSeqID int64 = -1
-	if s := r.URL.Query().Get("last_sequence_id"); s != "" {
+	if s := query.Get("last_sequence_id"); s != "" {
 		if n, err := strconv.ParseInt(s, 10, 64); err == nil && n >= 0 {
 			lastSeqID = n
 		}
 	}
+	// Paging from the newest end: `?tail=N` returns the newest N visible
+	// messages, `?before_sequence_id=S&tail=N` the N before S (see
+	// ListMessagesTail). A complete GET rather than the stream's first
+	// frame, which proxies may hold back.
+	if query.Has("last_sequence_id") && (query.Has("tail") || query.Has("before_sequence_id")) {
+		http.Error(w, "last_sequence_id is mutually exclusive with tail and before_sequence_id", http.StatusBadRequest)
+		return
+	}
+	var tailN int64
+	if query.Has("tail") {
+		n, err := strconv.ParseInt(query.Get("tail"), 10, 64)
+		if err != nil || n < 1 || n > maxConversationTail {
+			http.Error(w, fmt.Sprintf("tail must be between 1 and %d", maxConversationTail), http.StatusBadRequest)
+			return
+		}
+		tailN = n
+	}
+	var before *int64
+	if query.Has("before_sequence_id") {
+		n, err := strconv.ParseInt(query.Get("before_sequence_id"), 10, 64)
+		if err != nil || n < 0 || tailN == 0 {
+			http.Error(w, "before_sequence_id must be a sequence_id, with tail", http.StatusBadRequest)
+			return
+		}
+		before = &n
+	}
 	var (
 		messages     []generated.Message
 		conversation generated.Conversation
+		hasOlder     bool
+		// tailUsage is the newest tail's context usage, which may lie
+		// before its first message.
+		tailUsage llm.Usage
 	)
-	err := s.db.Queries(ctx, func(q *generated.Queries) error {
+	err = s.db.Queries(ctx, func(q *generated.Queries) error {
 		var err error
-		if lastSeqID >= 0 {
+		switch {
+		case tailN > 0:
+			messages, err = q.ListMessagesTail(ctx, generated.ListMessagesTailParams{
+				ConversationID:   conversationID,
+				BeforeSequenceID: before,
+				Limit:            tailN,
+			})
+			if err != nil || len(messages) == 0 {
+				break
+			}
+			hasOlder, err = q.HasMessagesBefore(ctx, generated.HasMessagesBeforeParams{
+				ConversationID: conversationID,
+				SequenceID:     messages[0].SequenceID,
+			})
+			if err != nil || before != nil {
+				break
+			}
+			var usage string
+			usage, err = q.GetLatestContextUsage(ctx, conversationID)
+			if err == nil {
+				err = json.Unmarshal([]byte(usage), &tailUsage)
+			}
+		case lastSeqID >= 0:
 			messages, err = q.ListMessagesSince(ctx, generated.ListMessagesSinceParams{
 				ConversationID: conversationID,
 				SequenceID:     lastSeqID,
 			})
-		} else {
+		default:
 			messages, err = q.ListMessages(ctx, conversationID)
 		}
 		if err != nil {
@@ -1103,23 +1166,29 @@ func (s *Server) handleGetConversation(w http.ResponseWriter, r *http.Request, c
 	}
 
 	apiMessages := toAPIMessages(messages)
-	// max_sequence_id lets clients tell whether their cache is up to date
-	// without needing a separate query. Compute from the message list rather
-	// than reaching into the conversation manager so this endpoint works for
-	// inactive conversations too.
-	var maxSeq int64
-	for _, m := range messages {
-		if m.SequenceID > maxSeq {
-			maxSeq = m.SequenceID
-		}
-	}
-	writeJSON(w, http.StatusOK, StreamResponse{
+	resp := StreamResponse{
 		Messages:     apiMessages,
 		Conversation: &conversation,
+		HasOlder:     hasOlder,
 		// ConversationState is sent via the streaming endpoint, not on initial load
-		ContextWindowSize: calculateContextWindowSize(apiMessages),
-		MaxSequenceID:     maxSeq,
-	})
+	}
+	// A page before before_sequence_id is history: it holds neither the
+	// conversation's newest message nor its current context usage.
+	if before == nil {
+		if tailN > 0 {
+			resp.ContextWindowSize = tailUsage.ContextWindowUsed()
+		} else {
+			resp.ContextWindowSize = calculateContextWindowSize(apiMessages)
+		}
+		// max_sequence_id lets clients tell whether their cache is up to
+		// date without needing a separate query. Compute from the message
+		// list rather than reaching into the conversation manager so this
+		// endpoint works for inactive conversations too.
+		for _, m := range messages {
+			resp.MaxSequenceID = max(resp.MaxSequenceID, m.SequenceID)
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // derefString returns the value pointed to by p, or "" if p is nil.

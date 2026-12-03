@@ -347,6 +347,40 @@ func (q *Queries) GetLatestActionableMessage(ctx context.Context, conversationID
 	return i, err
 }
 
+const getLatestContextUsage = `-- name: GetLatestContextUsage :one
+SELECT CAST(COALESCE((
+  SELECT m.usage_data FROM messages m
+  WHERE m.conversation_id = ?1
+    AND m.generation = (SELECT MAX(generation) FROM messages WHERE conversation_id = ?1)
+    AND m.sequence_id >= (
+      SELECT MIN(g.sequence_id) FROM messages g
+      WHERE g.conversation_id = ?1 AND g.excluded_from_context IN (FALSE, TRUE)
+        AND g.generation = (SELECT MAX(generation) FROM messages WHERE conversation_id = ?1))
+    AND CASE WHEN json_valid(m.usage_data) THEN
+      COALESCE(m.usage_data ->> 'input_tokens', 0) + COALESCE(m.usage_data ->> 'cache_creation_input_tokens', 0)
+      + COALESCE(m.usage_data ->> 'cache_read_input_tokens', 0) + COALESCE(m.usage_data ->> 'output_tokens', 0)
+      + COALESCE(m.usage_data ->> 'context_window_tokens', 0)
+    ELSE 0 END > 0
+  ORDER BY m.sequence_id DESC
+  LIMIT 1
+), '{}') AS TEXT)
+`
+
+// What calculateContextWindowSize finds over the whole conversation, for a
+// page that may not reach back to it: the usage_data of the newest message of
+// the latest generation that reports context use
+// (llm.Usage.ContextWindowUsed() != 0), or '{}'. The walk back stops at the
+// generation's first row (found on the generation index; excluded_from_context
+// is boolean, so the IN covers every row), so a generation with no usage yet
+// doesn't scan the ones before it. A generation whose provider reports no
+// usage at all is walked whole, as calculateContextWindowSize walks it.
+func (q *Queries) GetLatestContextUsage(ctx context.Context, conversationID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getLatestContextUsage, conversationID)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getMaxSequenceIDsForAllConversations = `-- name: GetMaxSequenceIDsForAllConversations :many
 SELECT conversation_id, CAST(COALESCE(MAX(sequence_id), 0) AS INTEGER) AS max_sequence_id
 FROM messages
@@ -439,6 +473,24 @@ type HasExternalMessageParams struct {
 func (q *Queries) HasExternalMessage(ctx context.Context, arg HasExternalMessageParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, hasExternalMessage, arg.ConversationID, arg.ExternalMessageID)
 	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const hasMessagesBefore = `-- name: HasMessagesBefore :one
+SELECT CAST(EXISTS (
+  SELECT 1 FROM messages WHERE conversation_id = ? AND sequence_id < ?
+) AS BOOLEAN)
+`
+
+type HasMessagesBeforeParams struct {
+	ConversationID string `json:"conversation_id"`
+	SequenceID     int64  `json:"sequence_id"`
+}
+
+func (q *Queries) HasMessagesBefore(ctx context.Context, arg HasMessagesBeforeParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasMessagesBefore, arg.ConversationID, arg.SequenceID)
+	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
 }
@@ -1013,24 +1065,26 @@ func (q *Queries) ListMessagesSince(ctx context.Context, arg ListMessagesSincePa
 const listMessagesTail = `-- name: ListMessagesTail :many
 SELECT m.message_id, m.conversation_id, m.sequence_id, m.type, m.llm_data, m.user_data, m.usage_data, m.created_at, m.display_data, m.excluded_from_context, m.generation, m.llm_api_url, m.model_name, m.forked_from_message_id, m.user_email, m.other_usage_data, m.external_message_id FROM messages m
 WHERE m.conversation_id = ?1
-  AND m.sequence_id >= COALESCE((
-    SELECT MIN(v.sequence_id) FROM (
-      SELECT vis.sequence_id FROM messages vis
-      WHERE vis.conversation_id = ?1
-        AND vis.type NOT IN ('slug', 'livetranscript')
-      ORDER BY vis.sequence_id DESC
-      LIMIT ?2
-    ) v
-  ), 0)
+  AND m.sequence_id <= COALESCE(CAST(?2 AS INTEGER) - 1, 9223372036854775807)
+  AND m.sequence_id > COALESCE((
+    SELECT vis.sequence_id FROM messages vis
+    WHERE vis.conversation_id = ?1
+      AND vis.sequence_id <= COALESCE(CAST(?2 AS INTEGER) - 1, 9223372036854775807)
+      AND vis.type NOT IN ('slug', 'livetranscript')
+    ORDER BY vis.sequence_id DESC
+    LIMIT 1 OFFSET ?3
+  ), -1)
 ORDER BY m.sequence_id ASC
 `
 
 type ListMessagesTailParams struct {
-	ConversationID string `json:"conversation_id"`
-	Limit          int64  `json:"limit"`
+	ConversationID   string `json:"conversation_id"`
+	BeforeSequenceID *int64 `json:"before_sequence_id"`
+	Limit            int64  `json:"limit"`
 }
 
-// Returns the last N messages in ascending order. If fewer than N
+// Returns the last N messages in ascending order, before before_sequence_id
+// when it is set (NULL means the conversation's newest). If fewer than N
 // exist, returns all of them.
 //
 // N counts VISIBLE messages, but invisible slug/call-transcript bookkeeping
@@ -1039,9 +1093,11 @@ type ListMessagesTailParams struct {
 // nothing displayable), yet dropping markers from the middle would punch holes
 // in the sequence space, and clients that detect lost messages by sequence
 // contiguity (see the iOS store's firstGapBoundary) would read those holes as
-// missing data and re-fetch forever.
+// missing data and re-fetch forever. The window reaches down to just after
+// the next older visible message, so bookkeeping rows never form a page of
+// their own when paging back with before_sequence_id.
 func (q *Queries) ListMessagesTail(ctx context.Context, arg ListMessagesTailParams) ([]Message, error) {
-	rows, err := q.db.QueryContext(ctx, listMessagesTail, arg.ConversationID, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listMessagesTail, arg.ConversationID, arg.BeforeSequenceID, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
