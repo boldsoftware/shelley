@@ -11,13 +11,16 @@ import (
 type SSEEvent struct {
 	EventType string // the "event:" field; empty if unset
 	Data      string // the "data:" fields joined with "\n"
+	// Incomplete reports that the stream ended before the blank line that
+	// ends this event, possibly mid-line.
+	Incomplete bool
 }
 
 // ReadSSE reads an SSE stream and yields its events, following
 // https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation:
 // blank lines dispatch, ':' lines are comments, events without data are
 // dropped, and "id"/"retry" are ignored. A trailing event without a final
-// blank line is still dispatched.
+// blank line is still dispatched, marked Incomplete.
 func ReadSSE(r io.Reader, yield func(SSEEvent) error) error {
 	scanner := bufio.NewScanner(r)
 	// Events can be large (e.g. tool input JSON).
@@ -28,12 +31,12 @@ func ReadSSE(r io.Reader, yield func(SSEEvent) error) error {
 		dataLines []string
 		hasData   bool
 	)
-	dispatch := func() error {
+	dispatch := func(incomplete bool) error {
 		if !hasData {
 			eventType = ""
 			return nil
 		}
-		ev := SSEEvent{EventType: eventType, Data: strings.Join(dataLines, "\n")}
+		ev := SSEEvent{EventType: eventType, Data: strings.Join(dataLines, "\n"), Incomplete: incomplete}
 		eventType = ""
 		dataLines = dataLines[:0]
 		hasData = false
@@ -43,7 +46,7 @@ func ReadSSE(r io.Reader, yield func(SSEEvent) error) error {
 	for scanner.Scan() {
 		line := scanner.Text()
 		if line == "" {
-			if err := dispatch(); err != nil {
+			if err := dispatch(false); err != nil {
 				return err
 			}
 			continue
@@ -64,5 +67,5 @@ func ReadSSE(r io.Reader, yield func(SSEEvent) error) error {
 	if err := scanner.Err(); err != nil {
 		return fmt.Errorf("reading SSE stream: %w", err)
 	}
-	return dispatch()
+	return dispatch(true)
 }

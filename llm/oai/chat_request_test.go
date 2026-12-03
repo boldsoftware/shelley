@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -100,43 +101,62 @@ func TestPrepareChatRequestUsesSDKUnlessEmptyFieldRequired(t *testing.T) {
 }
 
 func TestChatRequestBodySurvivesRedirect(t *testing.T) {
-	bodies := make(chan []byte, 2)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Error(err)
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		if r.Method != "POST" || r.ContentLength != int64(len(body)) {
-			t.Errorf("method/length = %s/%d, body length %d", r.Method, r.ContentLength, len(body))
-		}
-		if r.Header.Get("Authorization") != "Bearer key" || r.Header.Get("OpenAI-Organization") != "org" {
-			t.Error("lost authentication headers")
-		}
-		bodies <- body
-		if r.URL.Path == "/chat/completions" {
-			http.Redirect(w, r, "/final", http.StatusTemporaryRedirect)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
-	}))
-	defer server.Close()
-	svc := &Service{APIKey: "key", Org: "org", Model: modelForTest("custom"), ModelURL: server.URL, ReasoningReplay: ReasoningReplayContent}
-	_, err := svc.Do(t.Context(), &llm.Request{Messages: []llm.Message{{
-		Role: llm.MessageRoleAssistant, Content: []llm.Content{{
-			Type: llm.ContentTypeToolUse, ID: "call_1", ToolName: "lookup", ToolInput: json.RawMessage(`{}`),
-		}},
-	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(bodies) != 2 {
-		t.Fatalf("requests = %d, want 2", len(bodies))
-	}
-	first, redirected := <-bodies, <-bodies
-	if !bytes.Equal(first, redirected) || !bytes.Contains(first, []byte(`"reasoning_content":""`)) {
-		t.Fatalf("lost explicit empty field across redirect: %s / %s", first, redirected)
+	for _, streaming := range []bool{false, true} {
+		t.Run(fmt.Sprintf("streaming=%v", streaming), func(t *testing.T) {
+			bodies := make(chan []byte, 2)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Error(err)
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				if r.Method != "POST" || r.ContentLength != int64(len(body)) {
+					t.Errorf("method/length = %s/%d, body length %d", r.Method, r.ContentLength, len(body))
+				}
+				if r.Header.Get("Authorization") != "Bearer key" || r.Header.Get("OpenAI-Organization") != "org" || r.Header.Get("Content-Type") != "application/json" {
+					t.Errorf("headers = %v", r.Header)
+				}
+				bodies <- body
+				if r.URL.Path == "/chat/completions" {
+					http.Redirect(w, r, "/final", http.StatusTemporaryRedirect)
+					return
+				}
+				if streaming {
+					w.Header().Set("Content-Type", "text/event-stream")
+					io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
+			}))
+			defer server.Close()
+			svc := &Service{APIKey: "key", Org: "org", Model: modelForTest("custom"), ModelURL: server.URL + "/", ReasoningReplay: ReasoningReplayContent}
+			ir := &llm.Request{Messages: []llm.Message{{
+				Role: llm.MessageRoleAssistant, Content: []llm.Content{{
+					Type: llm.ContentTypeToolUse, ID: "call_1", ToolName: "lookup", ToolInput: json.RawMessage(`{}`),
+				}},
+			}}}
+			if streaming {
+				ir.OnStream = func(llm.StreamDelta) {}
+			}
+			resp, err := svc.Do(t.Context(), ir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(resp.Content) != 1 || resp.Content[0].Text != "ok" {
+				t.Fatalf("content = %#v", resp.Content)
+			}
+			if len(bodies) != 2 {
+				t.Fatalf("requests = %d, want 2", len(bodies))
+			}
+			first, redirected := <-bodies, <-bodies
+			if !bytes.Equal(first, redirected) || !bytes.Contains(first, []byte(`"reasoning_content":""`)) {
+				t.Fatalf("lost explicit empty field across redirect: %s / %s", first, redirected)
+			}
+			if bytes.Contains(first, []byte(`"stream":true`)) != streaming {
+				t.Fatalf("stream field mismatch: %s", first)
+			}
+		})
 	}
 }

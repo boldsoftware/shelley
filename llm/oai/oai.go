@@ -1,6 +1,8 @@
 package oai
 
 import (
+	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -845,6 +847,9 @@ type chatCompletionStreamResponse struct {
 		FinishReason openai.FinishReason `json:"finish_reason"`
 	} `json:"choices"`
 	Usage *chatCompletionUsage `json:"usage"`
+	// Error reports a failure inside an accepted stream, alone or, from
+	// OpenRouter, beside a choice with finish_reason "error".
+	Error *openai.APIError `json:"error"`
 }
 
 // chatStreamInterruptedError marks an accepted chat completion stream that
@@ -875,40 +880,115 @@ func chatInBandErrorRetryable(apiErr *openai.APIError) bool {
 	return responsesErrorRetryable(&responsesError{Message: apiErr.Message, Type: apiErr.Type, Code: code})
 }
 
-func (s *Service) consumeChatCompletionStream(ctx context.Context, stream *openai.ChatCompletionStream, onStream func(llm.StreamDelta)) (*llm.Response, error) {
+// errChatStreamDone stops reading at the "[DONE]" sentinel.
+var errChatStreamDone = errors.New("chat completion stream done")
+
+// streamChatCompletion sends a streaming chat completion and reads its event
+// stream. It doesn't use go-openai's stream reader, which counts SSE comments
+// such as OpenRouter's ": OPENROUTER PROCESSING" keepalives as empty
+// messages, fails after 300 in a row, and garbles an in-band error that
+// follows any of them.
+func (s *Service) streamChatCompletion(ctx context.Context, httpc *http.Client, url string, body []byte, onStream func(llm.StreamDelta)) (*llm.Response, error) {
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "text/event-stream")
+	if s.APIKey != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+s.APIKey)
+	}
+	if s.Org != "" {
+		httpReq.Header.Set("OpenAI-Organization", s.Org)
+	}
+	resp, err := httpc.Do(httpReq)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
+		return nil, chatErrorResponse(resp)
+	}
+	r := bufio.NewReader(resp.Body)
+	b, err := r.Peek(1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		// Peek clears the error, so report it now.
+		return nil, &chatStreamInterruptedError{err: err}
+	}
+	if string(b) == "{" {
+		// No event stream line starts with "{": this is JSON, from a server
+		// reporting an error with status 200 or ignoring stream:true.
+		return nil, chatJSONResponseError(r, resp.Header)
+	}
+	return s.consumeChatCompletionStream(ctx, r, resp.Header, onStream)
+}
+
+// chatJSONResponseError reports a JSON body sent in place of an event stream.
+// An error object has no HTTP status to go by, so it classifies as in-band.
+func chatJSONResponseError(r io.Reader, headers http.Header) error {
+	body, err := io.ReadAll(r)
+	if err != nil {
+		return &chatStreamInterruptedError{err: err}
+	}
+	var errResp openai.ErrorResponse
+	if json.Unmarshal(body, &errResp) == nil && errResp.Error != nil {
+		return errResp.Error
+	}
+	return fmt.Errorf("chat completion response is not an event stream: Content-Type %q, body %s", headers.Get("Content-Type"), llm.Truncate(string(body), 200))
+}
+
+// chatErrorResponse decodes a failed response as go-openai does, so streaming
+// and non-streaming failures classify alike.
+func chatErrorResponse(resp *http.Response) error {
+	body, err := io.ReadAll(resp.Body)
+	var errResp openai.ErrorResponse
+	if err == nil {
+		err = json.Unmarshal(body, &errResp)
+	}
+	if err != nil || errResp.Error == nil {
+		return &openai.RequestError{HTTPStatus: resp.Status, HTTPStatusCode: resp.StatusCode, Err: err, Body: body}
+	}
+	errResp.Error.HTTPStatus = resp.Status
+	errResp.Error.HTTPStatusCode = resp.StatusCode
+	return errResp.Error
+}
+
+func (s *Service) consumeChatCompletionStream(ctx context.Context, r io.Reader, headers http.Header, onStream func(llm.StreamDelta)) (*llm.Response, error) {
 	msg := openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant}
-	headers := stream.Header()
 	var (
 		id           string
 		model        string
 		finishReason openai.FinishReason
 		usage        chatCompletionUsage
 		started      bool
+		eventErr     error
 	)
 
-	for {
-		raw, err := stream.RecvRaw()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			// In-band provider errors keep their *openai.APIError for status
-			// classification; anything else came from reading the body.
-			var apiErr *openai.APIError
-			if !errors.As(err, &apiErr) && !errors.Is(err, openai.ErrTooManyEmptyStreamMessages) {
-				err = &chatStreamInterruptedError{err: err}
-			}
-			if started {
-				return nil, fmt.Errorf("chat completion stream failed after response started: %w", err)
-			}
-			return nil, err
+	err := llmhttp.ReadSSE(r, func(event llmhttp.SSEEvent) error {
+		data := strings.TrimSpace(event.Data)
+		if data == "[DONE]" {
+			return errChatStreamDone
 		}
 		var chunk chatCompletionStreamResponse
-		if err := json.Unmarshal(raw, &chunk); err != nil {
-			if started {
-				return nil, fmt.Errorf("chat completion stream failed after response started: %v", err)
+		if eventErr = json.Unmarshal([]byte(data), &chunk); eventErr != nil {
+			if event.Incomplete {
+				// The body ended inside this event. After the finish reason
+				// that loses only the trailer; before it, truncated JSON
+				// means a cut stream.
+				if finishReason != "" {
+					eventErr = nil
+					return nil
+				}
+				if syntaxErr, ok := errors.AsType[*json.SyntaxError](eventErr); ok && syntaxErr.Offset == int64(len(data)) {
+					eventErr = &chatStreamInterruptedError{err: fmt.Errorf("chat completion stream ended mid-event: %w", eventErr)}
+				}
 			}
-			return nil, err
+			return eventErr
+		}
+		if chunk.Error != nil {
+			// Keep the *openai.APIError for in-band classification.
+			eventErr = chunk.Error
+			return eventErr
 		}
 		started = true
 		llm.ReportProgress(ctx)
@@ -922,7 +1002,7 @@ func (s *Service) consumeChatCompletionStream(ctx context.Context, stream *opena
 			usage = *chunk.Usage
 		}
 		if len(chunk.Choices) == 0 {
-			continue
+			return nil
 		}
 
 		choice := chunk.Choices[0]
@@ -968,12 +1048,27 @@ func (s *Service) consumeChatCompletionStream(ctx context.Context, stream *opena
 			toolCall.Function.Name += fragment.Function.Name
 			toolCall.Function.Arguments += fragment.Function.Arguments
 		}
+		return nil
+	})
+	if eventErr == nil && err != nil && !errors.Is(err, errChatStreamDone) {
+		// Reading the body failed: a transport fault.
+		eventErr = &chatStreamInterruptedError{err: err}
+	}
+	if eventErr != nil {
+		if started {
+			return nil, fmt.Errorf("chat completion stream failed after response started: %w", eventErr)
+		}
+		return nil, eventErr
 	}
 
+	if finishReason == "error" {
+		// OpenRouter ends a generation that failed upstream this way, usually
+		// with an error object, which was returned above.
+		return nil, &chatStreamInterruptedError{err: errors.New("chat completion stream finished with an error")}
+	}
 	if finishReason == "" {
-		// A response with no data chunks that isn't an event stream (JSON
-		// from a server ignoring stream:true, an HTML login page) won't
-		// improve on retry.
+		// A response with no data chunks that isn't an event stream (an
+		// HTML login page, say) won't improve on retry.
 		if contentType := headers.Get("Content-Type"); !started && !strings.HasPrefix(strings.ToLower(contentType), "text/event-stream") {
 			return nil, fmt.Errorf("chat completion response is not an event stream: Content-Type %q, no data chunks", contentType)
 		}
@@ -1118,7 +1213,7 @@ func (s *Service) SupportedReasoningLevels() []llm.ThinkingLevel {
 	return advertisedReasoningLevels(caps, found)
 }
 
-// Do sends a request to OpenAI using the go-openai package.
+// Do sends a chat completion request, streaming it when ir.OnStream is set.
 func (s *Service) Do(ctx context.Context, ir *llm.Request) (*llm.Response, error) {
 	ctx = llmhttp.WithOpenAIProtocol(ctx)
 	var err error
@@ -1249,11 +1344,13 @@ func (s *Service) Do(ctx context.Context, ir *llm.Request) (*llm.Response, error
 	config.HTTPClient = httpc
 	if body != nil {
 		config.HTTPClient = chatRequestClient{client: httpc, body: body}
+	} else if streaming {
+		if body, err = json.Marshal(req); err != nil {
+			return nil, fmt.Errorf("serialize chat request: %w", err)
+		}
 	}
-	client := openai.NewClientWithConfig(config)
-
-	// Construct the full URL for logging and debugging
-	fullURL := baseURL + "/chat/completions"
+	// The endpoint as go-openai derives it, for streaming and for logs.
+	fullURL := strings.TrimRight(config.BaseURL, "/") + "/chat/completions"
 
 	// Retry mechanism
 	backoff := s.Backoff
@@ -1291,18 +1388,10 @@ func (s *Service) Do(ctx context.Context, ir *llm.Request) (*llm.Response, error
 			err    error
 		)
 		if streaming {
-			var stream *openai.ChatCompletionStream
-			stream, err = client.CreateChatCompletionStream(ctx, req)
-			if err == nil {
-				result, err = s.consumeChatCompletionStream(ctx, stream, ir.OnStream)
-				closeErr := stream.Close()
-				if err == nil && closeErr != nil {
-					err = closeErr
-				}
-			}
+			result, err = s.streamChatCompletion(ctx, httpc, fullURL, body, ir.OnStream)
 		} else {
 			var resp openai.ChatCompletionResponse
-			resp, err = client.CreateChatCompletion(ctx, req)
+			resp, err = openai.NewClientWithConfig(config).CreateChatCompletion(ctx, req)
 			if err == nil {
 				result = s.toLLMResponse(&resp)
 			}

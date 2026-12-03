@@ -59,8 +59,8 @@ func prepareChatRequest(req *openai.ChatCompletionRequest, policy reasoningPolic
 }
 
 // chatRequestClient supplies Shelley's serialized body through the SDK's HTTP
-// hook. Each Service.Do has its own client/body, reused across retry attempts.
-// The SDK still handles authentication, response decoding, and stream framing.
+// hook for non-streaming requests; streaming requests send it directly. Each
+// Service.Do has its own client/body, reused across retry attempts.
 type chatRequestClient struct {
 	client *http.Client
 	body   []byte

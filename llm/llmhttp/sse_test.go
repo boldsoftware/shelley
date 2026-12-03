@@ -35,7 +35,7 @@ func TestReadSSENoTrailingNewline(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadSSE() error = %v", err)
 	}
-	if len(events) != 1 {
-		t.Fatalf("got %d events, want 1", len(events))
+	if len(events) != 1 || !events[0].Incomplete {
+		t.Fatalf("got %+v, want one incomplete event", events)
 	}
 }

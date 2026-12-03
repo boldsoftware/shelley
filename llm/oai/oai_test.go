@@ -1,6 +1,7 @@
 package oai
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -2430,25 +2431,78 @@ func TestServiceDoChatCompletionStreamKeepsIdleStallMetadata(t *testing.T) {
 	}
 }
 
-func TestServiceDoClassifiesInBandChatCompletionStreamErrors(t *testing.T) {
+// OpenRouter sends SSE comments while a model is queued or thinking. They are
+// not data, so any number of them must not end the stream.
+func TestServiceDoIgnoresChatCompletionStreamKeepalives(t *testing.T) {
+	const keepalives = 1000
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		keepalive := strings.Repeat(": OPENROUTER PROCESSING\n\n", keepalives)
+		fmt.Fprint(w, keepalive)
+		fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello \"}}]}\n\n")
+		fmt.Fprint(w, keepalive)
+		fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"world\"},\"finish_reason\":\"stop\"}]}\n\n")
+		fmt.Fprint(w, keepalive)
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	svc := &Service{APIKey: "test-key", Model: modelForTest("openrouter/pareto-code"), ModelURL: server.URL, ProviderName: "openrouter", Backoff: []time.Duration{0}}
+	resp, err := svc.Do(t.Context(), &llm.Request{
+		Messages: []llm.Message{{Role: llm.MessageRoleUser, Content: []llm.Content{{Type: llm.ContentTypeText, Text: "hi"}}}},
+		OnStream: func(llm.StreamDelta) {},
+	})
+	if err != nil {
+		t.Fatalf("Do() error = %v", err)
+	}
+	if len(resp.Content) != 1 || resp.Content[0].Text != "hello world" {
+		t.Fatalf("content = %#v, want hello world", resp.Content)
+	}
+}
+
+// TestServiceDoClassifiesFailedChatCompletionStreams fails the first attempt
+// with status (default 200) and body (Content-Type json when it starts with
+// "{"); later attempts succeed.
+func TestServiceDoClassifiesFailedChatCompletionStreams(t *testing.T) {
+	const partial = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"}}]}\n\n"
+	// A keepalive comment before an error must not hide it.
+	const keepalive = ": OPENROUTER PROCESSING\n\n"
 	tests := []struct {
 		name         string
-		event        string
+		status       int
+		body         string
 		wantAttempts int
+		wantErr      string // for terminal failures
 	}{
-		{"permanent", `{"error":{"message":"Incorrect API key provided","type":"invalid_request_error","code":"invalid_api_key"}}`, 1},
-		{"transient", `{"error":{"message":"The server had an error","type":"server_error","code":"server_error"}}`, 2},
+		{"permanent", 0, partial + keepalive + `data: {"error":{"message":"Incorrect API key provided","type":"invalid_request_error","code":"invalid_api_key"}}` + "\n\n", 1, "Incorrect API key provided"},
+		{"transient", 0, partial + keepalive + `data: {"error":{"message":"The server had an error","type":"server_error","code":"server_error"}}` + "\n\n", 2, ""},
+		// OpenRouter puts mid-stream errors beside a choice that finishes with "error".
+		{"openrouter transient", 0, partial + keepalive + `data: {"id":"gen-1","error":{"code":502,"message":"Provider disconnected"},"choices":[{"index":0,"delta":{"content":""},"finish_reason":"error"}]}` + "\n\n", 2, ""},
+		{"openrouter permanent", 0, partial + `data: {"id":"gen-1","error":{"code":400,"message":"Bad tool schema"},"choices":[{"index":0,"delta":{"content":""},"finish_reason":"error"}]}` + "\n\n", 1, "Bad tool schema"},
+		{"finish reason error", 0, partial + "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"error\"}]}\n\ndata: [DONE]\n\n", 2, ""},
+		{"cut mid-event", 0, partial + "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"par", 2, ""},
+		{"cut after finish", 0, partial + "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DO", 1, ""},
+		{"malformed final event", 0, partial + "data: {broken}", 1, "invalid character"},
+		{"json completion", 0, `{"choices":[{"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}]}`, 1, "not an event stream"},
+		{"json transient", 0, `{"error":{"message":"Overloaded","type":"server_error","code":"server_error"}}`, 2, ""},
+		{"json permanent", 0, `{"error":{"message":"Model not found","type":"invalid_request_error","code":"model_not_found"}}`, 1, "Model not found"},
+		{"spaced done", 0, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata:  [DONE] \n\n", 1, ""},
+		{"plain text 502", http.StatusBadGateway, "upstream connect error", 2, ""},
+		{"json 400", http.StatusBadRequest, `{"error":{"message":"Bad schema","type":"invalid_request_error"}}`, 1, "Bad schema"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			attempts := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				attempts++
-				first := attempts == 1
-				w.Header().Set("Content-Type", "text/event-stream")
-				fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"}}]}\n\n")
-				if first {
-					fmt.Fprintf(w, "data: %s\n\n", tt.event)
+				if attempts == 1 && strings.HasPrefix(tt.body, "{") {
+					w.Header().Set("Content-Type", "application/json")
+				} else {
+					w.Header().Set("Content-Type", "text/event-stream")
+				}
+				if attempts == 1 {
+					w.WriteHeader(cmp.Or(tt.status, http.StatusOK))
+					fmt.Fprint(w, tt.body)
 					return
 				}
 				fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
@@ -2463,13 +2517,15 @@ func TestServiceDoClassifiesInBandChatCompletionStreamErrors(t *testing.T) {
 			if attempts != tt.wantAttempts {
 				t.Fatalf("attempts = %d, want %d (err = %v)", attempts, tt.wantAttempts, err)
 			}
-			if tt.wantAttempts == 1 {
-				info, ok := llm.RequestErrorInfoFromError(err)
-				if !ok || info.Retryable {
-					t.Fatalf("RequestErrorInfo = %+v, %v; want terminal (err = %v)", info, ok, err)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("Do() error = %v, want success", err)
 				}
-			} else if err != nil {
-				t.Fatalf("Do() error = %v, want success after retry", err)
+				return
+			}
+			info, ok := llm.RequestErrorInfoFromError(err)
+			if !ok || info.Retryable || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("RequestErrorInfo = %+v, %v; want terminal %q (err = %v)", info, ok, tt.wantErr, err)
 			}
 		})
 	}
