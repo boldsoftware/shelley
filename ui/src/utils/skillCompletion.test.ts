@@ -44,6 +44,19 @@ test("filtering is case-insensitive across name and description only", () => {
   assert.deepEqual(filterSkills([foo, web], "unknown"), []);
 });
 
+test("search ranks exact names, then prefixes, then name and description matches", () => {
+  const items = [
+    { ...foo, name: "other", description: "review documents" },
+    { ...foo, name: "peer-review", description: "" },
+    { ...foo, name: "reviewer", description: "" },
+    { ...foo, name: "review", description: "" },
+  ];
+  assert.deepEqual(
+    filterSkills(items, "review").map((s) => s.name),
+    ["review", "reviewer", "peer-review", "other"],
+  );
+});
+
 test("removeSkillToken drops the command and its line break, keeping the rest", () => {
   const token = (text: string) =>
     skillTokenAt(text, text.indexOf("\n") < 0 ? text.length : text.indexOf("\n"))!;

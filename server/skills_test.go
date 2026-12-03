@@ -73,7 +73,7 @@ func TestSkillsDraftDiscovery(t *testing.T) {
 	writeCatalogSkill(t, filepath.Join(cwd, ".skills"), "catalog-exe", "VM skill.", "exe.dev")
 	user := writeCatalogSkill(t, filepath.Join(os.Getenv("HOME"), ".config", "agents", "skills"), "catalog-user", "User skill.", "")
 	integration := skills.Skill{Name: "catalog-remote", Description: "Remote skill.", Activate: "curl -s https://remote.example/", Source: "https://remote.example/", Origin: "Integration", Body: "PRIVATE REMOTE BODY"}
-	integrations := []skills.Skill{integration, {Name: "catalog-file", Description: "Shadowed remote skill."}}
+	integrations := []skills.Skill{integration, {Name: "catalog-file", Description: "Shadowed remote skill.", Source: "https://remote.example/shadowed", Origin: "Integration"}}
 	server.integrationSkills = newIntegrationSkillCache(server.logger, func(context.Context, []skills.Skill) ([]skills.Skill, error) {
 		return integrations, nil
 	})
@@ -108,6 +108,9 @@ func TestSkillsDraftDiscovery(t *testing.T) {
 				if !ok || got.SourcePath != tc.path || got.Origin != tc.origin {
 					t.Errorf("%s source = %+v", tc.name, got)
 				}
+			}
+			if !slices.Equal(byName["catalog-file"].ShadowedSources, []string{"https://remote.example/shadowed"}) {
+				t.Errorf("shadowed sources: %+v", byName["catalog-file"])
 			}
 			if _, ok := byName["catalog-hidden"]; ok {
 				t.Error("unknown environment skill was not filtered")
@@ -164,7 +167,7 @@ func TestSkillsConversationSnapshot(t *testing.T) {
 			}
 			add(wrapSkillCatalog(skills.ToPromptXML([]skills.Skill{{Name: "older-current-prompt"}})), nil, false)
 			original := []skills.Skill{
-				{Name: "retained", Description: "Original.", Path: "/gone/SKILL.md"},
+				{Name: "retained", Description: "Original.", Path: "/gone/SKILL.md", ShadowedSources: []string{"/other/SKILL.md"}},
 				{Name: "removed-by-hook", Description: "Removed."},
 				{Name: "changed-by-hook", Activate: "old command", Source: "old source", Origin: "Integration"},
 			}
@@ -184,7 +187,7 @@ func TestSkillsConversationSnapshot(t *testing.T) {
 				t.Fatalf("status %d: %s", w.Code, w.Body.String())
 			}
 			want := []SkillCatalogEntry{
-				{Name: "retained", Description: "Post-hook description.", Activate: "shelley skill cat retained", SourcePath: "/gone/SKILL.md", Origin: "File"},
+				{Name: "retained", Description: "Post-hook description.", Activate: "shelley skill cat retained", SourcePath: "/gone/SKILL.md", Origin: "File", ShadowedSources: []string{"/other/SKILL.md"}},
 				{Name: "changed-by-hook", Description: "Changed.", Activate: "new command"},
 				{Name: "added-by-hook", Description: "Added < & >.", Activate: "curl -s https://new.example/?x=1&y=2"},
 			}
@@ -290,6 +293,8 @@ func TestSelectedSkills(t *testing.T) {
 	prompt := wrapSkillCatalog(skills.ToPromptXML([]skills.Skill{
 		{Name: "a", Description: "A.", Activate: "load a"},
 		{Name: "b", Description: "B.", Activate: "load b"},
+		{Name: "ambiguous", Activate: "one"},
+		{Name: "ambiguous", Activate: "two"},
 	}))
 	if _, err := database.CreateMessage(t.Context(), db.CreateMessageParams{ConversationID: conversation.ConversationID, Type: db.MessageTypeSystem, LLMData: llm.UserStringMessage(prompt)}); err != nil {
 		t.Fatal(err)
@@ -303,6 +308,7 @@ func TestSelectedSkills(t *testing.T) {
 		{"valid", "hi", []string{"a", "b"}, []string{"a", "b"}, 200},
 		{"deduped", "hi", []string{"b", "a", "b"}, []string{"b", "a"}, 200},
 		{"unknown", "hi", []string{"a", "nope"}, nil, 400},
+		{"ambiguous", "hi", []string{"ambiguous"}, nil, 400},
 		{"empty message", "  ", []string{"a"}, nil, 400},
 		{"slash command", "/help", []string{"a"}, nil, 400},
 		{"btw", "/btw hi", []string{"a"}, nil, 400},
@@ -371,7 +377,6 @@ func TestParsePromptSkills(t *testing.T) {
 		{"malformed final section", wrapped + "\n<skills>\n<available_skills>", 0, true},
 		{"missing activation", wrapSkillCatalog("<available_skills><skill><name>x</name></skill></available_skills>"), 0, true},
 		{"missing name", wrapSkillCatalog("<available_skills><skill><activate>x</activate></skill></available_skills>"), 0, true},
-		{"duplicate", wrapSkillCatalog(skills.ToPromptXML([]skills.Skill{{Name: "t", Activate: "x"}, {Name: "t", Activate: "x"}})), 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := parsePromptSkills(tc.prompt)
@@ -383,6 +388,63 @@ func TestParsePromptSkills(t *testing.T) {
 			}
 			if len(got) == 1 && (got[0].Name != "test" || got[0].Description != "Use <this> & 'that'." || got[0].Activate != "printf 'a&b'") {
 				t.Fatalf("wrong catalog or XML entities not decoded: %+v", got)
+			}
+		})
+	}
+}
+
+func TestParsePromptSkillsDuplicates(t *testing.T) {
+	prompt := wrapSkillCatalog(skills.ToPromptXML([]skills.Skill{
+		{Name: "ambiguous", Activate: "one"},
+		{Name: "ambiguous", Activate: "two"},
+		{Name: "same", Activate: "same"},
+		{Name: "same", Activate: "same"},
+		{Name: "other", Activate: "other"},
+	}))
+	got, err := parsePromptSkills(prompt)
+	if err != nil || len(got) != 3 || !got[0].Unavailable || !got[1].Unavailable || got[2].Unavailable {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
+func TestLegacyDuplicateSkillMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		descriptions []string
+		metadata     bool
+		resolved     bool
+	}{
+		{"distinct with metadata", []string{"first", "second"}, true, true},
+		{"same with metadata", []string{"same", "same"}, true, false},
+		{"distinct without metadata", []string{"first", "second"}, false, false},
+		{"same without metadata", []string{"same", "same"}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, database, _ := newTestServer(t)
+			cwd := t.TempDir()
+			conversation, err := database.CreateConversation(t.Context(), nil, true, &cwd, nil, db.ConversationOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			old := []skills.Skill{
+				{Name: "duplicate", Description: tc.descriptions[0], Path: "/first/SKILL.md"},
+				{Name: "duplicate", Description: tc.descriptions[1], Path: "/second/SKILL.md"},
+				{Name: "other"},
+			}
+			var metadata any
+			if tc.metadata {
+				metadata = systemPromptDisplayData(claudetool.ToolSetConfig{DisableAllTools: true}, old)
+			}
+			_, err = database.CreateMessage(t.Context(), db.CreateMessageParams{ConversationID: conversation.ConversationID, Type: db.MessageTypeSystem, LLMData: llm.UserStringMessage(wrapSkillCatalog(skills.ToPromptXML(old))), DisplayData: metadata})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w, response := skillsRequest(t, http.HandlerFunc(server.handleSkills), cwd, conversation.ConversationID)
+			if w.Code != 200 || len(response.Skills) != 2 || response.Skills[0].Unavailable == tc.resolved || response.Skills[1].Unavailable {
+				t.Fatalf("status %d, catalog %+v", w.Code, response.Skills)
+			}
+			if tc.resolved && (response.Skills[0].SourcePath != "/first/SKILL.md" || !slices.Equal(response.Skills[0].ShadowedSources, []string{"/second/SKILL.md"})) {
+				t.Fatalf("sources %+v", response.Skills[0])
 			}
 		})
 	}

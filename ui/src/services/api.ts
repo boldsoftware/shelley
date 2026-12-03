@@ -124,6 +124,8 @@ export interface SkillDescriptor {
   description: string;
   activate: string;
   source_path?: string;
+  shadowed_sources?: string[];
+  unavailable?: boolean;
   origin?: string;
   mcp_server?: string;
   mcp_tool?: string;

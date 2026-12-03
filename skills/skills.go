@@ -27,18 +27,19 @@ const (
 
 // Skill represents a parsed skill from a SKILL.md file.
 type Skill struct {
-	Name          string            `json:"name"`
-	Description   string            `json:"description"`
-	License       string            `json:"license,omitempty"`
-	Compatibility string            `json:"compatibility,omitempty"`
-	When          string            `json:"when,omitempty"`
-	AllowedTools  string            `json:"allowed_tools,omitempty"`
-	Metadata      map[string]string `json:"metadata,omitempty"`
-	Path          string            `json:"path"`               // Path to SKILL.md file (empty for non-filesystem skills)
-	Body          string            `json:"body,omitempty"`     // Full markdown body (set for built-in skills)
-	Activate      string            `json:"activate,omitempty"` // Command that prints the full skill for activation
-	Source        string            `json:"source,omitempty"`   // Filesystem path, built-in path, or integration root URL
-	Origin        string            `json:"origin,omitempty"`   // File, Integration, or Built into Shelley
+	Name            string            `json:"name"`
+	Description     string            `json:"description"`
+	License         string            `json:"license,omitempty"`
+	Compatibility   string            `json:"compatibility,omitempty"`
+	When            string            `json:"when,omitempty"`
+	AllowedTools    string            `json:"allowed_tools,omitempty"`
+	Metadata        map[string]string `json:"metadata,omitempty"`
+	Path            string            `json:"path"`               // Path to SKILL.md file (empty for non-filesystem skills)
+	Body            string            `json:"body,omitempty"`     // Full markdown body (set for built-in skills)
+	Activate        string            `json:"activate,omitempty"` // Command that prints the full skill for activation
+	Source          string            `json:"source,omitempty"`   // Filesystem path, built-in path, or integration root URL
+	Origin          string            `json:"origin,omitempty"`   // File, Integration, or Built into Shelley
+	ShadowedSources []string          `json:"shadowed_sources,omitempty"`
 }
 
 // ActivationCommand returns the command agents should run to load the skill.
@@ -607,10 +608,17 @@ func ListAllWithIntegrations(workingDir, gitRoot string, integrationSkills []Ski
 		gitRoot = findGitRoot(workingDir)
 	}
 	_, all, claimed := filesystemSkills(workingDir, gitRoot)
+	index := make(map[string]int, len(all))
+	for i := range all {
+		index[all[i].Name] = i
+	}
 	for _, s := range slices.Concat(integrationSkills, BuiltinSkills()) {
 		if !claimed[s.Name] {
 			all = append(all, s)
 			claimed[s.Name] = true
+			index[s.Name] = len(all) - 1
+		} else if i, ok := index[s.Name]; ok {
+			addShadowedSource(&all[i], s)
 		}
 	}
 	return all
@@ -624,9 +632,16 @@ func ListAllWithIntegrations(workingDir, gitRoot string, integrationSkills []Ski
 // lets users suppress a built-in skill.
 func filesystemSkills(workingDir, gitRoot string) (dirs []string, found []Skill, claimed map[string]bool) {
 	dirs = append(DefaultDirs(), ProjectSkillsDirs(workingDir, gitRoot)...)
-	found = Discover(dirs)
+	dirSkills := Discover(dirs)
 	claimed = dirSkillNames(dirs)
-	for _, s := range found {
+	index := make(map[string]int)
+	for _, s := range dirSkills {
+		if i, ok := index[s.Name]; ok {
+			addShadowedSource(&found[i], s)
+			continue
+		}
+		index[s.Name] = len(found)
+		found = append(found, s)
 		claimed[s.Name] = true
 	}
 	treeSkills, treeNames := DiscoverInTree(workingDir, gitRoot)
@@ -634,10 +649,40 @@ func filesystemSkills(workingDir, gitRoot string) (dirs []string, found []Skill,
 		if !claimed[s.Name] {
 			found = append(found, s)
 			claimed[s.Name] = true
+			index[s.Name] = len(found) - 1
+		} else if i, ok := index[s.Name]; ok {
+			addShadowedSource(&found[i], s)
 		}
 	}
 	maps.Copy(claimed, treeNames)
 	return dirs, found, claimed
+}
+
+func addShadowedSource(winner *Skill, other Skill) {
+	source := other.SourceLocation()
+	if source == winner.SourceLocation() || slices.Contains(winner.ShadowedSources, source) {
+		return
+	}
+	if winner.Path != "" && other.Path != "" {
+		a, errA := filepath.EvalSymlinks(winner.Path)
+		b, errB := filepath.EvalSymlinks(other.Path)
+		if errA == nil && errB == nil && a == b {
+			return
+		}
+	}
+	if (other.Origin == "Built into Shelley" && isBuiltinCheckout(*winner)) || isBuiltinCheckout(other) {
+		return
+	}
+	winner.ShadowedSources = append(winner.ShadowedSources, source)
+}
+
+func isBuiltinCheckout(skill Skill) bool {
+	if skill.Path == "" || !strings.HasSuffix(filepath.ToSlash(filepath.Clean(skill.Path)), "/skills/builtin/"+skill.Name+"/SKILL.md") {
+		return false
+	}
+	file, err := os.ReadFile(skill.Path)
+	builtin, builtinErr := builtinFS.ReadFile("builtin/" + skill.Name + "/SKILL.md")
+	return err == nil && builtinErr == nil && string(file) == string(builtin)
 }
 
 // Env describes the runtime environment used to gate skills with a `when:`

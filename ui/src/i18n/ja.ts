@@ -2,6 +2,20 @@ import type { TranslationKeys } from "./types";
 
 export const ja: TranslationKeys = {
   // App-level
+  skillSourcesCount: "{count} 件のスキル名が複数の提供元で使われています",
+  skillSourceSingle: "1 件のスキル名が複数の提供元で使われています",
+  skillSourcesDetails: "スキルの提供元の詳細",
+  skillSourcesTitle: "スキルの提供元",
+  skillSourcesDismiss: "スキルに関する通知を閉じる",
+  skillSourcesClose: "提供元一覧を閉じる",
+  skillSourceUnavailable: "利用不可",
+  skillSourceInUse: "使用中",
+  skillSourceUnknown: "保存された提供元はありません",
+  skillSourceAlsoFound: "ほかの提供元でも見つかりました",
+  skillSourcesReview: "新しいレビューチャットを開始",
+  skillSourcesReviewHint: "新しいチャットを開始します。メッセージは送信前に編集できます。",
+  skillUnavailableHint: "利用不可：複数の提供元でこの名前が使われています。",
+  noticeDetails: "詳細",
   hookFailureTitle: "フック {hook} が失敗しました",
   hookFailureCountOne: "{count} 回連続で失敗",
   hookFailureCountMany: "{count} 回連続で失敗",

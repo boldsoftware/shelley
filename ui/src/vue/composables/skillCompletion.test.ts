@@ -69,6 +69,17 @@ test("choose() returns the draft without /skills plus the skill, and nothing els
   assert.equal(h.completion.visible.value, false);
 });
 
+test("unavailable skill cannot be chosen but other skills can", async (t) => {
+  const h = await harness(t);
+  const catalog = response("ambiguous", "usable");
+  catalog.skills[0].unavailable = true;
+  h.requests[0].resolve(catalog);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(h.completion.choose(0), null);
+  assert.equal(h.completion.choose(1)?.skill.name, "usable");
+});
+
 test("one catalog serves close/reopen and query edits", async (t) => {
   const h = await harness(t);
   await h.load("foo", "bar");

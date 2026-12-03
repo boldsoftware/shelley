@@ -2,6 +2,20 @@ import type { TranslationKeys } from "./types";
 
 export const en: TranslationKeys = {
   // App-level
+  skillSourcesCount: "{count} skill names have multiple sources",
+  skillSourceSingle: "1 skill name has multiple sources",
+  skillSourcesDetails: "Skill source details",
+  skillSourcesTitle: "Skill sources",
+  skillSourcesDismiss: "Dismiss skill notice",
+  skillSourcesClose: "Close sources",
+  skillSourceUnavailable: "Unavailable",
+  skillSourceInUse: "In use",
+  skillSourceUnknown: "No saved source",
+  skillSourceAlsoFound: "Also found",
+  skillSourcesReview: "Start a new review chat",
+  skillSourcesReviewHint: "Starts a new chat with a message you can edit before sending.",
+  skillUnavailableHint: "Unavailable: multiple sources have this name.",
+  noticeDetails: "Details",
   loading: "Loading...",
   hookFailureTitle: "Hook {hook} failed",
   hookFailureCountOne: "{count} consecutive failure",

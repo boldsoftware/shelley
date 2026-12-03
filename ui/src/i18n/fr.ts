@@ -2,6 +2,21 @@ import type { TranslationKeys } from "./types";
 
 export const fr: TranslationKeys = {
   // App-level
+  skillSourcesCount: "{count} noms de compétence figurent dans plusieurs sources",
+  skillSourceSingle: "1 nom de compétence figure dans plusieurs sources",
+  skillSourcesDetails: "Détails sur la source de la compétence",
+  skillSourcesTitle: "Sources des compétences",
+  skillSourcesDismiss: "Masquer l’avis sur les compétences",
+  skillSourcesClose: "Fermer la liste des sources",
+  skillSourceUnavailable: "Indisponible",
+  skillSourceInUse: "En cours d’utilisation",
+  skillSourceUnknown: "Aucune source enregistrée",
+  skillSourceAlsoFound: "Également présent ailleurs",
+  skillSourcesReview: "Démarrer une nouvelle discussion de révision",
+  skillSourcesReviewHint:
+    "Démarre une nouvelle discussion avec un message que vous pouvez modifier avant de l’envoyer.",
+  skillUnavailableHint: "Indisponible : plusieurs sources utilisent ce nom.",
+  noticeDetails: "Détails",
   hookFailureTitle: "Échec du hook {hook}",
   hookFailureCountOne: "{count} échec consécutif",
   hookFailureCountMany: "{count} échecs consécutifs",

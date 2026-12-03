@@ -21,11 +21,14 @@ import (
 
 // SkillCatalogEntry deliberately excludes instruction bodies.
 type SkillCatalogEntry struct {
-	Name        string `json:"name" xml:"name"`
-	Description string `json:"description" xml:"description"`
-	Activate    string `json:"activate" xml:"activate"`
-	SourcePath  string `json:"source_path,omitempty" xml:"-"`
-	Origin      string `json:"origin,omitempty" xml:"-"`
+	Name            string   `json:"name" xml:"name"`
+	Description     string   `json:"description" xml:"description"`
+	Activate        string   `json:"activate" xml:"activate"`
+	SourcePath      string   `json:"source_path,omitempty" xml:"-"`
+	Origin          string   `json:"origin,omitempty" xml:"-"`
+	ShadowedSources []string `json:"shadowed_sources,omitempty" xml:"-"`
+	Unavailable     bool     `json:"unavailable,omitempty" xml:"-"`
+	duplicates      []SkillCatalogEntry
 }
 
 type SkillsResponse struct {
@@ -43,7 +46,7 @@ func skillCatalogEntry(skill skills.Skill) SkillCatalogEntry {
 	}
 	return SkillCatalogEntry{
 		Name: skill.Name, Description: skill.Description, Activate: skill.ActivationCommand(),
-		SourcePath: skill.SourceLocation(), Origin: origin,
+		SourcePath: skill.SourceLocation(), Origin: origin, ShadowedSources: skill.ShadowedSources,
 	}
 }
 
@@ -153,7 +156,7 @@ func (s *Server) validateSelectedSkills(ctx context.Context, message, cwd, conve
 		if slices.Contains(valid, name) {
 			continue
 		}
-		if !slices.ContainsFunc(catalog, func(e SkillCatalogEntry) bool { return e.Name == name }) {
+		if !slices.ContainsFunc(catalog, func(e SkillCatalogEntry) bool { return e.Name == name && !e.Unavailable }) {
 			return nil, http.StatusBadRequest, fmt.Errorf("skill %q is not available in this conversation", name)
 		}
 		valid = append(valid, name)
@@ -196,10 +199,44 @@ func promptSkillCatalog(prompt generated.Message) ([]SkillCatalogEntry, error) {
 		}
 	}
 	for i := range catalog {
+		if len(catalog[i].duplicates) > 0 {
+			var matches []SkillCatalogEntry
+			for _, skill := range display.Skills {
+				if skill.Name == catalog[i].Name {
+					matches = append(matches, skill)
+				}
+			}
+			entries := append([]SkillCatalogEntry{catalog[i]}, catalog[i].duplicates...)
+			resolved := len(matches) == len(entries)
+			for j := range matches {
+				if !resolved {
+					break
+				}
+				if matches[j].Description != entries[j].Description || matches[j].Activate != entries[j].Activate || matches[j].SourcePath == "" {
+					resolved = false
+					break
+				}
+				for k := 0; k < j; k++ {
+					if entries[k].Description == entries[j].Description || matches[k].SourcePath == matches[j].SourcePath {
+						resolved = false
+					}
+				}
+			}
+			if resolved {
+				catalog[i].Unavailable = false
+				catalog[i].SourcePath = matches[0].SourcePath
+				catalog[i].Origin = matches[0].Origin
+				for _, match := range matches[1:] {
+					catalog[i].ShadowedSources = append(catalog[i].ShadowedSources, match.SourcePath)
+				}
+			}
+			continue
+		}
 		for _, skill := range display.Skills {
 			if skill.Name == catalog[i].Name && skill.Activate == catalog[i].Activate {
 				catalog[i].SourcePath = skill.SourcePath
 				catalog[i].Origin = skill.Origin
+				catalog[i].ShadowedSources = skill.ShadowedSources
 				break
 			}
 		}
@@ -290,15 +327,17 @@ func parsePromptSkills(prompt string) ([]SkillCatalogEntry, error) {
 	if err := xml.Unmarshal([]byte(strings.Join(lines[catStart:catEnd+1], "\n")), &section); err != nil {
 		return nil, fmt.Errorf("invalid skills catalog: %w", err)
 	}
-	seen := make(map[string]bool)
+	seen := make(map[string]int)
 	for _, skill := range section.Skills {
 		if strings.TrimSpace(skill.Name) == "" || strings.TrimSpace(skill.Activate) == "" {
 			return nil, fmt.Errorf("skill must have a name and activation command")
 		}
-		if seen[skill.Name] {
-			return nil, fmt.Errorf("duplicate prompt skill %q", skill.Name)
+		if i, ok := seen[skill.Name]; ok {
+			catalog[i].Unavailable = true
+			catalog[i].duplicates = append(catalog[i].duplicates, skill)
+			continue
 		}
-		seen[skill.Name] = true
+		seen[skill.Name] = len(catalog)
 		catalog = append(catalog, skill)
 	}
 	return catalog, nil

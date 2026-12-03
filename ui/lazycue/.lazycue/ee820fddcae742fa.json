@@ -1,0 +1,126 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "\"The input\" is the message input [data-testid=\"message-input\"]; \"the picker\" is the skill picker [data-testid=\"skill-picker\"]; its options are its [role=\"option\"] elements; \"the chip\" is [data-testid=\"skill-chip\"]. The skill catalog has a shadowed winner, an ambiguous unavailable name, and an unrelated usable skill. 1. Navigate to /c/skills. 2. Click \"Skill source details\". 3. The \"Skill sources\" popover should show \"winner\", \"/local/winner/SKILL.md\", \"/stock/winner/SKILL.md\", and \"ambiguous\". 4. Close the popover using \"Close sources\". 5. Fill the input with \"/skills ambiguous\". 6. The sole option should have aria-disabled=\"true\"; clicking it must not add a skill chip. 7. Fill the input with \"/skills usable\". 8. Click the sole option. 9. The chip should contain \"usable\".",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/c/skills"
+    },
+    {
+      "action": "wait_text",
+      "text": "2 skill names have multiple sources"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Skill source details"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[role='dialog']"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": "[role='dialog']",
+      "text": "winner"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": "[role='dialog']",
+      "text": "/local/winner/SKILL.md"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": "[role='dialog']",
+      "text": "/stock/winner/SKILL.md"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": "[role='dialog']",
+      "text": "ambiguous"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Close sources"
+    },
+    {
+      "action": "wait_hidden",
+      "selector": "[role='dialog']"
+    },
+    {
+      "action": "fill",
+      "selector": "[data-testid='message-input']",
+      "value": "/skills ambiguous"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='skill-picker']"
+    },
+    {
+      "action": "wait_text_gone",
+      "text": "Loading skills..."
+    },
+    {
+      "action": "assert_count",
+      "selector": "[data-testid='skill-picker'] [role='option']",
+      "count": 1
+    },
+    {
+      "action": "assert_attribute",
+      "selector": "[data-testid='skill-picker'] [role='option']",
+      "attribute": "aria-disabled",
+      "value": "true"
+    },
+    {
+      "action": "click",
+      "point": "(() =\u003e { const el = document.querySelector('[data-testid=\"skill-picker\"] [role=\"option\"]'); const r = el.getBoundingClientRect(); return {x: r.left + r.width/2, y: r.top + r.height/2}; })()"
+    },
+    {
+      "action": "assert_count",
+      "selector": "[data-testid='skill-chip']",
+      "count": 0
+    },
+    {
+      "action": "fill",
+      "selector": "[data-testid='message-input']",
+      "value": "/skills usable"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='skill-picker']"
+    },
+    {
+      "action": "wait_text_gone",
+      "text": "Loading skills..."
+    },
+    {
+      "action": "assert_count",
+      "selector": "[data-testid='skill-picker'] [role='option']",
+      "count": 1
+    },
+    {
+      "action": "click",
+      "selector": "[data-testid='skill-picker'] [role='option']"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='skill-chip']"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": "[data-testid='skill-chip']",
+      "text": "usable"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-03T02:39:44.973425268Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 315611,
+    "output_tokens": 5740,
+    "estimated_cost_usd": 0.22717050000000003,
+    "mode": "generated"
+  }
+}

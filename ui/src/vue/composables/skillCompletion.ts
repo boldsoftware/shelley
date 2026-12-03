@@ -126,7 +126,15 @@ export function useSkillCompletion(options: {
   }
   function choose(index: number) {
     const skill = matches.value[index];
-    if (!visible.value || !token.value || !skill || loading.value || error.value) return null;
+    if (
+      !visible.value ||
+      !token.value ||
+      !skill ||
+      skill.unavailable ||
+      loading.value ||
+      error.value
+    )
+      return null;
     const replacement = removeSkillToken(options.message.value, token.value);
     dismiss();
     return { ...replacement, skill };

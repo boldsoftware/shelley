@@ -2,6 +2,20 @@ import type { TranslationKeys } from "./types";
 
 export const zhTW: TranslationKeys = {
   // App-level
+  skillSourcesCount: "有 {count} 個技能名稱出現在多個來源中",
+  skillSourceSingle: "有 1 個技能名稱出現在多個來源中",
+  skillSourcesDetails: "技能來源詳細資料",
+  skillSourcesTitle: "技能來源",
+  skillSourcesDismiss: "關閉技能通知",
+  skillSourcesClose: "關閉來源清單",
+  skillSourceUnavailable: "無法使用",
+  skillSourceInUse: "使用中",
+  skillSourceUnknown: "沒有已儲存的來源",
+  skillSourceAlsoFound: "也在以下來源中找到",
+  skillSourcesReview: "開始新的審查對話",
+  skillSourcesReviewHint: "開始新對話，並附上一則可在傳送前編輯的訊息。",
+  skillUnavailableHint: "無法使用：多個來源使用了這個名稱。",
+  noticeDetails: "詳細資訊",
   hookFailureTitle: "掛鉤 {hook} 失敗",
   hookFailureCountOne: "連續失敗 {count} 次",
   hookFailureCountMany: "連續失敗 {count} 次",

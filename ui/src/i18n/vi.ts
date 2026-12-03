@@ -2,6 +2,21 @@ import type { TranslationKeys } from "./types";
 
 export const vi: TranslationKeys = {
   // App-level
+  skillSourcesCount: "Có {count} tên kỹ năng xuất hiện ở nhiều nguồn",
+  skillSourceSingle: "Có 1 tên kỹ năng xuất hiện ở nhiều nguồn",
+  skillSourcesDetails: "Chi tiết về nguồn của kỹ năng",
+  skillSourcesTitle: "Nguồn kỹ năng",
+  skillSourcesDismiss: "Ẩn thông báo về kỹ năng",
+  skillSourcesClose: "Đóng danh sách nguồn",
+  skillSourceUnavailable: "Không khả dụng",
+  skillSourceInUse: "Đang sử dụng",
+  skillSourceUnknown: "Không có nguồn nào được lưu",
+  skillSourceAlsoFound: "Cũng tìm thấy ở",
+  skillSourcesReview: "Bắt đầu cuộc trò chuyện mới để đánh giá",
+  skillSourcesReviewHint:
+    "Mở cuộc trò chuyện mới với một tin nhắn bạn có thể chỉnh sửa trước khi gửi.",
+  skillUnavailableHint: "Không khả dụng: nhiều nguồn dùng tên này.",
+  noticeDetails: "Chi tiết",
   hookFailureTitle: "Hook {hook} thất bại",
   hookFailureCountOne: "{count} lần thất bại liên tiếp",
   hookFailureCountMany: "{count} lần thất bại liên tiếp",

@@ -233,6 +233,7 @@
                 :class="['slash-command-item', { selected: index === skillSelected }]"
                 role="option"
                 :aria-selected="index === skillSelected"
+                :aria-disabled="item.unavailable || undefined"
                 :aria-label="`${item.name}: ${item.description}`"
                 @mousedown.prevent
                 @mouseenter="skillSelected = index"
@@ -240,6 +241,7 @@
               >
                 <span class="slash-command-name skill-picker-label">
                   <span class="truncate">{{ item.mcp_tool || item.name }}</span>
+                  <span v-if="item.unavailable">{{ t("skillSourceUnavailable") }}</span>
                   <span v-if="item.mcp_server" class="skill-mcp-badge">{{ item.mcp_server }}</span>
                 </span>
                 <span v-if="mobileSkillPicker" class="skill-picker-description">{{ item.description }}</span>
@@ -253,6 +255,7 @@
               class="skill-picker-detail" aria-hidden="true">
               <div class="skill-picker-detail-name">{{ skillMatches[skillSelected].mcp_tool || skillMatches[skillSelected].name }}</div>
               <p>{{ skillMatches[skillSelected].description }}</p>
+              <p v-if="skillMatches[skillSelected].unavailable">{{ t("skillUnavailableHint") }}</p>
               <template v-if="skillMatches[skillSelected].mcp_server">
                 <dl v-if="Object.keys(skillMatches[skillSelected].parameters?.properties || {}).length" class="skill-mcp-parameters">
                   <template v-for="(parameter, name) in skillMatches[skillSelected].parameters?.properties" :key="name">

@@ -486,6 +486,11 @@
       @troubleshoot="troubleshootHook"
     />
 
+    <SkillSourceNotice
+      :cwd="!conversationId || currentConversation?.is_draft ? selectedCwd : currentConversation?.cwd || selectedCwd"
+      :conversation-id="conversationId"
+    />
+
     <StatusHookRow :status="hookStatus" :stale="hookStatusStale" @action="handleStatusHookAction">
       <template #open_models="{ item }">
         <ModelPicker
@@ -1161,6 +1166,7 @@ import MarkdownContent from "./MarkdownContent.vue";
 import InlineText from "./InlineText.vue";
 import ThinkingContent from "./tools/ThinkingContent.vue";
 import ResourceNotice from "./ResourceNotice.vue";
+import SkillSourceNotice from "./SkillSourceNotice.vue";
 import HookHealthNotice from "./HookHealthNotice.vue";
 import ModelUpgradeBanner from "./ModelUpgradeBanner.vue";
 

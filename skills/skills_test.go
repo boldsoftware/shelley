@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -1144,4 +1145,83 @@ func TestListAllWithIntegrationsPrecedence(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestShadowedSkillSources(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	root := t.TempDir()
+	user := filepath.Join(os.Getenv("HOME"), ".config", "shelley", "schedule", "SKILL.md")
+	project := filepath.Join(root, ".skills", "schedule", "SKILL.md")
+	for _, path := range []string{user, project} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("---\nname: schedule\ndescription: Custom.\n---\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := ListAllWithIntegrations(root, root, []Skill{{Name: "schedule", Source: "https://example.test/skill", Origin: "Integration"}})
+	for _, skill := range all {
+		if skill.Name == "schedule" {
+			want := []string{project, "https://example.test/skill", "skills/builtin/schedule/SKILL.md"}
+			if skill.Path != user || !slices.Equal(skill.ShadowedSources, want) {
+				t.Fatalf("winner and shadowed = %+v, want %s and %v", skill, user, want)
+			}
+			return
+		}
+	}
+	t.Fatal("schedule missing")
+}
+
+func TestIdenticalBuiltinCheckoutIsNotShadowed(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	root := t.TempDir()
+	path := filepath.Join(root, "skills", "builtin", "schedule", "SKILL.md")
+	data, err := builtinFS.ReadFile("builtin/schedule/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, skill := range ListAll(root, root) {
+		if skill.Name == "schedule" {
+			if skill.Path != path || len(skill.ShadowedSources) != 0 {
+				t.Fatalf("unexpected source conflict: %+v", skill)
+			}
+			return
+		}
+	}
+	t.Fatal("schedule missing")
+}
+
+func TestBuiltinCheckoutCollapsedBehindPersonalOverride(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	root := t.TempDir()
+	checkout := filepath.Join(root, "skills", "builtin", "schedule", "SKILL.md")
+	personal := filepath.Join(os.Getenv("HOME"), ".config", "shelley", "schedule", "SKILL.md")
+	data, err := builtinFS.ReadFile("builtin/schedule/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{checkout, personal} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, skill := range ListAll(root, root) {
+		if skill.Name == "schedule" {
+			if skill.Path != personal || !slices.Equal(skill.ShadowedSources, []string{"skills/builtin/schedule/SKILL.md"}) {
+				t.Fatalf("sources %+v", skill)
+			}
+			return
+		}
+	}
+	t.Fatal("schedule missing")
 }

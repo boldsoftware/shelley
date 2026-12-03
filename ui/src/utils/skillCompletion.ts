@@ -23,10 +23,20 @@ export function skillTokenAt(
 
 export function filterSkills(skills: SkillDescriptor[], query: string) {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return skills.filter((skill) => {
+  const matches = skills.filter((skill) => {
     const text = `${skill.name} ${skill.description}`.toLowerCase();
     return terms.every((term) => text.includes(term));
   });
+  if (!terms.length) return matches;
+  const needle = terms.join(" ");
+  const rank = (skill: SkillDescriptor) => {
+    const name = skill.name.toLowerCase();
+    if (name === needle) return 0;
+    if (name.startsWith(needle)) return 1;
+    if (terms.every((term) => name.includes(term))) return 2;
+    return 3;
+  };
+  return matches.sort((a, b) => rank(a) - rank(b));
 }
 
 /** Removes the /skills command from the draft; the chosen skill becomes a chip. */
