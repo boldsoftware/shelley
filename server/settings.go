@@ -28,7 +28,7 @@ type Settings struct {
 	Model string `json:"model"`
 	// ThinkingLevel is a reasoning level; "" means the model's default.
 	ThinkingLevel string `json:"thinking_level"`
-	Priority      bool   `json:"priority"`
+	Priority      bool   `json:"priority,omitempty"`
 	// ToolOverrides maps tool names to "on" or "off". Unlisted tools use
 	// their defaults.
 	ToolOverrides map[string]string `json:"tool_overrides"`
