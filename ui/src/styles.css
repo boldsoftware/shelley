@@ -4902,11 +4902,6 @@ diffs-container {
   overflow-wrap: anywhere;
 }
 
-.skill-source-note summary,
-.other-skill-sources summary {
-  cursor: pointer;
-}
-
 .skill-source-rows {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -13667,7 +13662,9 @@ kbd {
   max-height: 300px;
 }
 
-.msg-raw-content-summary {
+.msg-raw-content-summary,
+.skill-source-note summary,
+.other-skill-sources summary {
   cursor: pointer;
 }
 
