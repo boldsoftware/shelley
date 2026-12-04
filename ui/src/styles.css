@@ -14717,8 +14717,9 @@ kbd {
   height: auto;
 }
 
-/* SubagentTool styles */
-.subagent-link {
+/* SubagentTool and ShowWebPageTool links */
+.subagent-link,
+.show-web-page-link {
   color: var(--link-color);
   text-decoration: underline;
 }

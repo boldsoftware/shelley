@@ -53,6 +53,7 @@ export function toolEmoji(name: string | undefined | null, input?: unknown): str
     case "read_image":
       return "🖼️";
     case "browser_navigate":
+    case "show_web_page":
       return "🌐";
     case "browser_eval":
       return "⚡";
@@ -337,6 +338,7 @@ export function toolHeadline(
     case "browser_take_screenshot":
     case "read_image":
     case "browser_navigate":
+    case "show_web_page":
     case "keyword_search":
       return summary || n;
     default: {
@@ -374,6 +376,7 @@ function inputSummary(name: string | undefined | null, input: unknown): string {
     case "openai_audio_transcription":
       return pick("file");
     case "browser_navigate":
+    case "show_web_page":
       return pick("url");
     case "keyword_search":
     case "web_search":

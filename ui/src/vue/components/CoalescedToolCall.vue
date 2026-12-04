@@ -150,6 +150,7 @@ import SlackSendTool from "./tools/SlackSendTool.vue";
 import SubagentTool from "./tools/SubagentTool.vue";
 import LLMOneShotTool from "./tools/LLMOneShotTool.vue";
 import OutputIframeTool from "./tools/OutputIframeTool.vue";
+import ShowWebPageTool from "./tools/ShowWebPageTool.vue";
 import WebSearchTool from "./tools/WebSearchTool.vue";
 import { toolCardPlaceholderKind } from "./toolCardMount";
 import { MESSAGE_USER_TOOL, SLACK_TOOLS } from "../../utils/conversationView";
@@ -221,6 +222,7 @@ const TOOL_COMPONENTS: Record<string, any> = {
   add_reaction: SlackSendTool,
   output_html: OutputIframeTool,
   output_iframe: OutputIframeTool,
+  show_web_page: ShowWebPageTool,
   llm_one_shot: LLMOneShotTool,
   browser_emulate: BrowserEmulateTool,
   browser_network: BrowserNetworkTool,

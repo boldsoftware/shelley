@@ -47,6 +47,7 @@ func TestIsToolEnabled(t *testing.T) {
 		{"compact_in_place default on", "compact_in_place", nil, false, true},
 		{"output_html default on", "output_html", nil, false, true},
 		{"output_iframe default off", "output_iframe", nil, false, false},
+		{"show_web_page default on", "show_web_page", nil, false, true},
 		{"read_code default off", "read_code", nil, false, false},
 		{"read_code opt in", "read_code", map[string]string{"read_code": "on"}, false, true},
 		{"read_code opt in trumps disable-all", "read_code", map[string]string{"read_code": "on"}, true, true},

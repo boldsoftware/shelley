@@ -55,6 +55,7 @@ func assistantProfile() string {
 		"llm_one_shot":     "off",
 		"output_html":      "off",
 		"output_iframe":    "off",
+		"show_web_page":    "off",
 	})
 	settings, err := json.Marshal(map[string]any{
 		"system_prompt":        assistantSystemPrompt,

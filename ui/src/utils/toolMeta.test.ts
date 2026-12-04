@@ -161,4 +161,10 @@ run("retired keyword_search keeps its historical icon and query headline", () =>
   );
 });
 
+run("show_web_page shows a globe and the page's URL", () => {
+  const input = { url: "http://localhost:3000/foo" };
+  assert(toolEmoji("show_web_page") === "🌐", "show_web_page icon");
+  assert(toolHeadline("show_web_page", input) === input.url, toolHeadline("show_web_page", input));
+});
+
 console.log("\ntoolMeta tests passed");
