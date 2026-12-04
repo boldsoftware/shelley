@@ -652,30 +652,117 @@ func TestLLMIntegrationStableCatalogIDWinsShortIDCollision(t *testing.T) {
 	}
 }
 
-func TestLLMIntegrationCollisionResolutionSpansSourcesBeforeSuffixes(t *testing.T) {
-	primary := &LLMIntegrationConfig{
-		Name: "primary", Host: "primary.int.exe.xyz", URL: "https://primary.int.exe.xyz",
-		Models: []IntegrationModel{
-			{ID: "openrouter/meta/llama", Provider: "openrouter", NativeID: "openrouter-llama", APIs: []string{"openai_chat"}},
-		},
+// An integration's IDs depend only on its own catalog: attaching another that
+// serves the same model must not rename it.
+func TestLLMIntegrationIDsIgnoreOtherIntegrations(t *testing.T) {
+	llmModels := []IntegrationModel{
+		{ID: "openai/gpt-5.5-pro", Provider: "openai", NativeID: "gpt-5.5-pro", APIs: []string{"openai_responses"}},
+		{ID: "openrouter/meta/llama", Provider: "openrouter", NativeID: "openrouter-llama", APIs: []string{"openai_chat"}},
 	}
+	primary := &LLMIntegrationConfig{Name: "llm", Host: "llm.int.exe.xyz", URL: "https://llm.int.exe.xyz", Models: llmModels}
 	secondary := &LLMIntegrationConfig{
 		Name: "secondary", Host: "secondary.int.exe.xyz", URL: "https://secondary.int.exe.xyz",
 		Models: []IntegrationModel{
+			{ID: "openai/gpt-5.5-pro", Provider: "openai", NativeID: "gpt-5.5-pro", APIs: []string{"openai_responses"}},
 			{ID: "fireworks/meta/llama", Provider: "fireworks", NativeID: "fireworks-llama", APIs: []string{"openai_chat"}},
 		},
 	}
 
-	got := Build(models.All(), []Source{
-		LLMIntegration(primary, ""),
-		LLMIntegration(secondary, "@secondary"),
-	}, &http.Client{}, nil)
-	if len(got) != 2 {
-		t.Fatalf("built models = %+v, want two", got)
+	alone := Build(models.All(), []Source{LLMIntegration(primary, "")}, &http.Client{}, nil)
+	both := Build(models.All(), []Source{LLMIntegration(primary, ""), LLMIntegration(secondary, "@secondary")}, &http.Client{}, nil)
+	var got []string
+	for _, b := range both {
+		got = append(got, b.ID)
 	}
-	for i, want := range []string{"openrouter/meta/llama", "fireworks/meta/llama@secondary"} {
-		if got[i].ID != want {
-			t.Errorf("built model %d ID = %q, want %q", i, got[i].ID, want)
+	want := []string{"gpt-5.5-pro", "meta/llama", "gpt-5.5-pro@secondary", "meta/llama@secondary"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("IDs = %v, want %v", got, want)
+	}
+	for i := range alone {
+		if alone[i].ID != both[i].ID {
+			t.Errorf("model %d ID = %q alone, %q beside another integration", i, alone[i].ID, both[i].ID)
+		}
+	}
+}
+
+// A conversation keeps the ID its model had when it started. Each model
+// answers to the IDs it had under earlier rules: "@<name>" from when its
+// integration was not primary, and the provider-prefixed ID it had while
+// another integration shared its short one, unless that was bare: then it
+// was whichever integration sorted first.
+func TestLLMIntegrationAliasesFormerIDs(t *testing.T) {
+	integ := func(name string) *LLMIntegrationConfig {
+		return &LLMIntegrationConfig{
+			Name: name, Host: name + ".int.exe.xyz", URL: "https://" + name + ".int.exe.xyz",
+			Models: []IntegrationModel{
+				{ID: "anthropic/claude-opus-4-7", Provider: "anthropic", NativeID: "claude-opus-4-7", APIs: []string{"anthropic_messages"}},
+				{ID: "openai/gpt-5.5-pro", Provider: "openai", NativeID: "gpt-5.5-pro", APIs: []string{"openai_responses"}},
+			},
+		}
+	}
+	bs := Build(models.All(), []Source{LLMIntegration(integ("llm"), ""), LLMIntegration(integ("sub"), "@sub")}, &http.Client{}, nil)
+	want := map[string][]string{
+		"claude-opus-4.7":     {"claude-opus-4.7@llm"},
+		"gpt-5.5-pro":         {"gpt-5.5-pro@llm", "openai/gpt-5.5-pro@llm"},
+		"claude-opus-4.7@sub": nil,
+		"gpt-5.5-pro@sub":     {"openai/gpt-5.5-pro@sub"},
+	}
+	if len(bs) != len(want) {
+		t.Fatalf("built = %+v, want %d models", bs, len(want))
+	}
+	for _, b := range bs {
+		if strings.Join(b.Aliases, ",") != strings.Join(want[b.ID], ",") {
+			t.Errorf("%s aliases = %q, want %q", b.ID, b.Aliases, want[b.ID])
+		}
+	}
+}
+
+// A personal and a team integration may share a name, and so a suffix: they
+// share its IDs too, so neither takes a short ID the other could claim.
+func TestLLMIntegrationsSharingANameShareItsIDs(t *testing.T) {
+	integ := func(host, id string) *LLMIntegrationConfig {
+		return &LLMIntegrationConfig{
+			Name: "beta", Host: host, URL: "https://" + host,
+			Models: []IntegrationModel{{ID: id, Provider: "openai", NativeID: id, APIs: []string{"openai_chat"}}},
+		}
+	}
+	team := integ("beta.team.exe.xyz", "fireworks/meta/llama")
+	personal := integ("beta.int.exe.xyz", "openrouter/meta/llama")
+	ids := func(sources ...Source) string {
+		var ids []string
+		for _, b := range Build(models.All(), sources, &http.Client{}, nil) {
+			ids = append(ids, b.ID)
+		}
+		return strings.Join(ids, ",")
+	}
+	if got := ids(LLMIntegration(team, "@beta")); got != "meta/llama@beta" {
+		t.Errorf("team alone: %s", got)
+	}
+	if got := ids(LLMIntegration(personal, "@beta"), LLMIntegration(team, "@beta")); got != "openrouter/meta/llama@beta,fireworks/meta/llama@beta" {
+		t.Errorf("both: %s", got)
+	}
+}
+
+// With a team integration named llm attached, its models have the
+// "@llm" IDs, so the personal llm's models don't answer to them.
+func TestLLMIntegrationLeavesItsNameToATeamOne(t *testing.T) {
+	integ := func(host string) *LLMIntegrationConfig {
+		return &LLMIntegrationConfig{
+			Name: "llm", Host: host, URL: "https://" + host,
+			Models: []IntegrationModel{{ID: "openai/gpt-5.5-pro", Provider: "openai", NativeID: "gpt-5.5-pro", APIs: []string{"openai_responses"}}},
+		}
+	}
+	bs := Build(models.All(), []Source{LLMIntegration(integ("llm.int.exe.xyz"), ""), LLMIntegration(integ("llm.team.exe.xyz"), "@llm")}, &http.Client{}, nil)
+	want := map[string][]string{
+		"gpt-5.5-pro":     nil,
+		"gpt-5.5-pro@llm": {"openai/gpt-5.5-pro@llm"},
+	}
+	if len(bs) != len(want) {
+		t.Fatalf("built = %+v, want %d models", bs, len(want))
+	}
+	for _, b := range bs {
+		if strings.Join(b.Aliases, ",") != strings.Join(want[b.ID], ",") {
+			t.Errorf("%s aliases = %q, want %q", b.ID, b.Aliases, want[b.ID])
 		}
 	}
 }
@@ -838,7 +925,7 @@ func TestDiscoverLLMIntegrationsFallsBackWhenReflectionRequestFails(t *testing.T
 			}
 			if tt.wantIntegrations == 1 {
 				integ := result.Integrations[0]
-				if integ.Name != "llm" || integ.Host != "llm.int.exe.xyz" || integ.URL != "https://llm.int.exe.xyz" || integ.PreferredModel != "openai/gpt-5.5" || integ.PreferredReasoning != "high" {
+				if integ.Name != "llm" || !integ.Primary || integ.Host != "llm.int.exe.xyz" || integ.URL != "https://llm.int.exe.xyz" || integ.PreferredModel != "openai/gpt-5.5" || integ.PreferredReasoning != "high" {
 					t.Fatalf("integration = %+v, want default llm integration", integ)
 				}
 			}
@@ -1088,6 +1175,83 @@ func TestDiscoverLLMIntegrationsUsesEnvironmentURLs(t *testing.T) {
 			}
 			if got := result.Integrations[1]; got.Host != "shared-llm.team."+tt.boxHost || got.URL != teamURL {
 				t.Errorf("team integration = %+v, want configured host/base URL", got)
+			}
+		})
+	}
+}
+
+// The llm integration's models keep bare IDs whatever else is attached, so a
+// conversation on one never loses it when another integration comes or goes.
+// Primary follows what is attached, not what loaded: an llm whose catalog
+// fails must not hand its IDs to another account.
+func TestDiscoverLLMIntegrationsLLMIsPrimary(t *testing.T) {
+	catalog := `{"schema_version":1,"models":[{"id":"openai/gpt-5.5","provider":"openai","native_id":"gpt-5.5","apis":["openai_responses"]}]}`
+	tests := []struct {
+		name        string
+		attached    string
+		failing     string
+		wantOrder   []string
+		wantPrimary string
+	}{
+		{
+			name:        "llm sorts after another",
+			attached:    `{"name":"chatgpt-test","type":"llm"},{"name":"byokpeer","type":"llm"},{"name":"llm","type":"llm"}`,
+			wantOrder:   []string{"llm.int", "byokpeer.int", "chatgpt-test.int"},
+			wantPrimary: "llm.int",
+		},
+		{
+			name:      "llm catalog fails",
+			attached:  `{"name":"chatgpt-test","type":"llm"},{"name":"llm","type":"llm"}`,
+			failing:   "llm.int",
+			wantOrder: []string{"chatgpt-test.int"},
+		},
+		{
+			name:        "no llm",
+			attached:    `{"name":"beta","type":"llm"},{"name":"alpha","type":"llm"}`,
+			wantOrder:   []string{"alpha.int", "beta.int"},
+			wantPrimary: "alpha.int",
+		},
+		{
+			name:      "no llm, first catalog fails",
+			attached:  `{"name":"beta","type":"llm"},{"name":"alpha","type":"llm"}`,
+			failing:   "alpha.int",
+			wantOrder: []string{"beta.int"},
+		},
+		{
+			name:        "personal and team llm",
+			attached:    `{"name":"llm","type":"llm","team":true},{"name":"llm","type":"llm"}`,
+			wantOrder:   []string{"llm.int", "llm.team"},
+			wantPrimary: "llm.int",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				status, body := http.StatusOK, catalog
+				switch {
+				case req.URL.Host == "reflection.int.exe.xyz":
+					body = `{"integrations":[` + tt.attached + `]}`
+				case req.URL.Host == tt.failing+".exe.xyz":
+					status = http.StatusServiceUnavailable
+				}
+				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+			})}
+
+			result := discoverLLMIntegrations(t.Context(), client, slog.New(slog.NewTextHandler(io.Discard, nil)), testProdExeEnv(t))
+			var order []string
+			primary := ""
+			for _, integ := range result.Integrations {
+				host := strings.TrimSuffix(integ.Host, ".exe.xyz")
+				order = append(order, host)
+				if integ.Primary {
+					if primary != "" {
+						t.Errorf("both %s and %s are primary", primary, host)
+					}
+					primary = host
+				}
+			}
+			if strings.Join(order, ",") != strings.Join(tt.wantOrder, ",") || primary != tt.wantPrimary {
+				t.Errorf("integrations = %v primary %q, want %v primary %q", order, primary, tt.wantOrder, tt.wantPrimary)
 			}
 		})
 	}

@@ -199,10 +199,17 @@ func Build(catalog []models.Model, sources []Source, httpc *http.Client, logger 
 	var out []models.Built
 	seen := map[string]bool{}
 	reservedIDs := nonIntegrationModelIDs(catalog, sources)
-	candidateCounts := integrationModelCandidateCounts(catalog, sources)
+	shortIDCounts := integrationShortIDCounts(catalog, sources)
+	suffixes := map[string]bool{}
 	for _, src := range sources {
 		if src.integration != nil {
-			ids := integrationModelIDs(catalog, src.integration.Models, src.idSuffix, candidateCounts, reservedIDs, seen)
+			suffixes[src.idSuffix] = true
+		}
+	}
+	for _, src := range sources {
+		if src.integration != nil {
+			nameTaken := src.idSuffix == "" && suffixes["@"+src.integration.Name]
+			ids, aliases := integrationModelIDs(catalog, src.integration, src.idSuffix, shortIDCounts, reservedIDs, seen, nameTaken)
 			for i, m := range src.integration.Models {
 				id := ids[i]
 				if m.ID == "" || seen[id] {
@@ -219,6 +226,7 @@ func Build(catalog []models.Model, sources []Source, httpc *http.Client, logger 
 				}
 				out = append(out, models.Built{
 					ID:              id,
+					Aliases:         aliases[i],
 					DisplayName:     id,
 					Provider:        m.provider(),
 					Mode:            m.ExeDev.Mode,
@@ -326,7 +334,10 @@ func nonIntegrationModelIDs(catalog []models.Model, sources []Source) map[string
 	return ids
 }
 
-func integrationModelCandidateCounts(catalog []models.Model, sources []Source) map[string]int {
+// integrationShortIDCounts counts the integrations' models by short ID (see
+// integrationModelIDs). Integrations that share a name share its suffix, so
+// they count together; others don't.
+func integrationShortIDCounts(catalog []models.Model, sources []Source) map[string]int {
 	counts := map[string]int{}
 	for _, src := range sources {
 		if src.integration == nil {
@@ -337,13 +348,27 @@ func integrationModelCandidateCounts(catalog []models.Model, sources []Source) m
 				continue
 			}
 			candidate, _ := integrationModelIDCandidate(catalog, model)
-			counts[candidate]++
+			counts[candidate+src.idSuffix]++
 		}
 	}
 	return counts
 }
 
-func integrationModelIDs(catalog []models.Model, integrationModels []IntegrationModel, idSuffix string, candidateCounts map[string]int, reservedIDs, seen map[string]bool) []string {
+// integrationModelIDs names each model by its catalog ID, or else by its
+// integration ID without the provider prefix unless that is ambiguous among
+// the integrations sharing its suffix, or taken. Other integrations don't
+// count, so IDs hold as they come and go.
+//
+// aliases are the IDs a model had under earlier rules, which conversations may
+// have saved: "<provider>/<id>@<name>" from when another integration shared
+// the short one and, for the primary integration (no suffix), the "@<name>"
+// forms from when another integration was primary. A bare provider-prefixed
+// ID belonged to whichever integration sorted first, which may not be this
+// one, so it gets none. "@<name>" doesn't tell a personal integration from a
+// team one of that name, so with nameTaken (another integration attached has
+// that suffix) it's theirs.
+func integrationModelIDs(catalog []models.Model, integ *LLMIntegrationConfig, idSuffix string, shortIDCounts map[string]int, reservedIDs, seen map[string]bool, nameTaken bool) (ids []string, aliases [][]string) {
+	integrationModels := integ.Models
 	candidates := make([]string, len(integrationModels))
 	catalogMatches := make([]bool, len(integrationModels))
 	for i, model := range integrationModels {
@@ -353,27 +378,33 @@ func integrationModelIDs(catalog []models.Model, integrationModels []Integration
 		candidates[i], catalogMatches[i] = integrationModelIDCandidate(catalog, model)
 	}
 
-	qualified := make([]bool, len(integrationModels))
-	for i, candidate := range candidates {
+	ids = make([]string, len(integrationModels))
+	aliases = make([][]string, len(integrationModels))
+	for i, model := range integrationModels {
+		candidate := candidates[i]
 		if candidate == "" {
 			continue
 		}
 		shortID := candidate + idSuffix
-		qualified[i] = !catalogMatches[i] && (candidateCounts[candidate] > 1 || reservedIDs[shortID] || seen[shortID])
-	}
-
-	ids := make([]string, len(integrationModels))
-	for i, model := range integrationModels {
-		if candidates[i] == "" {
-			continue
+		bases := []string{candidate}
+		if !catalogMatches[i] && model.ID != candidate {
+			if shortIDCounts[shortID] > 1 || reservedIDs[shortID] || seen[shortID] {
+				bases[0] = model.ID
+			} else {
+				bases = append(bases, model.ID)
+			}
 		}
-		if qualified[i] {
-			ids[i] = model.ID + idSuffix
-		} else {
-			ids[i] = candidates[i] + idSuffix
+		ids[i] = bases[0] + idSuffix
+		if len(bases) > 1 && idSuffix != "" {
+			aliases[i] = append(aliases[i], bases[1]+idSuffix)
+		}
+		if idSuffix == "" && !nameTaken {
+			for _, base := range bases {
+				aliases[i] = append(aliases[i], base+"@"+integ.Name)
+			}
 		}
 	}
-	return ids
+	return ids, aliases
 }
 
 func integrationModelIDCandidate(catalog []models.Model, model IntegrationModel) (string, bool) {
@@ -594,6 +625,10 @@ type LLMIntegrationConfig struct {
 	// Name is the integration name (e.g. "llm").
 	Name string
 
+	// Primary marks the integration whose models get bare IDs: llm, or with
+	// none attached, the first by name. The rest get "@<name>".
+	Primary bool
+
 	// Host is the integration hostname (e.g. "llm.int.exe.xyz"), shown
 	// to users in source labels.
 	Host string
@@ -647,8 +682,8 @@ type llmIntegrationModelCatalog struct {
 }
 
 // DiscoverLLMIntegrations looks up every integration of type "llm" via
-// the reflection endpoint and returns the resolved configs, sorted by name.
-// When the reflection request fails on an exe.dev VM, discovery tries the
+// the reflection endpoint and returns the resolved configs: llm first, then
+// by name, with the first attached marked Primary. When the reflection request fails on an exe.dev VM, discovery tries the
 // default personal "llm" integration directly. An integration whose
 // models.json fetch fails is logged and skipped; other integrations are still
 // returned.
@@ -678,6 +713,7 @@ func discoverLLMIntegrations(ctx context.Context, httpc *http.Client, logger *sl
 		integ, catalogFound := loadLLMIntegration(ctx, httpc, logger, env, reflectionIntegration{Name: "llm"})
 		result := LLMIntegrationDiscoveryResult{Found: catalogFound}
 		if integ != nil {
+			integ.Primary = true
 			result.Integrations = append(result.Integrations, integ)
 		}
 		return result
@@ -692,17 +728,23 @@ func discoverLLMIntegrations(ctx context.Context, httpc *http.Client, logger *sl
 	if len(llmIntegrations) == 0 {
 		return LLMIntegrationDiscoveryResult{}
 	}
-	slices.SortFunc(llmIntegrations, func(a, b reflectionIntegration) int {
-		if c := cmp.Compare(a.Name, b.Name); c != 0 {
-			return c
+	// llm leads whatever else is attached; the first attached is primary even
+	// when its catalog fails, so its IDs never pass to another account.
+	sortName := func(i reflectionIntegration) string {
+		if i.Name == "llm" {
+			return ""
 		}
-		return cmp.Compare(a.host(env), b.host(env))
+		return i.Name
+	}
+	slices.SortFunc(llmIntegrations, func(a, b reflectionIntegration) int {
+		return cmp.Or(cmp.Compare(sortName(a), sortName(b)), cmp.Compare(a.host(env), b.host(env)))
 	})
 
 	result := LLMIntegrationDiscoveryResult{Found: true}
-	for _, integ := range llmIntegrations {
+	for i, integ := range llmIntegrations {
 		config, _ := loadLLMIntegration(ctx, httpc, logger, env, integ)
 		if config != nil {
+			config.Primary = i == 0
 			result.Integrations = append(result.Integrations, config)
 		}
 	}

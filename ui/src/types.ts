@@ -125,6 +125,9 @@ export interface LLMContent {
 // API types
 export interface Model {
   id: string;
+  // Former IDs that still name this model, from before its integration's
+  // naming changed; a conversation may have saved one.
+  aliases?: string[];
   display_name?: string;
   source?: string; // Human-readable source (e.g., "exe.dev gateway", "$ANTHROPIC_API_KEY")
   source_id?: string;

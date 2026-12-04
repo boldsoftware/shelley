@@ -308,6 +308,7 @@ export const ja: TranslationKeys = {
   removingProvider: "削除中…",
   providerSelectionRequired:
     "このプロバイダーアカウントは削除されました。別のモデルを選択してください。",
+  modelUnavailable: "{model} は利用できません。別のモデルを選んでください。",
   searchModels: "モデルを検索",
   recentModels: "最近",
   noModelsFound: "モデルが見つかりません",

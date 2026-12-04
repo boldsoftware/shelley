@@ -926,9 +926,12 @@ func (cm *ConversationManager) ContinueAfterRefusal(ctx context.Context, models 
 
 	// Switch models first (records the modelchange marker and resets the loop
 	// so the next build uses the new model); a no-op if already on it.
-	if _, err := cm.ApplySettings(ctx, models, switchModel); err != nil {
+	applied, err := cm.ApplySettings(ctx, models, switchModel)
+	if err != nil {
 		return fmt.Errorf("failed to switch model before continuing: %w", err)
 	}
+	// The model as applied, which may be spelled as stored.
+	modelID = applied.Model
 
 	// Rebuild the loop against the new model and re-fire the refused request.
 	// This is a lifecycle operation: once the lock is held, cancellation/reset

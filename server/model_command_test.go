@@ -886,7 +886,8 @@ func TestResolveModelArg(t *testing.T) {
 		{ID: "claude-opus-4.8", Ready: true},
 		{ID: "claude-opus-4.6", Ready: true},
 		{ID: "claude-sonnet-5", Ready: true},
-		{ID: "gpt-5.5", Ready: true},
+		{ID: "gpt-5.5", Ready: true, Aliases: []string{"openai/gpt-5.5"}},
+		{ID: "openai/gpt-5.5@sub", Ready: true},
 		{ID: "glm-5.2-fireworks", Ready: true},
 		{ID: "not-ready", Ready: false},
 	}
@@ -902,6 +903,7 @@ func TestResolveModelArg(t *testing.T) {
 		{"sonnet-5", "claude-sonnet-5", nil},        // unique substring
 		{"glm", "glm-5.2-fireworks", nil},           // unique substring
 		{"gpt", "gpt-5.5", nil},                     // unique prefix
+		{"openai/gpt-5.5", "gpt-5.5", nil},          // former id, before any prefix
 		{"opus-4.8", "claude-opus-4.8", nil},        // unique substring
 		{"nope", "", nil},                           // no match
 		{"not-ready", "", nil},                      // present but not ready

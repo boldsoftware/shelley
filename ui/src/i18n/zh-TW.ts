@@ -301,6 +301,7 @@ export const zhTW: TranslationKeys = {
   providerSaving: "儲存中…",
   removingProvider: "移除中…",
   providerSelectionRequired: "此提供者帳戶已移除。請選擇其他模型。",
+  modelUnavailable: "{model} 無法使用。請選擇其他模型。",
   searchModels: "搜尋模型",
   recentModels: "最近使用",
   noModelsFound: "找不到模型",

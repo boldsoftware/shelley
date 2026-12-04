@@ -300,6 +300,7 @@ export interface TranslationKeys {
   providerSaving: string;
   removingProvider: string;
   providerSelectionRequired: string;
+  modelUnavailable: string;
   searchModels: string;
   recentModels: string;
   noModelsFound: string;

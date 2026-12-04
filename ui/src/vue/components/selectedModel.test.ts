@@ -1,6 +1,6 @@
 // Unit tests for pickReadyModel (composer + rebase-action model seeding).
 // Run with: tsx src/vue/components/selectedModel.test.ts
-import { pickReadyModel } from "./selectedModel";
+import { currentModelId, pickReadyModel } from "./selectedModel";
 
 let passed = 0;
 let failed = 0;
@@ -14,7 +14,7 @@ function check(name: string, cond: boolean, detail?: unknown) {
   }
 }
 
-type M = { id: string; ready: boolean };
+type M = { id: string; ready: boolean; aliases?: string[] };
 const models: M[] = [
   { id: "stale", ready: false },
   { id: "server-default", ready: true },
@@ -74,6 +74,24 @@ check(
   "signed-in ChatGPT plan is kept",
   pickReadyModel([...models, { id: plan, ready: true }], plan, []) === plan,
 );
+
+// A model's former ID, saved by a conversation or the last pick, finds it.
+const renamed: M[] = [
+  { id: "claude-opus-5.5", ready: true, aliases: ["claude-opus-5.5@llm", "shared@llm"] },
+  { id: "shared@llm", ready: true },
+];
+check(
+  "former ID maps to the current one",
+  currentModelId(renamed, "claude-opus-5.5@llm") === "claude-opus-5.5",
+);
+check("current ID wins over an alias", currentModelId(renamed, "shared@llm") === "shared@llm");
+check("unknown ID is kept", currentModelId(renamed, "gone") === "gone");
+withDefault("shared@llm", () => {
+  check(
+    "former ID preference keeps its model",
+    pickReadyModel(renamed, "claude-opus-5.5@llm") === "claude-opus-5.5",
+  );
+});
 
 console.log(`selectedModel: ${passed} passed, ${failed} failed`);
 if (failed > 0) {

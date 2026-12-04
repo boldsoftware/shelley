@@ -110,12 +110,21 @@ func (m *Manager) preserveProviderOrder(previous []string) {
 // Listed routes use the registry; unlisted provider routes still resolve their saved connection.
 func (m *Manager) lookupService(id string) (serviceEntry, error) {
 	m.mu.RLock()
-	entry, ok := m.services[id]
+	entry, ok := m.lookupListedLocked(id)
 	m.mu.RUnlock()
 	if ok {
 		return entry, nil
 	}
 	return m.resolveProviderService(id)
+}
+
+// lookupListedLocked finds a listed model by its ID or a former one.
+func (m *Manager) lookupListedLocked(id string) (serviceEntry, bool) {
+	if entry, ok := m.services[id]; ok {
+		return entry, true
+	}
+	entry, ok := m.services[m.aliases[id]]
+	return entry, ok
 }
 
 func (m *Manager) resolveProviderService(id string) (serviceEntry, error) {

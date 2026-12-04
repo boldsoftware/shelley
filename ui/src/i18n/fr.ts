@@ -314,6 +314,7 @@ export const fr: TranslationKeys = {
   providerSaving: "Enregistrement…",
   removingProvider: "Suppression…",
   providerSelectionRequired: "Ce compte fournisseur a été supprimé. Choisissez un autre modèle.",
+  modelUnavailable: "{model} n’est pas disponible. Choisissez un autre modèle.",
   searchModels: "Rechercher des modèles",
   recentModels: "Récents",
   noModelsFound: "Aucun modèle trouvé",

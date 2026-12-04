@@ -21,7 +21,12 @@ function run(name: string, fn: () => void): void {
 
 const models = [
   { id: "big", supports_reasoning: true, default_reasoning_level: "medium" },
-  { id: "small", supports_reasoning: true, default_reasoning_level: "low" },
+  {
+    id: "small",
+    aliases: ["small@llm"],
+    supports_reasoning: true,
+    default_reasoning_level: "low",
+  },
   { id: "plain", supports_reasoning: false, default_reasoning_level: "medium" },
 ];
 const tools = [
@@ -58,6 +63,10 @@ run("defaults spelled out are no difference", () => {
     [],
     "unset model, reasoning, tools, and nudge",
   );
+});
+
+run("a model's former ID is no difference", () => {
+  assertEqual(diff({ model: "small@llm" }, { model: "small" }), [], "former and current ID");
 });
 
 run("each difference is named, from the effective values", () => {

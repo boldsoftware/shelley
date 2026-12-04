@@ -301,6 +301,7 @@ export const zhCN: TranslationKeys = {
   providerSaving: "正在保存…",
   removingProvider: "正在移除…",
   providerSelectionRequired: "此服务商账户已移除。请选择其他模型。",
+  modelUnavailable: "{model} 不可用。请选择其他模型。",
   searchModels: "搜索模型",
   recentModels: "最近使用",
   noModelsFound: "未找到模型",

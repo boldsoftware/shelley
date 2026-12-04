@@ -309,6 +309,7 @@ export const ru: TranslationKeys = {
   providerSaving: "Сохранение…",
   removingProvider: "Удаление…",
   providerSelectionRequired: "Этот аккаунт провайдера удалён. Выберите другую модель.",
+  modelUnavailable: "{model} недоступна. Выберите другую модель.",
   searchModels: "Поиск моделей",
   recentModels: "Недавние",
   noModelsFound: "Модели не найдены",

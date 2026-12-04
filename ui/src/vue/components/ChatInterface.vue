@@ -1083,6 +1083,7 @@ import {
 } from "./thinkingLevel";
 import {
   SELECTED_MODEL_KEY,
+  currentModelId,
   pickReadyModel,
   serverDefaultModel,
   storedSelectedModel,
@@ -1583,6 +1584,11 @@ function noModelErrorMessage(): string {
     !canSendWithModel(selectedModel.value, readyModelIds.value, providerIds.value)
   ) {
     return t("providerSelectionRequired");
+  }
+  // Models are listed, just not this one: name it rather than claim there
+  // are none.
+  if (readyModelIds.value.length > 0 && selectedModel.value) {
+    return t("modelUnavailable").replace("{model}", selectedModel.value);
   }
   const hint = modelSetupHint.value;
   if (messages.value.length === 0 || !hint.note) return t(hint.title);
@@ -2467,7 +2473,7 @@ function applyComposerProfile(p: Profile) {
   appliedProfile.value = p.name;
   localStorage.setItem(APPLIED_PROFILE_KEY, p.name);
   // The server's default model when the profile names none.
-  setSelectedCombination(p.model || serverDefaultModel(), null);
+  setSelectedCombination(currentModelId(models.value, p.model || serverDefaultModel()), null);
   const model = selectedModel.value;
   setThinkingLevel(thinkingLevelForModel(model, (p.thinking_level || "default") as ThinkingLevel));
   setToolOverrides({ ...p.tool_overrides });
@@ -2507,7 +2513,7 @@ const settingsInEffect = computed<{ profile: string; settings: Settings }>(() =>
     return {
       profile: opts.profile || "",
       settings: {
-        model: conv?.model || "",
+        model: conv?.model ? currentModelId(models.value, conv.model) : "",
         thinking_level: opts.thinking_level || "",
         tool_overrides: opts.tool_overrides || {},
         compact_nudge_tokens: opts.compact_nudge_tokens || 0,
@@ -5777,15 +5783,23 @@ const statusContentProps = computed(() => {
 //
 // A conversation under way only shows its model: the composer's pick, in
 // localStorage, stays for the next new conversation.
+//
+// A conversation saved under a model's former ID shows (and sends with) the
+// ID the model has now; the server finds the model by either. Separate
+// sources, so a catalog refresh that leaves that ID alone doesn't refire.
 watch(
-  () => [props.currentConversation?.conversation_id, props.currentConversation?.model] as const,
-  () => {
-    if (!props.currentConversation?.model) return;
-    if (modelPutsInFlight > 0 && props.currentConversation.conversation_id === modelPutDraftId) {
-      return;
-    }
-    if (conversationLive.value) selectedModel.value = props.currentConversation.model;
-    else applyModel(props.currentConversation.model);
+  [
+    () => props.currentConversation,
+    () => {
+      const model = props.currentConversation?.model;
+      return model && currentModelId(models.value, model);
+    },
+  ],
+  ([conversation, model]) => {
+    if (!model) return;
+    if (modelPutsInFlight > 0 && conversation?.conversation_id === modelPutDraftId) return;
+    if (conversationLive.value) selectedModel.value = model;
+    else applyModel(model);
   },
 );
 
@@ -5915,7 +5929,12 @@ watch(
     // A conversation under way keeps its model; the server names the
     // problem if it's gone.
     if (conversationLive.value) return;
-    if (canSendWithModel(selectedModel.value, ready, providers)) return;
+    // A pick saved under the model's former ID moves to its current one.
+    const current = currentModelId(models.value, selectedModel.value);
+    if (canSendWithModel(current, ready, providers)) {
+      if (current !== selectedModel.value) applyModel(current);
+      return;
+    }
     if (selectedModel.value.startsWith("provider:")) {
       error.value = t("providerSelectionRequired");
       return;

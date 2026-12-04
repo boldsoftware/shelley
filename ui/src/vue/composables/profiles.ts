@@ -4,7 +4,7 @@ import { ref } from "vue";
 import { profilesApi } from "../../services/api";
 import type { Model, Profile, Settings } from "../../types";
 import { COMPACT_IN_PLACE_TOOL, DEFAULT_COMPACT_NUDGE_TOKENS } from "../components/autoCompaction";
-import { serverDefaultModel } from "../components/selectedModel";
+import { currentModelId, serverDefaultModel } from "../components/selectedModel";
 
 // Shared by every view of the profiles, so a save in one shows in all.
 const profiles = ref<Profile[]>([]);
@@ -134,17 +134,17 @@ export type SettingsDifference =
 
 /** How settings `to` work differently from `from`, which is not how they're
  *  spelled differently: unset model and reasoning mean the server's and the
- *  model's defaults, reasoning means nothing to a model without it (nor to
+ *  model's defaults, a model's former ID means the model, reasoning means nothing to a model without it (nor to
  *  a change to or from one), a tool
  *  turned on is the same as on by default, and the compaction nudge matters
  *  only with auto compaction on in `to`. */
 export function settingsDifferences(
   from: Settings,
   to: Settings,
-  models: Pick<Model, "id" | "supports_reasoning" | "default_reasoning_level">[],
+  models: Pick<Model, "id" | "aliases" | "supports_reasoning" | "default_reasoning_level">[],
   tools: ToolDefaults,
 ): SettingsDifference[] {
-  const model = (s: Settings) => s.model || serverDefaultModel();
+  const model = (s: Settings) => currentModelId(models, s.model || serverDefaultModel());
   // null for a model without reasoning, or one not in the catalog; "" for the
   // model's own choice.
   const level = (s: Settings) => {

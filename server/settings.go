@@ -270,6 +270,7 @@ func (s *Server) resolveSettings(ctx context.Context, cur ConversationSettings, 
 	if base.Model == "" {
 		base.Model = s.effectiveDefaultModel(modelList)
 	}
+	base.Model = currentModelID(base.Model, modelList)
 	base.ThinkingLevel, _ = roundModelReasoningLevel(findModelInfo(base.Model, modelList), base.ThinkingLevel)
 	base.ToolOverrides = orEmpty(base.ToolOverrides)
 	next := base
@@ -279,6 +280,7 @@ func (s *Server) resolveSettings(ctx context.Context, cur ConversationSettings, 
 	if next.Model == "" {
 		next.Model = s.effectiveDefaultModel(modelList)
 	}
+	next.Model = currentModelID(next.Model, modelList)
 	if change.ThinkingLevel != nil {
 		next.ThinkingLevel = *change.ThinkingLevel
 	} else {
@@ -367,7 +369,7 @@ func (s *Server) newConversationSettings(ctx context.Context, change SettingsCha
 func (s *Server) followProfile(ctx context.Context, cm *ConversationManager) (llm.Service, string, error) {
 	modelList := s.getModelList()
 	var next ConversationSettings
-	_, err := cm.ApplySettings(ctx, modelList, func(cur ConversationSettings) (ConversationSettings, error) {
+	applied, err := cm.ApplySettings(ctx, modelList, func(cur ConversationSettings) (ConversationSettings, error) {
 		if cur.Edited || cur.Profile == "" || cm.role != roleTopLevel || cm.IsAgentWorking() {
 			return cur, nil
 		}
@@ -390,8 +392,9 @@ func (s *Server) followProfile(ctx context.Context, cm *ConversationManager) (ll
 	case err != nil || next.Model == "":
 		return nil, "", err
 	}
-	svc, err := s.llmManager.GetService(next.Model)
-	return svc, next.Model, err
+	// The model as applied, which may be spelled as stored.
+	svc, err := s.llmManager.GetService(applied.Model)
+	return svc, applied.Model, err
 }
 
 // changeSettings applies change to the conversation (see ApplySettings) and
@@ -494,6 +497,11 @@ func (cm *ConversationManager) ApplySettings(ctx context.Context, models []Model
 	to, err := change(from)
 	if err != nil {
 		return from, err
+	}
+	// The model under another of its IDs is no change: it keeps the stored
+	// one, which its loop runs under.
+	if currentModelID(to.Model, models) == currentModelID(from.Model, models) {
+		to.Model = from.Model
 	}
 	to.ToolOverrides = orEmpty(to.ToolOverrides)
 	if to.Profile == from.Profile && to.Edited == from.Edited && to.equal(from.Settings) {

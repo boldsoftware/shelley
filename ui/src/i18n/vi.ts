@@ -310,6 +310,7 @@ export const vi: TranslationKeys = {
   providerSaving: "Đang lưu…",
   removingProvider: "Đang xóa…",
   providerSelectionRequired: "Tài khoản nhà cung cấp này đã bị xóa. Hãy chọn model khác.",
+  modelUnavailable: "{model} không khả dụng. Hãy chọn model khác.",
   searchModels: "Tìm kiếm models",
   recentModels: "Gần đây",
   noModelsFound: "Không tìm thấy model",

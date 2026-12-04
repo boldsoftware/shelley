@@ -308,6 +308,7 @@ export const es: TranslationKeys = {
   providerSaving: "Guardando…",
   removingProvider: "Quitando…",
   providerSelectionRequired: "Se quitó esta cuenta. Elige otro modelo.",
+  modelUnavailable: "{model} no está disponible. Elige otro modelo.",
   searchModels: "Buscar modelos",
   recentModels: "Recientes",
   noModelsFound: "No se encontraron modelos",

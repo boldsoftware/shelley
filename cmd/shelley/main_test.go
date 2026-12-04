@@ -175,7 +175,7 @@ func TestBuildLLMConfigPrefersGeminiKeyOverIntegration(t *testing.T) {
 	oldDiscover := discoverLLMIntegrations
 	discoverLLMIntegrations = func(context.Context, *http.Client, *slog.Logger) modelsources.LLMIntegrationDiscoveryResult {
 		return modelsources.LLMIntegrationDiscoveryResult{Found: true, Integrations: []*modelsources.LLMIntegrationConfig{{
-			Name: "llm", Host: "llm.int.exe.xyz", URL: "https://llm.int.exe.xyz",
+			Name: "llm", Primary: true, Host: "llm.int.exe.xyz", URL: "https://llm.int.exe.xyz",
 			Models: []modelsources.IntegrationModel{{ID: "google/gemini-3.8-flash", Provider: "google", NativeID: "gemini-3.8-flash", APIs: []string{"gemini_generate_content"}}},
 		}}}
 	}
@@ -200,6 +200,29 @@ func TestBuildLLMConfigPrefersGeminiKeyOverIntegration(t *testing.T) {
 		if got := findBuiltModelSource(cfg.Models, "gemini-3.8-flash"); got != tt.want {
 			t.Errorf("GEMINI_API_KEY=%q: gemini-3.8-flash source = %q, want %q", tt.key, got, tt.want)
 		}
+	}
+}
+
+// Only the primary integration serves bare IDs. When llm is attached but its
+// catalog fails, another account's models must not take over its IDs.
+func TestBuildLLMConfigSuffixesNonPrimaryIntegrations(t *testing.T) {
+	oldDiscover := discoverLLMIntegrations
+	discoverLLMIntegrations = func(context.Context, *http.Client, *slog.Logger) modelsources.LLMIntegrationDiscoveryResult {
+		return modelsources.LLMIntegrationDiscoveryResult{Found: true, Integrations: []*modelsources.LLMIntegrationConfig{{
+			Name: "chatgpt-test", Host: "chatgpt-test.int.exe.xyz", URL: "https://chatgpt-test.int.exe.xyz",
+			Models: []modelsources.IntegrationModel{{ID: "openai/gpt-5.5", Provider: "openai", NativeID: "gpt-5.5", APIs: []string{"openai_responses"}}},
+		}}}
+	}
+	t.Cleanup(func() { discoverLLMIntegrations = oldDiscover })
+	for _, key := range []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "FIREWORKS_API_KEY"} {
+		t.Setenv(key, "")
+	}
+	cfg, err := buildLLMConfig(GlobalConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if findBuiltModelSource(cfg.Models, "gpt-5.5") != "" || findBuiltModelSource(cfg.Models, "gpt-5.5@chatgpt-test") == "" {
+		t.Errorf("models = %+v, want only gpt-5.5@chatgpt-test", cfg.Models)
 	}
 }
 
@@ -350,7 +373,7 @@ func TestBuildLLMConfigDefaultModelPrecedence(t *testing.T) {
 func TestModelsCommandDefaultIDMatchesServerVisibility(t *testing.T) {
 	modelList := []models.Built{
 		{ID: "first-ready"},
-		{ID: "configured"},
+		{ID: "configured", Aliases: []string{"configured@llm"}},
 		{ID: "predictable"},
 	}
 	tests := []struct {
@@ -360,6 +383,7 @@ func TestModelsCommandDefaultIDMatchesServerVisibility(t *testing.T) {
 		want            string
 	}{
 		{name: "configured model", configured: "configured", want: "configured"},
+		{name: "configured by former ID", configured: "configured@llm", want: "configured"},
 		{name: "missing configured model", configured: "missing", want: "first-ready"},
 		{name: "predictable hidden normally", configured: "predictable", want: "first-ready"},
 		{name: "predictable only", configured: "configured", predictableOnly: true, want: "predictable"},

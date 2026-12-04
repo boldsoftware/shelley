@@ -16,6 +16,7 @@ import (
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/llm"
 	"shelley.exe.dev/llm/predictable"
+	"shelley.exe.dev/models"
 	"shelley.exe.dev/slug"
 )
 
@@ -211,4 +212,45 @@ func TestContinueAfterRefusalSwitchesModelAndResumes(t *testing.T) {
 	if !foundRefusal {
 		t.Error("refusal error row should remain in the log")
 	}
+}
+
+// Continuing on a model named by its former ID switches to it under its
+// current one.
+func TestContinueAfterRefusalOnAFormerModelID(t *testing.T) {
+	t.Parallel()
+	database, cleanup := setupTestDB(t)
+	t.Cleanup(cleanup)
+	svc := &refuseThenOKService{inner: predictable.NewService()}
+	mgr, err := models.NewManager(&models.Config{Models: []models.Built{
+		{ID: "model-a", Provider: models.ProviderAnthropic, Service: svc},
+		{ID: "model-b", Aliases: []string{"model-b@llm"}, Provider: models.ProviderOpenAI, Service: svc},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svr := NewServer(database, mgr, claudetool.ToolSetConfig{}, slog.New(slog.DiscardHandler), false, "model-a", "")
+	svr.hooksDir = t.TempDir()
+
+	modelA := "model-a"
+	conv, err := database.CreateConversation(t.Context(), nil, true, nil, &modelA, db.ConversationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	postChatModel(t, svr, conv.ConversationID, "please do X", "model-a")
+	waitFor(t, 10*time.Second, func() bool {
+		msgs := listMessages(t, database, conv.ConversationID)
+		return msgs[len(msgs)-1].Type == string(db.MessageTypeError) && !svr.IsAgentWorking(conv.ConversationID)
+	})
+
+	req := httptest.NewRequest("POST", "/api/conversation/"+conv.ConversationID+"/continue", strings.NewReader(`{"model":"model-b@llm"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	svr.handleContinueConversation(w, req, conv.ConversationID)
+	if w.Code != http.StatusAccepted || strings.Contains(w.Body.String(), "not_applicable") {
+		t.Fatalf("continue: %d %s", w.Code, w.Body.String())
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		msgs := listMessages(t, database, conv.ConversationID)
+		return msgs[len(msgs)-1].Type == string(db.MessageTypeAgent)
+	})
 }

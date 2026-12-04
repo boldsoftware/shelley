@@ -7,10 +7,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
+	"shelley.exe.dev/db/generated"
 	"shelley.exe.dev/llm"
 	"shelley.exe.dev/llm/predictable"
 	"shelley.exe.dev/models"
@@ -500,5 +504,104 @@ func TestUpgradeAllMovesOtherConversations(t *testing.T) {
 	}
 	if done, err := s.db.GetSetting(ctx, upgradePromptKey); err != nil || done == "" {
 		t.Fatalf("prompt key = %q, %v", done, err)
+	}
+}
+
+// A conversation saved its model under an ID the model has since lost (it
+// was "@llm" while another integration was primary). Sends still reach that
+// model, and the model list names the old ID so the UI can follow it.
+func TestConversationFindsItsModelByFormerID(t *testing.T) {
+	t.Parallel()
+	database, cleanup := setupTestDB(t)
+	t.Cleanup(cleanup)
+	ps := predictable.NewService()
+	mgr, err := models.NewManager(&models.Config{Models: []models.Built{
+		{ID: "gpt-5.5", Provider: models.ProviderOpenAI, Source: "llm.int.exe.xyz", Service: ps},
+		{
+			ID: "claude-opus-4.7", Aliases: []string{"claude-opus-4.7@llm"},
+			Provider: models.ProviderAnthropic, Source: "llm.int.exe.xyz", Service: ps,
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(database, mgr, claudetool.ToolSetConfig{}, slog.New(slog.DiscardHandler), false, "claude-opus-4.7@llm", "")
+	srv.hooksDir = t.TempDir()
+	mux := http.NewServeMux()
+	srv.RegisterRoutes(mux)
+	ts := httptest.NewServer(srv.tcpHandler(mux))
+	t.Cleanup(ts.Close)
+	e := &profileEnv{t: t, database: database, ps: ps, ts: ts, srv: srv}
+
+	var listed []ModelInfo
+	if err := json.Unmarshal([]byte(e.want(200, "GET", "/api/models", "")), &listed); err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 2 || strings.Join(listed[1].Aliases, ",") != "claude-opus-4.7@llm" {
+		t.Fatalf("models = %+v, want claude-opus-4.7 with its former ID", listed)
+	}
+	if got := srv.effectiveDefaultModel(listed); got != "claude-opus-4.7" {
+		t.Errorf("default model = %q, want the one configured by its former ID", got)
+	}
+
+	cwd, model := t.TempDir(), "claude-opus-4.7@llm"
+	conv, err := database.CreateConversation(t.Context(), nil, true, &cwd, &model, db.ConversationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.want(202, "POST", "/api/conversation/"+conv.ConversationID+"/chat", `{"message":"hello"}`)
+	e.waitTurn(conv.ConversationID, 0)
+
+	// A saved setting (here a switch back, as a profile would make) may name
+	// it by its former ID too.
+	e.want(200, "POST", "/api/conversation/"+conv.ConversationID+"/settings", `{"model":"gpt-5.5"}`)
+	e.want(200, "POST", "/api/conversation/"+conv.ConversationID+"/settings", `{"model":"claude-opus-4.7@llm"}`)
+
+	// A chat started from a profile saved under the former ID, with the
+	// current one as the UI sends it, hasn't edited the profile's settings,
+	// so it keeps following them.
+	e.want(201, "POST", "/api/profiles", `{"name":"Old","model":"claude-opus-4.7@llm"}`)
+	var created struct {
+		ConversationID string `json:"conversation_id"`
+	}
+	body := e.want(201, "POST", "/api/conversations/new", `{"message":"hello","cwd":"`+cwd+`","model":"claude-opus-4.7","conversation_options":{"profile":"Old"}}`)
+	if err := json.Unmarshal([]byte(body), &created); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		return slices.ContainsFunc(listMessages(t, database, created.ConversationID), func(m generated.Message) bool {
+			return m.Type == string(db.MessageTypeAgent)
+		})
+	})
+	fromProfile, err := database.GetConversationByID(t.Context(), created.ConversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts := db.ParseConversationOptions(fromProfile.ConversationOptions); opts.Profile != "Old" || opts.SettingsEdited {
+		t.Errorf("conversation from profile: %+v, want profile Old unedited", opts)
+	}
+
+	// One saved under the former ID with the profile's settings, as before
+	// the rename, keeps following it.
+	old, err := srv.getProfile(t.Context(), "Old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opts db.ConversationOptions
+	ConversationSettings{Profile: old.Name, Settings: old.Settings}.applyTo(&opts)
+	following, err := database.CreateConversation(t.Context(), nil, true, &cwd, &model, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.want(202, "POST", "/api/conversation/"+following.ConversationID+"/chat", `{"message":"hello"}`)
+	waitFor(t, 10*time.Second, func() bool {
+		return slices.ContainsFunc(listMessages(t, database, following.ConversationID), func(m generated.Message) bool {
+			return m.Type == string(db.MessageTypeAgent) || m.Type == string(db.MessageTypeError)
+		})
+	})
+	for _, m := range listMessages(t, database, following.ConversationID) {
+		if m.Type == string(db.MessageTypeError) {
+			t.Errorf("following conversation: %s", *m.LlmData)
+		}
 	}
 }

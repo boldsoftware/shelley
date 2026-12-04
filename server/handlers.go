@@ -2901,15 +2901,18 @@ func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request) {
 
 // ModelInfo represents a model in the API response
 type ModelInfo struct {
-	SourceID     string `json:"source_id,omitempty"`
-	ID           string `json:"id"`
-	DisplayName  string `json:"display_name,omitempty"`
-	Mode         string `json:"mode,omitempty"`
-	Source       string `json:"source,omitempty"`   // Human-readable source (e.g., "exe.dev gateway", "$ANTHROPIC_API_KEY")
-	BaseURL      string `json:"base_url,omitempty"` // Upstream origin (e.g., "https://llm.int.exe.xyz")
-	APIType      string `json:"api_type,omitempty"` // Wire protocol (e.g., "anthropic-messages")
-	APIModelName string `json:"api_model_name,omitempty"`
-	Ready        bool   `json:"ready"`
+	SourceID string `json:"source_id,omitempty"`
+	ID       string `json:"id"`
+	// Aliases are former IDs that still name this model, so clients can
+	// follow a conversation saved under one.
+	Aliases      []string `json:"aliases,omitempty"`
+	DisplayName  string   `json:"display_name,omitempty"`
+	Mode         string   `json:"mode,omitempty"`
+	Source       string   `json:"source,omitempty"`   // Human-readable source (e.g., "exe.dev gateway", "$ANTHROPIC_API_KEY")
+	BaseURL      string   `json:"base_url,omitempty"` // Upstream origin (e.g., "https://llm.int.exe.xyz")
+	APIType      string   `json:"api_type,omitempty"` // Wire protocol (e.g., "anthropic-messages")
+	APIModelName string   `json:"api_model_name,omitempty"`
+	Ready        bool     `json:"ready"`
 	// MaxContextTokens is the models.dev context window (clamped to the
 	// pricing tier, see modelsdev.LookupContextLimit); 0 when unknown.
 	MaxContextTokens int  `json:"max_context_tokens,omitempty"`
@@ -3100,7 +3103,7 @@ func modelCommandSelectsReadyModel(message string, modelList []ModelInfo) bool {
 }
 
 // resolveModelArg matches a /model argument to a ready model id, leniently. In
-// priority order: an exact id; a case/dot-insensitive exact spelling; a unique
+// priority order: an exact or former id; a case/dot-insensitive exact spelling; a unique
 // id prefix; a unique substring match. It returns (id, nil, strong) on a unique
 // match, where strong is true for the exact/normalized/prefix tiers and false
 // for a mere substring match. When several models match a partial it returns
@@ -3117,13 +3120,13 @@ func resolveModelArg(arg string, modelList []ModelInfo) (string, []string, bool)
 		return "", nil, false
 	}
 
+	if m := findModelInfo(strings.TrimSpace(arg), modelList); m != nil && m.Ready {
+		return m.ID, nil, true // an exact or former id wins outright
+	}
 	var exact, prefix, substr []string
 	for _, m := range modelList {
 		if !m.Ready {
 			continue
-		}
-		if m.ID == strings.TrimSpace(arg) {
-			return m.ID, nil, true // exact id wins outright
 		}
 		id := norm(m.ID)
 		switch {
@@ -3153,25 +3156,19 @@ func resolveModelArg(arg string, modelList []ModelInfo) (string, []string, bool)
 // the id itself when the model isn't in the list or has no distinct display
 // name.
 func modelDisplayName(id string, modelList []ModelInfo) string {
-	for _, m := range modelList {
-		if m.ID == id {
-			if m.DisplayName != "" {
-				return m.DisplayName
-			}
-			return m.ID
+	if m := findModelInfo(id, modelList); m != nil {
+		if m.DisplayName != "" {
+			return m.DisplayName
 		}
+		return m.ID
 	}
 	return id
 }
 
 // isReadyModel reports whether id names a model that is present and ready.
 func isReadyModel(id string, modelList []ModelInfo) bool {
-	for _, m := range modelList {
-		if m.ID == id {
-			return m.Ready
-		}
-	}
-	return false
+	m := findModelInfo(id, modelList)
+	return m != nil && m.Ready
 }
 
 // modelCommandStatus builds the human-readable body shown for a bare /model
@@ -3244,6 +3241,7 @@ func (s *Server) getModelList() []ModelInfo {
 			// Add display name and source from model info
 			if modelInfo := s.llmManager.GetModelInfo(id); modelInfo != nil {
 				info.SourceID = modelInfo.SourceID
+				info.Aliases = modelInfo.Aliases
 				info.DisplayName = modelInfo.DisplayName
 				info.Mode = modelInfo.Mode
 				info.Source = modelInfo.Source
@@ -3292,12 +3290,8 @@ func (s *Server) effectiveDefaultModel(modelList []ModelInfo) string {
 	if len(modelList) == 0 {
 		return ""
 	}
-	if s.defaultModel != "" {
-		for _, m := range modelList {
-			if m.ID == s.defaultModel && m.Ready {
-				return s.defaultModel
-			}
-		}
+	if m := findModelInfo(s.defaultModel, modelList); m != nil && m.Ready {
+		return m.ID
 	}
 	for _, m := range modelList {
 		if m.Ready && m.Tier == models.Tier1 {
@@ -4633,9 +4627,20 @@ func (s *Server) startNewGeneration(ctx context.Context, conversationID string) 
 	return conversation, nil
 }
 
+// currentModelID is the ID modelList lists id's model under: id, or the
+// current one for a former ID.
+func currentModelID(id string, modelList []ModelInfo) string {
+	if m := findModelInfo(id, modelList); m != nil {
+		return m.ID
+	}
+	return id
+}
+
+// findModelInfo finds a model by its ID or a former one (an alias, which
+// never matches another model's ID).
 func findModelInfo(id string, models []ModelInfo) *ModelInfo {
 	for i := range models {
-		if models[i].ID == id {
+		if models[i].ID == id || slices.Contains(models[i].Aliases, id) {
 			return &models[i]
 		}
 	}

@@ -305,6 +305,7 @@ export const upgoer5: TranslationKeys = {
   providerSaving: "Saving…",
   removingProvider: "Removing…",
   providerSelectionRequired: "This provider account was removed. Choose another model.",
+  modelUnavailable: "{model} is not here right now. Choose another model.",
   searchModels: "Look for brains",
   recentModels: "Used lately",
   noModelsFound: "No brains found",

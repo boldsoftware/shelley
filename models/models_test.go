@@ -1171,3 +1171,44 @@ func TestManagerAppliesBuiltDefaultReasoningLevel(t *testing.T) {
 		t.Fatalf("unsupported default request sent %s, want default", unsupported.got.Name())
 	}
 }
+
+// A conversation that saved a model's ID before its integration's naming
+// changed still finds the model by it, but an alias never shadows a model
+// that has that ID now, and a refresh replaces the aliases with the catalog.
+func TestManagerFindsModelsByFormerIDs(t *testing.T) {
+	built := func(id string, aliases ...string) Built {
+		return Built{ID: id, Aliases: aliases, Provider: ProviderAnthropic, Source: "llm.int.exe.xyz", Service: &mockLLMService{}}
+	}
+	mgr, err := NewManager(&Config{Models: []Built{built("claude-opus-4.7@llm")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.RefreshBuiltModels([]Built{
+		built("claude-opus-4.7", "claude-opus-4.7@llm", "shared@llm"),
+		built("shared@llm"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := mgr.GetService("claude-opus-4.7@llm"); err != nil {
+		t.Fatalf("GetService by former ID: %v", err)
+	}
+	for id, want := range map[string]string{"claude-opus-4.7@llm": "claude-opus-4.7", "shared@llm": "shared@llm"} {
+		if info := mgr.GetModelInfo(id); info == nil || info.DisplayName != want {
+			t.Errorf("GetModelInfo(%q) = %+v, want %s", id, info, want)
+		}
+	}
+	if info := mgr.GetModelInfo("claude-opus-4.7"); info == nil || strings.Join(info.Aliases, ",") != "claude-opus-4.7@llm" {
+		t.Errorf("aliases = %+v", info)
+	}
+	if got := strings.Join(mgr.GetAvailableModels(), ","); got != "claude-opus-4.7,shared@llm" {
+		t.Errorf("available = %s, want only current IDs", got)
+	}
+
+	if err := mgr.RefreshBuiltModels([]Built{built("other")}); err != nil {
+		t.Fatal(err)
+	}
+	if mgr.HasModel("claude-opus-4.7@llm") {
+		t.Error("alias outlived its model")
+	}
+}

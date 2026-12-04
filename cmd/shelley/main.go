@@ -610,9 +610,10 @@ func setupToolSetConfig(llmProvider claudetool.LLMServiceProvider, llmManager se
 // expose. Sources are evaluated in order; the first to claim a model ID
 // wins:
 //
-//  1. Each discovered exe.dev "llm" integration (sorted by name; when
-//     2+, subsequent integrations get an "@<name>" suffix on their
-//     model IDs so the union of all served models is visible).
+//  1. Each discovered exe.dev "llm" integration (llm first, then by name).
+//     The primary one (llm, or with none attached, the first) serves bare
+//     model IDs; the rest get an "@<name>" suffix, so IDs hold as other
+//     integrations come and go.
 //  2. The exe.dev gateway from shelley.json's llm_gateway, if set and no
 //     exe.dev LLM integration was discovered via reflection. Any non-empty
 //     provider env var overrides the gateway's implicit credential for
@@ -681,9 +682,9 @@ func buildLLMModelSources(ctx context.Context, global GlobalConfig, config shell
 		llmIntegrationFound = discovered.Found
 		integs = discovered.Integrations
 	}
-	for i, integ := range integs {
+	for _, integ := range integs {
 		suffix := ""
-		if len(integs) > 1 && i > 0 {
+		if !integ.Primary {
 			suffix = "@" + integ.Name
 		}
 		src := modelsources.LLMIntegration(integ, suffix)
@@ -732,6 +733,11 @@ func modelsCommandDefaultID(configured string, modelList []models.Built, predict
 	}
 	for _, model := range modelList {
 		if visible(model) && model.ID == configured {
+			return model.ID
+		}
+	}
+	for _, model := range modelList {
+		if visible(model) && slices.Contains(model.Aliases, configured) {
 			return model.ID
 		}
 	}

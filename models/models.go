@@ -118,7 +118,10 @@ func (m Model) Build(baseURL, apiKey string, httpc *http.Client) llm.Service {
 // models database table. The Manager treats built-in and custom models
 // uniformly via this struct.
 type Built struct {
-	ID          string
+	ID string
+	// Aliases are IDs this model had before its integration's naming
+	// changed; lookups by them find it (see modelsources.integrationModelIDs).
+	Aliases     []string
 	DisplayName string
 	Provider    Provider
 	Mode        string
@@ -477,8 +480,10 @@ func Default() Model {
 
 // Manager owns the live set of LLM services for a Shelley server.
 type Manager struct {
-	mu                  sync.RWMutex
-	services            map[string]serviceEntry
+	mu       sync.RWMutex
+	services map[string]serviceEntry
+	// aliases maps built models' former IDs to their current ones.
+	aliases             map[string]string
 	modelOrder          []string
 	transcriptionModels []TranscriptionModel
 	logger              *slog.Logger
@@ -500,6 +505,7 @@ type serviceEntry struct {
 	service         llm.Service
 	provider        Provider
 	modelID         string
+	aliases         []string
 	mode            string
 	source          string
 	displayName     string
@@ -672,6 +678,7 @@ func NewManager(cfg *Config) (*Manager, error) {
 	}
 	m := &Manager{
 		services:            map[string]serviceEntry{},
+		aliases:             map[string]string{},
 		transcriptionModels: append([]TranscriptionModel(nil), cfg.TranscriptionModels...),
 		logger:              logger,
 		db:                  cfg.DB,
@@ -697,6 +704,7 @@ func (m *Manager) registerBuiltModelsLocked(built []Built) {
 			serviceRevision: b.ServiceRevision,
 			provider:        b.Provider,
 			modelID:         b.ID,
+			aliases:         b.Aliases,
 			mode:            b.Mode,
 			source:          b.Source,
 			displayName:     dn,
@@ -710,6 +718,11 @@ func (m *Manager) registerBuiltModelsLocked(built []Built) {
 		}
 		m.services[b.ID] = entry
 		m.modelOrder = append(m.modelOrder, b.ID)
+		for _, alias := range b.Aliases {
+			if _, ok := m.aliases[alias]; !ok {
+				m.aliases[alias] = b.ID
+			}
+		}
 		m.logger.Info("Registered model", "id", b.ID, "source", b.Source)
 	}
 }
@@ -801,6 +814,7 @@ func (m *Manager) RefreshBuiltModels(built []Built) error {
 		}
 	}
 	m.services = map[string]serviceEntry{}
+	m.aliases = map[string]string{}
 	m.modelOrder = nil
 	m.registerBuiltModelsLocked(built)
 	m.loadCustomModelsLocked(dbModels)
@@ -900,7 +914,9 @@ func (m *Manager) HasModel(modelID string) bool {
 
 // ModelInfo contains display name, provider metadata, and release date for a model.
 type ModelInfo struct {
-	SourceID    string
+	SourceID string
+	// Aliases are former IDs that find this model (see Built.Aliases).
+	Aliases     []string
 	DisplayName string
 	Provider    Provider
 	Mode        string
@@ -914,11 +930,24 @@ type ModelInfo struct {
 }
 
 func (m *Manager) GetModelInfo(modelID string) *ModelInfo {
-	entry, err := m.lookupService(modelID)
-	if err != nil {
-		return nil
+	m.mu.RLock()
+	entry, ok := m.lookupListedLocked(modelID)
+	// Only the aliases that find this model: not ones another model has as
+	// its ID, or claimed first.
+	var aliases []string
+	for _, alias := range entry.aliases {
+		if _, taken := m.services[alias]; !taken && m.aliases[alias] == entry.modelID {
+			aliases = append(aliases, alias)
+		}
 	}
-	return &ModelInfo{SourceID: entry.sourceID, DisplayName: entry.displayName, Provider: entry.provider, Mode: entry.mode, Source: entry.source, ReleaseDate: entry.releaseDate, BaseURL: entry.baseURL, APIType: string(entry.apiType), APIModelName: entry.apiModelName}
+	m.mu.RUnlock()
+	if !ok {
+		var err error
+		if entry, err = m.resolveProviderService(modelID); err != nil {
+			return nil
+		}
+	}
+	return &ModelInfo{SourceID: entry.sourceID, Aliases: aliases, DisplayName: entry.displayName, Provider: entry.provider, Mode: entry.mode, Source: entry.source, ReleaseDate: entry.releaseDate, BaseURL: entry.baseURL, APIType: string(entry.apiType), APIModelName: entry.apiModelName}
 }
 
 type reasoningMapping struct {
