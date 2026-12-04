@@ -75,6 +75,12 @@
           <span v-if="effortText && !inline && !triggerLabel" class="model-picker-value-effort"
             >· {{ effortText }}</span
           >
+          <span
+            v-if="knob?.priority && selectedModelObj?.supports_priority"
+            class="model-picker-value-effort"
+          >
+            · {{ t("priorityMode") }}
+          </span>
         </span>
       </slot>
     </template>
@@ -230,6 +236,27 @@
               {{ level.label }}
             </button>
           </div>
+        </section>
+        <section v-if="knob && selectedModelObj?.supports_priority" class="model-picker-section">
+          <div class="model-picker-section-head">
+            <span :id="priorityId">{{ t("priorityMode") }}</span>
+            <button
+              type="button"
+              role="switch"
+              data-testid="model-picker-priority"
+              :aria-labelledby="priorityId"
+              :aria-describedby="`${priorityId}-help`"
+              :aria-checked="knob.priority"
+              :class="['model-picker-effort-pill', { active: knob.priority }]"
+              :disabled="disabled"
+              @click="knob.setPriority(!knob.priority)"
+            >
+              {{ t(knob.priority ? "on" : "off") }}
+            </button>
+          </div>
+          <span :id="`${priorityId}-help`" class="model-picker-section-note">{{
+            t("priorityModeHelp")
+          }}</span>
         </section>
         <template v-if="knob">
           <section class="model-picker-section" data-testid="model-picker-auto-compaction">
@@ -509,6 +536,7 @@ mobileMq.addEventListener("change", onMobileChange);
 onBeforeUnmount(() => mobileMq.removeEventListener("change", onMobileChange));
 const effortLabelId = `model-picker-effort-label-${Math.random().toString(36).slice(2, 8)}`;
 const profileLabelId = `${effortLabelId}-profile`;
+const priorityId = `${effortLabelId}-priority`;
 const compactionLabelId = `${effortLabelId}-compaction`;
 const compactionNoteId = `${compactionLabelId}-note`;
 const conversations = inject(ConversationsListKey);
@@ -898,6 +926,8 @@ function describe(changes: SettingsDifference[]): string {
           return `${labels.value.get(c.from) || c.from} → ${labels.value.get(c.to) || c.to}`;
         case "reasoning":
           return swap("changeReasoning", level(c.from), level(c.to));
+        case "priority":
+          return `${t("priorityMode")}: ${t(c.on ? "on" : "off")}`;
         case "tool":
           return t(c.on ? "changeToolOn" : "changeToolOff").replace(
             "{name}",

@@ -35,6 +35,10 @@
       <span class="msg-modelchange-label">reasoning</span>
       <span class="msg-modelchange-chip">{{ reasoningTo }}</span>
     </span>
+    <span v-if="data.priority_to !== undefined" class="msg-modelchange-group">
+      <span class="msg-modelchange-label">priority</span>
+      <span class="msg-modelchange-chip">{{ data.priority_to ? "on" : "off" }}</span>
+    </span>
     <span v-if="tools.length" class="msg-modelchange-group">
       <span class="msg-modelchange-label">tools</span>
       <span
@@ -74,6 +78,7 @@ interface ModelChangeData {
   from_display?: string;
   to_display?: string;
   reasoning_to?: string;
+  priority_to?: boolean;
   profile_to?: string;
   tools_on?: string[];
   tools_off?: string[];
@@ -122,6 +127,7 @@ const isSwitch = computed(
   () =>
     modelChanged.value ||
     reasoningChanged.value ||
+    data.value.priority_to !== undefined ||
     !!data.value.profile_to ||
     tools.value.length > 0 ||
     !!data.value.compact_nudge_tokens ||

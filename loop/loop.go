@@ -71,6 +71,7 @@ type Config struct {
 	// issues. Per-conversation override; ThinkingLevelDefault means "use the
 	// service default".
 	ThinkingLevel llm.ThinkingLevel
+	Priority      bool
 	// PromptCacheKey overrides provider cache affinity for the loop's main LLM
 	// requests. Tool-initiated LLM calls retain conversation-local affinity.
 	PromptCacheKey string
@@ -145,6 +146,7 @@ type Loop struct {
 	rewriteReply     func(context.Context, llm.Message) (llm.Message, bool)
 	onTurnStart      func()
 	thinkingLevel    llm.ThinkingLevel
+	priority         bool
 	promptCacheKey   string
 	notify           chan struct{} // signaled when a message is queued or retry requested
 	retryPending     bool          // set by Retry() to re-run processLLMRequest with current history
@@ -183,6 +185,7 @@ func NewLoop(config Config) *Loop {
 		rewriteReply:     config.RewriteFinalReply,
 		onTurnStart:      config.OnTurnStart,
 		thinkingLevel:    config.ThinkingLevel,
+		priority:         config.Priority,
 		promptCacheKey:   config.PromptCacheKey,
 		notify:           make(chan struct{}, 1),
 
@@ -406,6 +409,7 @@ func (l *Loop) processLLMRequest(ctx context.Context) error {
 		Tools:          l.tools,
 		CurrentSystem:  l.currentSystem,
 		ThinkingLevel:  thinkingLevel,
+		Priority:       l.priority,
 		PromptCacheKey: l.promptCacheKey,
 		Pending:        l.pending,
 		Hooks:          l.hooks(),

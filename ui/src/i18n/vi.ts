@@ -318,6 +318,8 @@ export const vi: TranslationKeys = {
   showFewerModels: "Ít models hơn",
   manageModelsAction: "Quản lý…",
   closeAction: "Đóng",
+  priorityMode: "Chế độ ưu tiên",
+  priorityModeHelp: "Yêu cầu xử lý nhanh hơn khi có thể. Nhà cung cấp có thể tính thêm phí.",
   effortLabel: "Mức độ suy nghĩ",
   toolsLabel: "Công cụ",
   toolsAtDefaults: "Tất cả mặc định",

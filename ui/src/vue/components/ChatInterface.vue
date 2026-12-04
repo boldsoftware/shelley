@@ -1842,6 +1842,7 @@ function switchConversationThinkingLevel(level: ThinkingLevel) {
 // would drop a legitimate re-pick of the original model made while a previous
 // pick's PUT was still in flight.
 function setSelectedModel(model: string) {
+  if (!models.value.find((m) => m.id === model)?.supports_priority) composerPriority.value = false;
   const rounded = thinkingLevelForModel(model, thinkingLevel.value);
   if (rounded !== thinkingLevel.value) setThinkingLevel(rounded);
   applyModel(model);
@@ -2454,6 +2455,7 @@ const PROFILE_KEY = "shelley.profile";
 const storedProfile = ref(localStorage.getItem(PROFILE_KEY) || "");
 // The profile whose settings the composer took last; the picks made since
 // survive a reload.
+const composerPriority = ref(false);
 const APPLIED_PROFILE_KEY = "shelley.profileApplied";
 const appliedProfile = ref(localStorage.getItem(APPLIED_PROFILE_KEY) || "");
 const composerProject = computed(() => props.composerProject ?? "");
@@ -2470,6 +2472,7 @@ function applyComposerProfile(p: Profile) {
   setSelectedCombination(p.model || serverDefaultModel(), null);
   const model = selectedModel.value;
   setThinkingLevel(thinkingLevelForModel(model, (p.thinking_level || "default") as ThinkingLevel));
+  composerPriority.value = !!p.priority;
   setToolOverrides({ ...p.tool_overrides });
   setCompactNudgeTokens(p.compact_nudge_tokens || DEFAULT_COMPACT_NUDGE_TOKENS);
 }
@@ -2490,6 +2493,9 @@ const conversationLive = computed(
 const composerSettings = computed<Settings>(() => ({
   model: selectedModel.value,
   thinking_level: thinkingLevel.value === "default" ? "" : thinkingLevel.value,
+  priority:
+    composerPriority.value &&
+    !!models.value.find((m) => m.id === selectedModel.value)?.supports_priority,
   tool_overrides: toolOverrides.value,
   // The picker can't leave it unset; 0 is what a profile stores for that.
   compact_nudge_tokens:
@@ -2509,6 +2515,7 @@ const settingsInEffect = computed<{ profile: string; settings: Settings }>(() =>
       settings: {
         model: conv?.model || "",
         thinking_level: opts.thinking_level || "",
+        priority: !!opts.priority,
         tool_overrides: opts.tool_overrides || {},
         compact_nudge_tokens: opts.compact_nudge_tokens || 0,
         idle_compaction_minutes: opts.idle_compaction_minutes || 0,
@@ -2590,6 +2597,11 @@ const knob = computed<SettingsKnob>(() => {
     inProject,
     profile,
     changes: p ? settingsDifferences(p, settings, models.value, availableTools.value) : [],
+    priority: !!settings.priority,
+    setPriority: (on) => {
+      if (conversationLive.value) void changeConversationSettings({ priority: on });
+      else composerPriority.value = on;
+    },
     // Auto compaction has its own section.
     toolChanges: settingsDifferences(
       { ...settings, tool_overrides: {}, compact_nudge_tokens: 0 },
@@ -4207,6 +4219,7 @@ const visibleQueuedGhosts = useVisibleQueuedMessages(() => queuedGhosts.value);
 function buildConversationOptions(): ChatRequest["conversation_options"] {
   const {
     thinking_level,
+    priority,
     tool_overrides,
     compact_nudge_tokens,
     idle_compaction_minutes,
@@ -4216,6 +4229,7 @@ function buildConversationOptions(): ChatRequest["conversation_options"] {
   return {
     profile: composerProfile.value?.name,
     thinking_level,
+    priority,
     tool_overrides: { ...tool_overrides },
     compact_nudge_tokens,
     idle_compaction_minutes,
@@ -4299,7 +4313,11 @@ async function startFirstMessage(prompt: string, skills: string[], keepFoundSecr
       prompt,
       selectedModel.value,
       undefined,
-      { profile: project, thinking_level: composerSettings.value.thinking_level },
+      {
+        profile: project,
+        thinking_level: composerSettings.value.thinking_level,
+        priority: composerSettings.value.priority,
+      },
       skills,
       keepFoundSecrets,
     );

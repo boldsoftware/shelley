@@ -32,6 +32,17 @@ type Service interface {
 	SupportsImages() bool
 }
 
+// PrioritySupporter reports whether a service accepts expedited requests.
+type PrioritySupporter interface {
+	SupportsPriority() bool
+}
+
+// SupportsPriority reports whether s can honor Request.Priority.
+func SupportsPriority(s Service) bool {
+	p, ok := s.(PrioritySupporter)
+	return ok && p.SupportsPriority()
+}
+
 // CacheWarmer refreshes a provider prompt cache by replaying a previously
 // successful request without generating output. Implementations must not
 // execute or return tool calls.
@@ -254,6 +265,8 @@ type Request struct {
 	// ReasoningEffort is an optional provider-verbatim request override used by
 	// custom-model level mappings (for example mapping off to "none").
 	ReasoningEffort string
+	// Priority opts into expedited processing on services that support it.
+	Priority bool `json:",omitempty"`
 	// OnStream is called with each streaming delta as the LLM generates content.
 	// If nil, no streaming callbacks are made. The full response is still returned from Do.
 	OnStream func(StreamDelta) `json:"-"`

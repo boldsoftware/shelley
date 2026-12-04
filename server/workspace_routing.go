@@ -340,7 +340,9 @@ func (s *workspaceService) Do(ctx context.Context, request *llm.Request) (*llm.R
 	return s.Service.Do(ctx, next)
 }
 
-func (s *workspaceService) PatchProfile() string { return llm.PatchProfile(s.Service) }
+func (s *workspaceService) PatchProfile() string   { return llm.PatchProfile(s.Service) }
+func (s *workspaceService) SupportsPriority() bool { return llm.SupportsPriority(s.Service) }
+
 func (s *workspaceService) SupportsReasoning() bool {
 	return llm.SupportsReasoning(s.Service)
 }

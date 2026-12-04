@@ -317,6 +317,9 @@ export const ru: TranslationKeys = {
   showFewerModels: "Меньше моделей",
   manageModelsAction: "Управление…",
   closeAction: "Закрыть",
+  priorityMode: "Приоритетный режим",
+  priorityModeHelp:
+    "Запрашивает ускоренную обработку, если она доступна. Провайдер может взимать дополнительную плату.",
   effortLabel: "Усилие рассуждения",
   toolsLabel: "Инструменты",
   toolsAtDefaults: "Все по умолчанию",

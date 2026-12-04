@@ -2707,6 +2707,7 @@ func (cm *ConversationManager) ensureLoopLocked(service llm.Service, modelID str
 		return cm.isCurrentLoopGeneration(generation)
 	})
 
+	priority := conversationOpts.Priority && llm.SupportsPriority(service)
 	service, err = cm.serviceForLoop(service)
 	if err != nil {
 		cancel()
@@ -2723,6 +2724,7 @@ func (cm *ConversationManager) ensureLoopLocked(service llm.Service, modelID str
 		History:        history,
 		Tools:          toolSet.Tools(),
 		ThinkingLevel:  llm.ParseThinkingLevel(conversationOpts.ThinkingLevel),
+		Priority:       priority,
 		PromptCacheKey: promptCacheKey,
 		RecordMessage: func(ctx context.Context, message llm.Message, messageID string, usage llm.Usage, otherUsage []llm.PurposedUsage) error {
 			// Before recording: recording the turn's end schedules the
@@ -2769,6 +2771,7 @@ func (cm *ConversationManager) ensureLoopLocked(service llm.Service, modelID str
 				return
 			}
 			warm := *req
+			warm.Priority = false
 			warm.OnStream, warm.OnPublicProgress, warm.OnRetry = nil, nil, nil
 			cm.mu.Lock()
 			cm.cacheWarmRequest, cm.cacheWarmService, cm.cacheWarmTail = &warm, service, []llm.Message{}
@@ -3160,6 +3163,7 @@ type ModelChangeUserData struct {
 	To            string `json:"to,omitempty"`
 	ReasoningFrom string `json:"reasoning_from,omitempty"`
 	ReasoningTo   string `json:"reasoning_to,omitempty"`
+	PriorityTo    *bool  `json:"priority_to,omitempty"`
 	// FromDisplay/ToDisplay are the human-friendly model names (e.g. "Claude
 	// Opus 4.8") the UI shows instead of raw ids. Empty when unknown or when
 	// the model didn't change; the UI falls back to From/To.

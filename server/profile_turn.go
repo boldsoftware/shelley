@@ -120,6 +120,7 @@ func (cm *ConversationManager) prepareProfileTurn(ctx context.Context, message l
 	if err != nil {
 		return nil, err
 	}
+	priority := profile.Priority && llm.SupportsPriority(service)
 	service, err = cm.serviceForLoop(service)
 	if err != nil {
 		return nil, err
@@ -148,6 +149,7 @@ func (cm *ConversationManager) prepareProfileTurn(ctx context.Context, message l
 		turn.System = []llm.SystemContent{{Text: prompt.text}}
 		turn.CurrentSystem = nil
 		turn.ThinkingLevel = llm.ParseThinkingLevel(profile.ThinkingLevel)
+		turn.Priority = priority
 		// Keep the conversation's cache warmer on its own model and prompt.
 		turn.Hooks.OnSuccessfulRequest = nil
 		marker, err := cm.db.CreateMessage(ctx, db.CreateMessageParams{

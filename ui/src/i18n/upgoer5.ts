@@ -313,6 +313,8 @@ export const upgoer5: TranslationKeys = {
   showFewerModels: "Fewer brains",
   manageModelsAction: "Set up…",
   closeAction: "Close",
+  priorityMode: "Fast mode",
+  priorityModeHelp: "Asks for faster answers when possible. This may cost more.",
   effortLabel: "How hard to think",
   toolsLabel: "Things it can do",
   toolsAtDefaults: "All as they come",

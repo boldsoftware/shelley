@@ -316,6 +316,8 @@ export const ja: TranslationKeys = {
   showFewerModels: "モデルを減らす",
   manageModelsAction: "管理…",
   closeAction: "閉じる",
+  priorityMode: "優先モード",
+  priorityModeHelp: "利用可能な場合は高速処理をリクエストします。追加料金がかかる場合があります。",
   effortLabel: "思考量",
   toolsLabel: "ツール",
   toolsAtDefaults: "すべて既定",

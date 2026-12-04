@@ -308,6 +308,8 @@ export interface TranslationKeys {
   showFewerModels: string;
   manageModelsAction: string;
   closeAction: string;
+  priorityMode: string;
+  priorityModeHelp: string;
   effortLabel: string;
   toolsLabel: string;
   toolsAtDefaults: string;

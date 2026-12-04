@@ -309,6 +309,8 @@ export const zhCN: TranslationKeys = {
   showFewerModels: "收起模型",
   manageModelsAction: "管理…",
   closeAction: "关闭",
+  priorityMode: "优先模式",
+  priorityModeHelp: "在可用时请求更快的处理。服务提供商可能会收取额外费用。",
   effortLabel: "思考强度",
   toolsLabel: "工具",
   toolsAtDefaults: "全部默认",

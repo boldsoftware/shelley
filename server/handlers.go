@@ -2922,6 +2922,7 @@ type ModelInfo struct {
 	Upgrade           *ModelUpgrade `json:"upgrade,omitempty"`
 	SupportsImages    bool          `json:"supports_images"`
 	SupportsReasoning bool          `json:"supports_reasoning"`
+	SupportsPriority  bool          `json:"supports_priority"`
 	ReasoningLevels   []string      `json:"reasoning_levels,omitempty"`
 	// DefaultReasoningLevel is the reasoning level a conversation gets when it
 	// carries no explicit thinking_level override. Lets the UI label
@@ -3240,7 +3241,7 @@ func (s *Server) getModelList() []ModelInfo {
 				}
 				defaultReasoning = llm.ServiceDefaultReasoningLevel(svc)
 			}
-			info := ModelInfo{ID: id, Ready: err == nil, SupportsImages: supportsImages, SupportsReasoning: supportsReasoning, ReasoningLevels: reasoningLevels, DefaultReasoningLevel: defaultReasoning}
+			info := ModelInfo{ID: id, Ready: err == nil, SupportsImages: supportsImages, SupportsReasoning: supportsReasoning, SupportsPriority: err == nil && llm.SupportsPriority(svc), ReasoningLevels: reasoningLevels, DefaultReasoningLevel: defaultReasoning}
 			// Add display name and source from model info
 			if modelInfo := s.llmManager.GetModelInfo(id); modelInfo != nil {
 				info.SourceID = modelInfo.SourceID

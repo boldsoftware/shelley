@@ -315,6 +315,8 @@ export const en: TranslationKeys = {
   showFewerModels: "Fewer models",
   manageModelsAction: "Manage…",
   closeAction: "Close",
+  priorityMode: "Priority mode",
+  priorityModeHelp: "Requests faster processing when available. Your provider may charge more.",
   effortLabel: "Reasoning effort",
   toolsLabel: "Tools",
   toolsAtDefaults: "All at their defaults",

@@ -70,6 +70,7 @@ type RunConfig struct {
 	Tools         []*llm.Tool
 	System        []llm.SystemContent
 	ThinkingLevel llm.ThinkingLevel
+	Priority      bool
 	// PromptCacheKey, when set, overrides provider prompt-cache affinity for
 	// model requests. Tool-initiated model calls keep the context's key.
 	PromptCacheKey string
@@ -186,6 +187,7 @@ func (l *RunConfig) run(ctx context.Context) error {
 			Tools:            tools,
 			System:           system,
 			ThinkingLevel:    l.ThinkingLevel,
+			Priority:         l.Priority,
 			OnRetry:          onRetry,
 			OnPublicProgress: l.Hooks.OnPublicProgress,
 		}
