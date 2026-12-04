@@ -223,7 +223,7 @@ func TestE2ESkillsPickerMobileMCPDistinct(t *testing.T) {
 }
 
 func TestE2ESkillSourcesAndUnavailablePicker(t *testing.T) {
-	e2e(t, useful(0), skillsPickerSetup+`The skill catalog has a shadowed winner, an ambiguous unavailable name, and an unrelated usable skill. 1. Navigate to /c/skills. 2. Click "Skill source details". 3. The "Skill sources" popover should show "winner", "/local/winner/SKILL.md", "/stock/winner/SKILL.md", and "ambiguous". 4. Close the popover using "Close sources". 5. Fill the input with "/skills ambiguous". 6. The sole option should have aria-disabled="true"; clicking it must not add a skill chip. 7. Fill the input with "/skills usable". 8. Click the sole option. 9. The chip should contain "usable".`, func(s *shelley) {
+	e2e(t, useful(0), skillsPickerSetup+`The skill catalog has a shadowed winner, an ambiguous unavailable name, and an unrelated usable skill. On a wide screen the picker shows the selected skill's source, and its "Other sources" disclosure lists the other paths. 1. Navigate to /c/skills. 2. Fill the input with "/skills winner". 3. The picker's ".skill-picker-detail" should contain "/local/winner/SKILL.md" inside ".skill-source-rows". 4. Click the "Other sources" summary in the picker's ".other-skill-sources". 5. The picker's ".other-skill-sources" should contain "/stock/winner/SKILL.md". 6. Fill the input with "/skills ambiguous". 7. The sole option should have aria-disabled="true" and contain "Unavailable"; clicking it must not add a skill chip. 8. Fill the input with "/skills usable". 9. Click the sole option. 10. The chip should contain "usable".`, func(s *shelley) {
 		s.viewport(1280, 800)
 		s.route("/api/skills", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, map[string]any{"skills": []any{
@@ -237,7 +237,7 @@ func TestE2ESkillSourcesAndUnavailablePicker(t *testing.T) {
 }
 
 func TestE2ESkillSourcesRealCollision(t *testing.T) {
-	e2e(t, useful(0), `A real project override of the stock schedule skill is surfaced to the user. 1. Navigate to /c/collision. 2. The button "Skill source details" should be visible. 3. Click it. 4. The "Skill sources" popover should show "schedule", "In use", "Also found", and ".skills/schedule/SKILL.md". 5. Click "Start a new review chat". 6. The message input should contain "schedule" and "Review these skill sources" as an unsent editable draft.`, func(s *shelley) {
+	e2e(t, useful(0), `A real project override of the stock schedule skill is shown in the skill picker with its other source. 1. Navigate to /c/collision. 2. Fill the message input with "/skills schedule". 3. The picker's ".skill-source-rows" should contain ".skills/schedule/SKILL.md". 4. Click the "Other sources" summary in the picker's ".other-skill-sources". 5. The picker's ".other-skill-sources" should list one path other than ".skills/schedule/SKILL.md" that ends with "schedule/SKILL.md".`, func(s *shelley) {
 		s.viewport(1280, 800)
 		s.write(".skills/schedule/SKILL.md", "---\nname: schedule\ndescription: Local scheduling instructions\n---\nLocal instructions.\n")
 		s.conversation("echo: collision fixture", "collision")

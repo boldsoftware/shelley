@@ -1922,7 +1922,8 @@ async function handleSubmit(e: Event) {
         // Keep edits made during the request, without keeping an already-sent
         // prefix when the user only appended to it.
         const current = message.value;
-        if (!current.startsWith(submittedText)) return;
+        // Chat may have cleared the submitted draft already.
+        if (current && !current.startsWith(submittedText)) return;
         const remaining = current.slice(submittedText.length).replace(/^\n{2,}/, "");
         setMessage(remaining);
         if (!remaining) emit("draft-cleared");

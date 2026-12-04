@@ -1,0 +1,111 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "\"The input\" is the message input [data-testid=\"message-input\"]; \"the picker\" is the skill picker [data-testid=\"skill-picker\"]; its options are its [role=\"option\"] elements; \"the chip\" is [data-testid=\"skill-chip\"]. The skill catalog has a shadowed winner, an ambiguous unavailable name, and an unrelated usable skill. On a wide screen the picker shows the selected skill's source, and its \"Other sources\" disclosure lists the other paths. 1. Navigate to /c/skills. 2. Fill the input with \"/skills winner\". 3. The picker's \".skill-picker-detail\" should contain \"/local/winner/SKILL.md\" inside \".skill-source-rows\". 4. Click the \"Other sources\" summary in the picker's \".other-skill-sources\". 5. The picker's \".other-skill-sources\" should contain \"/stock/winner/SKILL.md\". 6. Fill the input with \"/skills ambiguous\". 7. The sole option should have aria-disabled=\"true\" and contain \"Unavailable\"; clicking it must not add a skill chip. 8. Fill the input with \"/skills usable\". 9. Click the sole option. 10. The chip should contain \"usable\".",
+  "version": 1,
+  "steps": [
+    {
+      "action": "set_viewport",
+      "width": 1280,
+      "height": 800,
+      "scale": 2.75,
+      "mobile": true,
+      "touch": true
+    },
+    {
+      "action": "navigate",
+      "url": "/c/skills"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='message-input']"
+    },
+    {
+      "action": "fill",
+      "selector": "[data-testid='message-input']",
+      "value": "/skills winner"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='skill-picker']"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": "[data-testid='skill-picker'] .skill-picker-detail .skill-source-rows",
+      "text": "/local/winner/SKILL.md"
+    },
+    {
+      "action": "click",
+      "selector": "[data-testid='skill-picker'] .other-skill-sources summary"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": "[data-testid='skill-picker'] .other-skill-sources",
+      "text": "/stock/winner/SKILL.md"
+    },
+    {
+      "action": "fill",
+      "selector": "[data-testid='message-input']",
+      "value": "/skills ambiguous"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='skill-picker'] [role='option']"
+    },
+    {
+      "action": "assert_attribute",
+      "selector": "[data-testid='skill-picker'] [role='option']",
+      "attribute": "aria-disabled",
+      "value": "true"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": "[data-testid='skill-picker'] [role='option']",
+      "text": "Unavailable"
+    },
+    {
+      "action": "hover",
+      "selector": "[data-testid='skill-picker'] [role='option']"
+    },
+    {
+      "action": "mouse_down"
+    },
+    {
+      "action": "mouse_up"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": "[data-testid='skill-chip']"
+    },
+    {
+      "action": "fill",
+      "selector": "[data-testid='message-input']",
+      "value": "/skills usable"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='skill-picker'] [role='option']"
+    },
+    {
+      "action": "click",
+      "selector": "[data-testid='skill-picker'] [role='option']"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='skill-chip']"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": "[data-testid='skill-chip']",
+      "text": "usable"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-04T04:58:50.490624373Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 286662,
+    "output_tokens": 3600,
+    "estimated_cost_usd": 0.22082894999999997,
+    "mode": "generated"
+  }
+}
