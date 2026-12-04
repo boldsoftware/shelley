@@ -99,28 +99,14 @@
 .diff-draft-file-link:hover:not(:disabled) {
   text-decoration: underline;
 }
-.diff-draft-note-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.125rem 0.625rem;
+.diff-draft-note-quote {
   color: var(--text-secondary);
   font-size: var(--font-size-12);
 }
-.diff-draft-note-actions details[open] {
-  flex-basis: 100%;
-}
-.diff-draft-note-actions summary {
+.diff-draft-note-quote summary {
   cursor: pointer;
 }
-.diff-draft-review article .btn-text {
-  padding: 0.125rem 0;
-  font: inherit;
-  color: inherit;
-}
-.diff-draft-review article .btn-text:hover:not(:disabled) {
-  color: var(--user-message-text);
-}
+
 .diff-draft-review-location,
 .diff-draft-review p,
 .diff-draft-review pre,
@@ -128,15 +114,12 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.diff-draft-review textarea {
-  display: block;
-  resize: vertical;
-  width: 100%;
-  color: inherit;
-  background: var(--bg-secondary);
-}
+
 .diff-draft-review footer {
-  text-align: right;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 0.5rem;
   border-top: 1px solid var(--border);
 }
 @media (min-width: 768px) {
@@ -189,6 +172,9 @@
   padding: 7px 8px 7px 26px;
 }
 .diff-draft-inline {
+  /* Monaco's text layer otherwise catches clicks over the view zone. */
+  position: relative;
+  z-index: 1;
   padding: 7px 9px;
   border-inline-start: 2px solid var(--blue-text);
   color: var(--text-primary);
@@ -202,4 +188,9 @@
   font-size: var(--font-size-11);
   letter-spacing: 0.025em;
   color: var(--text-secondary);
+}
+
+.diff-draft-inline .btn-text {
+  padding: 0.125rem 0.5rem 0.125rem 0;
+  font-size: var(--font-size-12);
 }

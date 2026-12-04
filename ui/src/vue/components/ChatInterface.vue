@@ -882,6 +882,8 @@
 
       :review-open="diffDraftReviewOpen"
       @save-review-comment="saveDiffDraftNote"
+      @edit-review-comment="editDiffDraftNote"
+
       @open-review="openDiffDraftReview"
       @cwd-change="selectReviewCheckout"
     />
@@ -894,32 +896,28 @@
         </div>
         <button class="btn-text" type="button" aria-label="Close draft review" autofocus @click="diffDraftDialog?.close()">×</button>
       </header>
-      <div class="diff-draft-review-notes" :inert="diffDraftSending">
-        <p v-if="!diffDraftNotes.length">Select a line in a diff to save a comment here.</p>
+      <div class="diff-draft-review-notes">
+        <p v-if="!diffDraftNotes.length">Select a line in a diff to add a comment to the chat draft.</p>
         <article v-for="note in diffDraftNotes" :key="note.id">
           <div class="diff-draft-review-location">
-            <button class="diff-draft-file-link" type="button" :disabled="diffDraftSending" @click="openDiffDraftFile(note)">{{ draftCommentLocation(note) }}</button>
-            <small :title="`${note.machine}:${note.root}`">{{ note.machine === "local" ? "" : `${note.machine} · ` }}{{ note.root.split("/").filter(Boolean).at(-1) || note.root }}</small>
+            <button class="diff-draft-file-link" type="button" @click="openDiffDraftFile(note)">{{ draftCommentLocation(note) }}</button>
+            <small :title="`${note.machine}:${note.root}`">{{ note.machine && note.machine !== "local" ? `${note.machine} · ` : "" }}{{ note.root.split("/").filter(Boolean).at(-1) || note.root }}</small>
           </div>
-          <form v-if="editingDiffDraftId === note.id" @submit.prevent="applyDiffDraftEdit(note)">
-            <textarea v-model="diffDraftEdit" aria-label="Edit draft comment" rows="3" />
-            <button class="btn-text" type="submit" :disabled="!diffDraftEdit.trim()">Save</button>
-            <button class="btn-text" type="button" @click="editingDiffDraftId = null">Cancel</button>
-          </form>
-          <template v-else>
-            <p>{{ note.text }}</p>
-            <div class="diff-draft-note-actions">
-              <details v-if="note.quote"><summary>Quote</summary><pre>{{ note.quote }}</pre></details>
-              <button class="btn-text" type="button" @click="editingDiffDraftId = note.id; diffDraftEdit = note.text">Edit</button>
-              <button class="btn-text" type="button" @click="diffDraftNotes = diffDraftNotes.filter((item) => item.id !== note.id)">Remove</button>
-            </div>
-          </template>
+          <p>{{ note.text }}</p>
+          <details v-if="note.quote || note.context" class="diff-draft-note-quote">
+            <summary>{{ note.context ? "Code context" : "Quote" }}</summary>
+            <pre>{{ [note.quote, note.context].filter(Boolean).join("\n\n") }}</pre>
+          </details>
         </article>
       </div>
       <footer>
-        <p v-if="diffDraftSendError" class="text-error" role="alert">{{ diffDraftSendError }}</p>
-        <button class="diff-viewer-btn diff-viewer-btn-secondary" type="button" :disabled="!diffDraftNotes.length || diffDraftSending" @click="resetDiffDraftComments">Reset comments</button>
-        <button class="diff-viewer-btn diff-viewer-btn-primary" type="button" :disabled="!diffDraftNotes.length || editingDiffDraftId !== null || sending || diffDraftSending" @click="onDiffReviewToChat">{{ diffDraftSending ? "Sending…" : "Send to Chat" }}</button>
+        <small id="diff-draft-next-step">Edit your comments in the chat input before sending.</small>
+        <button
+          class="diff-viewer-btn diff-viewer-btn-primary"
+          type="button"
+          aria-describedby="diff-draft-next-step"
+          @click="goToChatDraft"
+        >Go to chat draft</button>
       </footer>
     </dialog>
 
@@ -1128,7 +1126,16 @@ import MarkdownDocModal from "./MarkdownDocModal.vue";
 import GitGraphViewer from "./GitGraphViewer.vue";
 import DiffReviewButton from "./DiffReviewButton.vue";
 import "./draftDiffReview.css";
-import { type DraftDiffComment, type NewDraftDiffComment, draftCommentLocation, formatDraftDiffReview } from "./draftDiffReview";
+import {
+  type DraftDiffComment,
+  type NewDraftDiffComment,
+  draftCommentLocation,
+  editDraftDiffComment,
+  formatDraftDiffComment,
+  hasDraftDiffComments,
+  readDraftDiffComments,
+
+} from "./draftDiffReview";
 import AgentsMdEditorModal from "./AgentsMdEditorModal.vue";
 import TerminalPanel from "./TerminalPanel.vue";
 import VersionChecker from "./VersionChecker.vue";
@@ -1928,15 +1935,18 @@ const reviewCheckout = ref<string | undefined>(undefined);
 const reviewWorkspaceCwd = ref("");
 const reviewMachine = ref<MachineTarget>({});
 const diffCommentText = ref("");
-const diffDraftNotes = ref<DraftDiffComment[]>([]);
+const composerWithDiffComments = shallowRef("");
+const diffDraftNotes = computed(() =>
+  showDiffViewer.value || showGitGraph.value || diffDraftReviewOpen.value
+    ? readDraftDiffComments(composerWithDiffComments.value)
+    : [],
+);
 const diffDraftDialog = ref<HTMLDialogElement | null>(null);
 const diffDraftReviewOpen = ref(false);
-const diffDraftSending = ref(false);
-const diffDraftSendError = ref("");
-const editingDiffDraftId = ref<number | null>(null);
-const diffDraftEdit = ref("");
 
-let nextDiffDraftId = 0;
+
+
+
 // The image being annotated, if any (module state so any image in the message
 // tree can open the view without prop drilling).
 const imageCommentTarget = useImageCommentTarget();
@@ -5189,7 +5199,7 @@ let composerChanges = 0;
 function seedComposer(value: string, saved = value) {
   composerChanges++;
   draftText = saved;
-  composerText = value;
+  handleTextChange(value);
   draftSeed.value = { value, saved };
   reportComposer(saved);
 }
@@ -5206,7 +5216,7 @@ function appendToComposer(text: string, autosave = true) {
   const value = composerText ? `${composerText}\n\n${text}` : text;
   if (autosave && composerText === draftText) {
     handleDraftChange(value);
-    composerText = value;
+    handleTextChange(value);
     draftSeed.value = { value, saved: value };
     return;
   }
@@ -5386,6 +5396,7 @@ function handleDraftChange(value: string, autosave = true) {
 }
 function handleTextChange(value: string) {
   composerText = value;
+  composerWithDiffComments.value = hasDraftDiffComments(value) ? value : "";
 }
 function handleDraftSendStarted() {
   draftAutosave.cancel();
@@ -5405,7 +5416,7 @@ async function sendFromComposer(message: string, skills: string[] = [], keepFoun
 }
 function handleDraftCleared() {
   draftText = "";
-  composerText = "";
+  handleTextChange("");
   lastSeededValue = "";
   // Draft is gone (sent or deleted): drop the local mirror so a later visit
   // doesn't resurrect it. Clear both the live id and the `null` new-view slot.
@@ -5569,7 +5580,6 @@ watch(() => props.conversationId, (id, previousId) => {
     }
     return;
   }
-  diffDraftNotes.value = [];
   diffDraftDialog.value?.close();
   if (id && id === reviewMachine.value.conversationId) return;
   showDiffViewer.value = false;
@@ -5592,7 +5602,22 @@ function onDiffViewerClose() {
 }
 
 function saveDiffDraftNote(note: NewDraftDiffComment) {
-  diffDraftNotes.value.push({ ...note, id: ++nextDiffDraftId });
+  const block = formatDraftDiffComment(note);
+  const separator = composerText && !composerText.endsWith("\n\n")
+    ? (composerText.endsWith("\n") ? "\n" : "\n\n") : "";
+  updateDiffReviewInComposer(composerText + separator + block);
+}
+
+function editDiffDraftNote(note: DraftDiffComment, text: string) {
+  updateDiffReviewInComposer(editDraftDiffComment(composerText, note, text));
+}
+
+function updateDiffReviewInComposer(value: string) {
+  if (value === composerText) return;
+  // Like pasted text, quoted source must pass the composer's secret check
+  // before the normal draft autosave writes it.
+  untouchedAppend = null;
+  seedComposer(value, draftText);
 }
 
 function openDiffDraftReview(event: MouseEvent) {
@@ -5603,7 +5628,7 @@ function openDiffDraftReview(event: MouseEvent) {
   dialog.style.setProperty("--review-top", `${rect.bottom + 6}px`);
   dialog.style.setProperty("--review-left", `${rect.left}px`);
 
-  diffDraftSendError.value = "";
+
   dialog.showModal();
   diffDraftReviewOpen.value = true;
 }
@@ -5618,20 +5643,14 @@ function dismissDiffDraftBackdrop(event: MouseEvent) {
 
 function onDiffDraftClose() {
   diffDraftReviewOpen.value = false;
-  editingDiffDraftId.value = null;
 }
 
-function applyDiffDraftEdit(note: DraftDiffComment) {
-  if (!diffDraftEdit.value.trim()) return;
-  note.text = diffDraftEdit.value.trim();
-  editingDiffDraftId.value = null;
-}
-
-function resetDiffDraftComments() {
-  diffDraftNotes.value = [];
-  editingDiffDraftId.value = null;
-  diffDraftEdit.value = "";
-  diffDraftSendError.value = "";
+function goToChatDraft() {
+  diffDraftDialog.value?.close();
+  showGitGraph.value = false;
+  returnToDiffFromGraph.value = false;
+  onDiffViewerClose();
+  void nextTick(focusMessageInput);
 }
 
 function openDiffDraftFile(note: DraftDiffComment) {
@@ -5639,26 +5658,6 @@ function openDiffDraftFile(note: DraftDiffComment) {
   onGitGraphOpenDiff(note.diff, { gitRoot: note.root, machine: note.machine }, note.path, note.to);
 }
 
-async function onDiffReviewToChat() {
-  const text = formatDraftDiffReview(diffDraftNotes.value);
-  if (!text || sending.value || diffDraftSending.value) return;
-  const notes = diffDraftNotes.value;
-  diffDraftSendError.value = "";
-  diffDraftSending.value = true;
-  try {
-    await sendMessage(text, [], false, false);
-    if (diffDraftNotes.value !== notes) return;
-    diffDraftDialog.value?.close();
-    diffDraftNotes.value = [];
-    showGitGraph.value = false;
-    returnToDiffFromGraph.value = false;
-    onDiffViewerClose();
-  } catch (err) {
-    diffDraftSendError.value = err instanceof Error ? err.message : "Couldn’t send the review.";
-  } finally {
-    diffDraftSending.value = false;
-  }
-}
 
 function onOpenGitGraphFromDiff() {
   rememberDiffSelection();

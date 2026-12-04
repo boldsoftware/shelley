@@ -628,11 +628,11 @@ func TestE2EReviewRecordingKeepsCommentReviewSeparate(t *testing.T) {
 1. Navigate to /new?{{QUERY}} and wait for the commit message.
 2. Click the start button; the stop button should become visible.
 3. Comment on the commit message.
-4. The comment does not enter the composer or create a conversation: eval document.querySelector('[data-testid="message-input"]').value should return exactly ""; call "drafts" should return exactly "0". There is a button with accessible name exactly "Open draft review, 1 comment".
+4. The comment is saved into the composer and nothing is sent: eval document.querySelector('[data-testid="message-input"]').value should contain "> Diff comment:" and "Keep the old name.". There is a button with accessible name exactly "Open draft review, 1 comment". No ".message-user" was added, and no recording was sent.
 5. Wait for the clock to start, then click the stop button. data-testid "review-recording-error" should contain "unavailable". Call "drafts" should return exactly "1".
 6. Call "accept chats", then click data-testid "review-recording-send". It is sent.
 7. Both attempts went to the page's draft, and no other was made: call "chats" should return exactly ["/api/conversation/{{DRAFT_ID}}/chat","/api/conversation/{{DRAFT_ID}}/chat"], and call "drafts" still exactly "1".
-8. ".conversation-item[data-conversation-id='{{DRAFT_ID}}']" should have class "active" (eval classList.contains("active"), expect true), and the message input's value should still be empty. Click the button with accessible name exactly "Open draft review, 1 comment". The open dialog ".diff-draft-review[open]" has exactly one article containing "Keep the old name.". Call "chats" still returns exactly ["/api/conversation/{{DRAFT_ID}}/chat","/api/conversation/{{DRAFT_ID}}/chat"]: the comment has not been sent with the recording.`, func(s *shelley) {
+8. ".conversation-item[data-conversation-id='{{DRAFT_ID}}']" should have class "active" (eval classList.contains("active"), expect true), and the message input's value should still contain "Keep the old name." and not the recording's transcript. Click the button with accessible name exactly "Open draft review, 1 comment". The open dialog ".diff-draft-review[open]" has exactly one article containing "Keep the old name.". Call "chats" still returns exactly ["/api/conversation/{{DRAFT_ID}}/chat","/api/conversation/{{DRAFT_ID}}/chat"]: the comment has not been sent with the recording.`, func(s *shelley) {
 		rv := newReview(s, true)
 		rv.routeDrafts()
 		var accept atomic.Bool
@@ -653,10 +653,10 @@ func TestE2EReviewRecordingKeepsCommentReviewSeparate(t *testing.T) {
 }
 
 func TestE2EReviewRecordingReloadKeepsComposerDraft(t *testing.T) {
-	e2e(t, useful(0), `A reload mid-recording still sends it to the composer's draft, without putting a saved review comment in that composer. Use condition waits, never sleep steps. `+reviewTerms+reviewCommitMessage+reviewQuery+reviewSent+reviewTick+reviewComment+`Call "drafts" counts the drafts the page made (POST /api/conversations/draft) and makes {{DRAFT_ID}} the first one's id; call "chats" returns the JSON list of the paths chat requests went to. Perform the steps in order.
+	e2e(t, useful(0), `A reload mid-recording still sends it to the composer's draft after a review comment is appended to the composer. Use condition waits, never sleep steps. `+reviewTerms+reviewCommitMessage+reviewQuery+reviewSent+reviewTick+reviewComment+`Call "drafts" counts the drafts the page made (POST /api/conversations/draft) and makes {{DRAFT_ID}} the first one's id; call "chats" returns the JSON list of the paths chat requests went to. Perform the steps in order.
 1. Navigate to /new. Fill the message input (data-testid "message-input") with "Unrelated composer draft". Call "drafts" until it returns exactly "1"; the URL should end with "/c/{{DRAFT_ID}}". Navigate to /c/{{DRAFT_ID}}?{{QUERY}} and wait for the commit message.
 2. Click the start button; the stop button should become visible. Wait for the clock to start.
-3. Comment on the commit message. The message input's value is still exactly "Unrelated composer draft". Call "drafts" should return exactly "1".
+3. Comment on the commit message. Use an eval expecting true to check that the value of [data-testid="message-input"] starts with "Unrelated composer draft" and contains a "> Diff comment:" block quoting "Rename value20" with the reply "Keep the old name.". Call "drafts" should return exactly "1".
 4. The saved recording names the draft while it is still recording: this eval should come to return exactly ["{{DRAFT_ID}}"]:
 new Promise((resolve, reject) => { const open = indexedDB.open("shelley-review-recordings"); open.onerror = () => reject(open.error); open.onsuccess = () => { const all = open.result.transaction("sessions").objectStore("sessions").getAll(); all.onsuccess = () => { open.result.close(); resolve(JSON.stringify(all.result.map((session) => session.conversationId))); }; }; })
 5. Without stopping, navigate to /c/{{DRAFT_ID}}?{{QUERY}}. data-testid "review-recording-pending" should contain "Unsent recording".

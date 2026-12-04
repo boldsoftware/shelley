@@ -18,12 +18,12 @@
     ref="dialogRef"
     class="diff-viewer-comment-dialog"
     role="dialog"
-    :aria-label="`Add Comment (${where})`"
+    :aria-label="`${title ?? 'Add Comment'} (${where})`"
     :class="{ 'is-dragged': dialogPos }"
     :style="dialogPos ? { top: `${dialogPos.top}px`, left: `${dialogPos.left}px` } : undefined"
   >
     <h4 class="diff-viewer-comment-dialog-handle" @mousedown="startDialogDrag">
-      <span>Add Comment ({{ where }})</span>
+      <span>{{ title ?? "Add Comment" }} ({{ where }})</span>
     </h4>
     <pre v-if="quoted" class="diff-viewer-selected-text">{{ quoted }}</pre>
     <textarea
@@ -52,6 +52,7 @@
 import { onMounted, onUnmounted, ref } from "vue";
 
 const props = defineProps<{
+  title?: string;
   submitLabel?: string;
   /** What is being commented on, e.g. "Line 12, new" or "a 300x180 region". */
   where: string;

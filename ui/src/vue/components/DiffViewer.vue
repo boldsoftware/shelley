@@ -609,7 +609,17 @@
 
       <!-- Comment dialog -->
       <CommentDialog
-        v-if="showCommentDialog"
+        v-if="editingReviewComment"
+        v-model:text="editingReviewComment.text"
+        title="Edit Comment"
+        :where="draftCommentLocation(editingReviewComment.note)"
+        :quoted="editingReviewComment.note.quote"
+        submit-label="Save Comment"
+        @submit="saveReviewCommentEdit"
+        @cancel="editingReviewComment = null"
+      />
+      <CommentDialog
+        v-else-if="showCommentDialog"
         :key="commentDialogOpens"
         v-model:text="commentText"
         :where="lineCommentLabel(showCommentDialog, true)"
@@ -649,7 +659,7 @@ import {
   truncateWithEllipsis,
   useMonacoComments,
 } from "../composables/monacoComments";
-import { type DraftDiffComment, type NewDraftDiffComment, mountDraftDiffComments } from "./draftDiffReview";
+import { draftCommentLocation, draftDiffContext, type DraftDiffComment, type NewDraftDiffComment, matchesDraftDiffLines, mountDraftDiffComments } from "./draftDiffReview";
 import DiffReviewButton from "./DiffReviewButton.vue";
 import VimToggle from "./VimToggle.vue";
 import CommentDialog from "./CommentDialog.vue";
@@ -712,6 +722,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: "close"): void;
   (e: "save-review-comment", note: NewDraftDiffComment): void;
+  (e: "edit-review-comment", note: DraftDiffComment, text: string): void;
+
   (e: "open-review", event: MouseEvent): void;
   (e: "open-git-graph"): void;
   (e: "cwd-change", cwd: string, machine?: string): void;
@@ -888,6 +900,16 @@ let splitViewRatioVal = 0.5;
 let scheduleSaveFn: (() => void) | null = null;
 
 // Shared comment-mode UX (click-to-comment, selection prompt, dialog state).
+const editingReviewComment = ref<{ note: DraftDiffComment; text: string } | null>(null);
+watch([selectedFile, selectedDiff, selectedTo, () => props.isOpen], () => {
+  editingReviewComment.value = null;
+});
+function saveReviewCommentEdit() {
+  const edit = editingReviewComment.value;
+  if (!edit?.text.trim()) return;
+  emit("edit-review-comment", edit.note, edit.text.trim());
+  editingReviewComment.value = null;
+}
 const {
   showCommentDialog,
   commentDialogOpens,
@@ -1075,11 +1097,13 @@ function emitComment() {
   const snapshot = target.side === "left" ? fd.oldContent : fd.newContent;
   const line = target.startLine ?? target.line;
   const endLine = target.endLine ?? target.line;
-  const quote = target.selectedText ?? snapshot.split("\n").slice(line - 1, endLine).join("\n");
+  const quote = snapshot.split("\n").slice(line - 1, endLine).join("\n");
   emit("save-review-comment", {
-    cwd: props.cwd, root: repo.gitRoot, machine: repo.machine, diff, to: selectedTo.value,
-    path: fd.path, side: target.side, line, endLine, snapshot,
+    root: repo.gitRoot, machine: repo.machine, diff, to: selectedTo.value,
+    path: fd.path, side: target.side, line, endLine,
     quote: target.highlight ? `${quote}\n${highlightQuote(target.highlight)}` : quote,
+    context: isCommitMessageFile(fd.path) ? undefined
+      : draftDiffContext(fd, diffEditor?.getLineChanges(), target.side, line, endLine),
     text: commentText.value.trim(),
   });
 }
@@ -1483,7 +1507,7 @@ watch(
   { flush: "post" },
 );
 
-// Keep notes in the review even when their original file snapshot no longer matches.
+// Keep notes in the review even when the quoted lines no longer match.
 watch(
   [() => props.reviewNotes, fileDiff, modifiedEditor, checkout, () => props.isOpen],
   (_, __, onCleanup) => {
@@ -1493,14 +1517,20 @@ watch(
       note.root === checkout.value?.gitRoot && note.machine === checkout.value?.machine &&
       note.diff === selectedDiff.value && note.to === selectedTo.value && note.path === fd.path,
     );
+    const edit = (note: DraftDiffComment) => {
+      if (!recordingLocked.value && !showCommentDialog.value) {
+        editingReviewComment.value = { note, text: note.text };
+      }
+    };
     const cleanups = [
-      mountDraftDiffComments(diffEditor.getModifiedEditor(), notes.filter((note) => note.side === "right" && note.snapshot === fd.newContent)),
-      mountDraftDiffComments(diffEditor.getOriginalEditor(), notes.filter((note) => note.side === "left" && note.snapshot === fd.oldContent)),
+      mountDraftDiffComments(diffEditor.getModifiedEditor(), notes.filter((note) => note.side === "right" && matchesDraftDiffLines(note, fd.newContent)), edit),
+      mountDraftDiffComments(diffEditor.getOriginalEditor(), notes.filter((note) => note.side === "left" && matchesDraftDiffLines(note, fd.oldContent)), edit),
     ];
     onCleanup(() => cleanups.forEach((cleanup) => cleanup()));
   },
   { deep: true, flush: "post" },
 );
+
 
 function revealHighlight(line: number) {
   if (!diffEditor) return;
@@ -1876,6 +1906,14 @@ watch(
 // --- Keyboard shortcuts (capture phase) ---
 function handleKeyDown(e: KeyboardEvent) {
   if (props.reviewOpen) return;
+  if (editingReviewComment.value) {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      editingReviewComment.value = null;
+    }
+    return;
+  }
+
   if (e.key === "Escape") {
     // If Monaco's find widget is open, let Monaco close it.
     const findWidget = editorContainerRef.value?.querySelector(".find-widget.visible");

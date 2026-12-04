@@ -1900,7 +1900,8 @@ async function handleSubmit(e: Event) {
   if (canSubmit.value) {
     if (openTerminalIfRequested(composerDispatch(message.value))) return;
 
-    const messageToSend = composeMessageWithAttachments(message.value);
+    const submittedText = message.value;
+    const messageToSend = composeMessageWithAttachments(submittedText);
     const keep = keepFoundSecrets(message.value);
     const attachmentSession = activeAttachmentSession;
     // Pause autosave before awaiting onSend so a trailing PUT can't race the
@@ -1918,8 +1919,13 @@ async function handleSubmit(e: Event) {
       guardComposerClear(origin, composerOrigin, () => {
         selectedSkills.value = [];
         invalidateSkills();
-        setMessage("");
-        emit("draft-cleared");
+        // Keep edits made during the request, without keeping an already-sent
+        // prefix when the user only appended to it.
+        const current = message.value;
+        if (!current.startsWith(submittedText)) return;
+        const remaining = current.slice(submittedText.length).replace(/^\n{2,}/, "");
+        setMessage(remaining);
+        if (!remaining) emit("draft-cleared");
       });
     } catch {
       // Keep the message on error so user can retry.
