@@ -129,6 +129,7 @@ export interface NotificationEventForTS {
   conversation_id: string;
   timestamp: string;
   payload?: any;
+  sequence_id?: number;
 }
 
 export interface StreamResponseForTS {

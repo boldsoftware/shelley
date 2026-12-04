@@ -129,9 +129,9 @@ func TestE2ESkillsPickerChoosingAddsChip(t *testing.T) {
 			var sent []string
 			for _, req := range s.requestLog()[from:] {
 				method, uri, _ := strings.Cut(req, " ")
-				// The activity heartbeat, the read receipt and the debounced
-				// secret check of the composer's text are not sends.
-				if method == "POST" && !strings.HasSuffix(uri, "/api/activity") && !strings.HasSuffix(uri, "/read") && !strings.HasSuffix(uri, "/api/secrets/detect") {
+				// The activity heartbeat, the read and seen receipts and the
+				// debounced secret check of the composer's text are not sends.
+				if method == "POST" && !strings.HasSuffix(uri, "/api/activity") && !strings.HasSuffix(uri, "/read") && !strings.HasSuffix(uri, "/seen") && !strings.HasSuffix(uri, "/api/secrets/detect") {
 					sent = append(sent, uri)
 				}
 			}

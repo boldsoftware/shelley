@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/llm"
@@ -53,10 +54,12 @@ func TestNotificationDeliveryDoesNotDelayCompletion(t *testing.T) {
 			t.Fatal("completion blocked on notification delivery")
 		}
 		stream, ok := next()
-		if !ok || stream.NotificationEvent == nil || stream.NotificationEvent.ConversationID != conv.ConversationID ||
+		if !ok || stream.NotificationEvent == nil || stream.NotificationEvent.ConversationID != conv.ConversationID || stream.NotificationEvent.SequenceID != 1 ||
 			stream.ConversationState == nil || stream.ConversationState.Working {
 			t.Fatalf("completion event = %+v, ok=%v", stream, ok)
 		}
+		time.Sleep(turnSeenGrace) // unseen
+		synctest.Wait()
 		select {
 		case event := <-started:
 			payload := event.Payload.(notifications.AgentDonePayload)

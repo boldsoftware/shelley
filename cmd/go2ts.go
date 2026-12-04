@@ -179,6 +179,7 @@ type notificationEventForTS struct {
 	ConversationID string                  `json:"conversation_id"`
 	Timestamp      string                  `json:"timestamp"`
 	Payload        any                     `json:"payload,omitempty"`
+	SequenceID     int64                   `json:"sequence_id,omitempty"`
 }
 
 type hookHealthStatusForTS struct {

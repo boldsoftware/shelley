@@ -10,6 +10,10 @@ SELECT COALESCE(MAX(sequence_id), 0) + 1
 FROM messages 
 WHERE conversation_id = ?;
 
+-- name: GetMaxSequenceID :one
+SELECT CAST(COALESCE(MAX(sequence_id), 0) AS INTEGER) FROM messages
+WHERE conversation_id = ?;
+
 -- name: GetMaxSequenceIDsForAllConversations :many
 SELECT conversation_id, CAST(COALESCE(MAX(sequence_id), 0) AS INTEGER) AS max_sequence_id
 FROM messages

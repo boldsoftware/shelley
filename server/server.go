@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/http/pprof"
@@ -453,9 +454,12 @@ type Server struct {
 	exeNotifyOnce     sync.Once
 	exeNotifyDetected bool
 	// exePushed holds the conversations pushed through the notify gateway
-	// since their last clear (guarded by mu; nil until the first push); see
-	// clearExePushes.
-	exePushed map[string]bool
+	// since their last clear, with the turn end's sequence_id (guarded by
+	// mu); see seeTurnEnd.
+	exePushed map[string]int64
+	// heldTurnEnds holds the turn ends whose pushes wait for a client to see
+	// them (guarded by mu); see holdTurnEnd.
+	heldTurnEnds map[string]*heldTurnEnd
 	// hookClient, if set, sends end-of-turn hooks and push clears instead of
 	// http.DefaultClient (see hookHTTPClient).
 	hookClient *http.Client
@@ -563,6 +567,8 @@ func NewServer(database *db.DB, llmManager LLMProvider, toolSetConfig claudetool
 		stoppedParents:        make(map[string]bool),
 		stoppingParents:       make(map[string]bool),
 		owedTurnEnds:          make(map[string]owedTurnEnd),
+		exePushed:             make(map[string]int64),
+		heldTurnEnds:          make(map[string]*heldTurnEnd),
 		deletingConversations: make(map[string]bool),
 		logger:                logger,
 		predictableOnly:       predictableOnly,
@@ -2073,8 +2079,9 @@ func (s *Server) dropOwedTurnEnd(conversationID string, owed owedTurnEnd) bool {
 	return true
 }
 
-// sendTurnEnd sends conv's end-of-turn notifications: to notification
-// channels, end-of-turn hooks, and the hooks directory. It returns the event.
+// sendTurnEnd sends conv's end-of-turn notifications: to the hooks
+// directory now, and to notification channels and end-of-turn hooks unless a
+// client sees the turn end first (see holdTurnEnd). It returns the event.
 func (s *Server) sendTurnEnd(ctx context.Context, conv *generated.Conversation, model string) *notifications.Event {
 	// From conv, not the manager: an owed turn end may settle after the
 	// manager was cleaned up.
@@ -2104,16 +2111,31 @@ func (s *Server) sendTurnEnd(ctx context.Context, conv *generated.Conversation, 
 	if msgs, err := s.db.ListAgentMessagesSinceLastUser(ctx, conv.ConversationID); err == nil {
 		payload.FinalResponse = finalResponseBody(msgs)
 	}
+	seq, err := s.db.GetMaxSequenceID(ctx, conv.ConversationID)
+	if err != nil {
+		s.logger.Error("Failed to load sequence for end-of-turn notification", "conversationID", conv.ConversationID, "error", err)
+		seq = math.MaxInt64 // no client saw it
+	}
 	event := notifications.Event{
 		Type:           notifications.EventAgentDone,
 		ConversationID: conv.ConversationID,
 		Timestamp:      time.Now(),
 		Payload:        payload,
+		SequenceID:     seq,
 	}
-	go s.notifDispatcher.Dispatch(ctx, event)
-	for _, hook := range hooks {
-		go s.sendEndOfTurnHook(ctx, hook, event)
-	}
+	pushCtx := context.WithoutCancel(ctx)
+	s.holdTurnEnd(conv.ConversationID, seq, func() {
+		// Mark before sending, so a message racing the push still clears it.
+		if slices.ContainsFunc(hooks, func(h db.ConversationHook) bool { return h.URL == exeNotifyGatewayURL }) {
+			s.mu.Lock()
+			s.exePushed[conv.ConversationID] = seq
+			s.mu.Unlock()
+		}
+		for _, hook := range hooks {
+			go s.sendEndOfTurnHook(pushCtx, hook, event)
+		}
+		s.notifDispatcher.Dispatch(pushCtx, event)
+	})
 	// The end-of-turn hook is a side-channel for local automation
 	// (sounds, desktop notifications, etc). Fire-and-forget on a
 	// background goroutine so a slow hook doesn't delay the SSE
@@ -2810,15 +2832,6 @@ func (s *Server) sendEndOfTurnHook(ctx context.Context, hook db.ConversationHook
 		req.Header.Set(shelleyConversationIDHeader, event.ConversationID)
 	}
 
-	// Mark before sending, so a message racing the push still clears it.
-	if hook.URL == exeNotifyGatewayURL {
-		s.mu.Lock()
-		if s.exePushed == nil {
-			s.exePushed = make(map[string]bool)
-		}
-		s.exePushed[event.ConversationID] = true
-		s.mu.Unlock()
-	}
 	resp, err := s.hookHTTPClient().Do(req)
 	if err != nil {
 		s.logger.Warn("failed to send end-of-turn hook", "conversationID", event.ConversationID, "error", err)
@@ -2841,43 +2854,6 @@ func (s *Server) hookHTTPClient() *http.Client {
 // clearing it removes them from the user's devices.
 func exePushThreadID(conversationID string) string {
 	return "shelley/" + conversationID
-}
-
-// clearExePushes asks the notify gateway to remove the conversation's
-// delivered pushes ("turn done", "canceled", ...) once the user has moved
-// on in it, if any went out since the last clear. Gateways that predate
-// clears reject the request, which is logged and otherwise harmless.
-func (s *Server) clearExePushes(conversationID string) {
-	s.mu.Lock()
-	pushed := s.exePushed[conversationID]
-	delete(s.exePushed, conversationID)
-	s.mu.Unlock()
-	if !pushed {
-		return
-	}
-	go func() {
-		body, err := json.Marshal(map[string]any{"clear": true, "thread_id": exePushThreadID(conversationID)})
-		if err != nil {
-			return
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, exeNotifyGatewayURL, bytes.NewReader(body))
-		if err != nil {
-			return
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set(shelleyConversationIDHeader, conversationID)
-		resp, err := s.hookHTTPClient().Do(req)
-		if err != nil {
-			s.logger.Warn("failed to clear exe.dev pushes", "conversationID", conversationID, "error", err)
-			return
-		}
-		resp.Body.Close()
-		if resp.StatusCode >= 400 {
-			s.logger.Info("exe.dev push clear rejected", "conversationID", conversationID, "status", resp.Status)
-		}
-	}()
 }
 
 func validateConversationHookURL(rawURL string) error {

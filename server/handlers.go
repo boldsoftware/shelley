@@ -13,6 +13,7 @@ import (
 	"html"
 	"io"
 	"io/fs"
+	"math"
 	"mime"
 	"net/http"
 	"net/url"
@@ -959,6 +960,9 @@ func (s *Server) registerConversationRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/conversation/{id}/read", func(w http.ResponseWriter, r *http.Request) {
 		s.handleConversationRead(w, r, r.PathValue("id"))
 	})
+	mux.HandleFunc("POST /api/conversation/{id}/seen", func(w http.ResponseWriter, r *http.Request) {
+		s.handleConversationSeen(w, r, r.PathValue("id"))
+	})
 	mux.HandleFunc("POST /api/conversation/{id}/unread", func(w http.ResponseWriter, r *http.Request) {
 		s.handleConversationUnread(w, r, r.PathValue("id"))
 	})
@@ -1695,7 +1699,7 @@ func (s *Server) handleChatConversation(w http.ResponseWriter, r *http.Request, 
 			s.internalError(w, "Failed to queue user message", err, "conversationID", conversationID)
 			return
 		}
-		s.clearExePushes(conversationID)
+		s.seeTurnEnd(conversationID, math.MaxInt64)
 		writeJSON(w, http.StatusAccepted, map[string]string{"status": "queued", "message": req.Message})
 		return
 	}
@@ -1723,7 +1727,7 @@ func (s *Server) handleChatConversation(w http.ResponseWriter, r *http.Request, 
 		s.generateSlugAsync(conversationID, req.Message, modelID)
 	}
 	// The user moved on: the conversation's earlier pushes are stale.
-	s.clearExePushes(conversationID)
+	s.seeTurnEnd(conversationID, math.MaxInt64)
 
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "accepted", "message": req.Message})
 }

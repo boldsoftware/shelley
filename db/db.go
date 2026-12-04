@@ -2634,6 +2634,14 @@ func (db *DB) GetSubagentOtherUsage(ctx context.Context, parentID string) ([]gen
 	})
 }
 
+// GetMaxSequenceID returns the conversation's latest message sequence_id, 0
+// for none.
+func (db *DB) GetMaxSequenceID(ctx context.Context, conversationID string) (int64, error) {
+	return db.QueriesRes(ctx, func(q *generated.Queries) (int64, error) {
+		return q.GetMaxSequenceID(ctx, conversationID)
+	})
+}
+
 // GetMaxSequenceIDsForAllConversations returns a map of conversation_id -> max sequence_id.
 func (db *DB) GetMaxSequenceIDsForAllConversations(ctx context.Context) (map[string]int64, error) {
 	rows, err := db.QueriesRes(ctx, func(q *generated.Queries) ([]generated.GetMaxSequenceIDsForAllConversationsRow, error) {

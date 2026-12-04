@@ -447,6 +447,7 @@ import {
   unreachableSince,
 } from "../services/serverReachability";
 import { startActivityHeartbeat } from "../services/activityHeartbeat";
+import { startTurnSeen } from "../services/turnSeen";
 import { applyCustomizations } from "./composables/customizations";
 import { btwStore } from "../services/btwStore";
 import { messageStore } from "../services/messageStore";
@@ -1695,7 +1696,23 @@ watch(
 
 // ---- lifecycle ----
 let stopActivityHeartbeat: (() => void) | null = null;
+// Spares the user pushes for turn ends they watch.
+const shownConversationId = computed(() =>
+  drawerCurrentConversationId.value === currentConversationId.value
+    ? currentConversationId.value
+    : null,
+);
+let turnSeen: ReturnType<typeof startTurnSeen> | null = null;
+watch(shownConversationId, () => turnSeen?.shownChanged());
 onMounted(() => {
+  turnSeen = startTurnSeen({
+    shown: () => shownConversationId.value,
+    rendered: (id) => messageStore.peek(id)?.maxSequenceId ?? -1,
+    subscribe: (id, cb) => messageStore.subscribe(id, cb),
+    post: (id, seq) =>
+      void api.seeConversation(id, seq).catch((err) => console.warn("Failed to mark seen:", err)),
+  });
+  turnSeen.shownChanged();
   document.addEventListener("visibilitychange", acknowledgeOpenConversation);
   window.addEventListener("focus", acknowledgeOpenConversation);
   // Shelley restarts into an installed binary only once the user is idle.
@@ -1747,7 +1764,11 @@ onMounted(() => {
     onConversationReads: (reads) => readMarks.snapshot(reads, drawerCurrentConversationId.value),
     onConversationRead: (read) => readMarks.read(read),
     onConversationUnread: (mark) => readMarks.mark(mark, drawerCurrentConversationId.value),
-    onNotificationEvent: handleNotificationEvent,
+    onNotificationEvent: (event) => {
+      handleNotificationEvent(event);
+      if (event.type === "agent_done" && event.sequence_id)
+        turnSeen?.turnEnded(event.conversation_id, event.sequence_id);
+    },
     onModelsChanged: () => modelsRefreshTrigger.value++,
     onWorkspaceChanged: refreshWorkspace,
     onCustomizations: applyCustomizations,
@@ -1780,6 +1801,7 @@ onUnmounted(() => {
   document.removeEventListener("visibilitychange", acknowledgeOpenConversation);
   window.removeEventListener("focus", acknowledgeOpenConversation);
   stopActivityHeartbeat?.();
+  turnSeen?.stop();
   terminalsHydrationCancel?.();
   globalStreamHandle?.close();
   globalStreamHandle = null;

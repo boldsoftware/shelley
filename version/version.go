@@ -63,6 +63,9 @@ func Capabilities() []string {
 		// conversation unread for the user until a read receipt reaches
 		// its unread_at. See "Unread" in API.md.
 		"mark-unread",
+		// "turn-seen": POST /api/conversation/<id>/seen holds off or
+		// clears a turn end's pushes. See "Turn seen" in API.md.
+		"turn-seen",
 		// "conversation-tail": GET /api/conversation/<id> pages from the
 		// newest end with ?tail=N and ?before_sequence_id=S&tail=N.
 		"conversation-tail",

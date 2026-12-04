@@ -381,6 +381,18 @@ func (q *Queries) GetLatestContextUsage(ctx context.Context, conversationID stri
 	return column_1, err
 }
 
+const getMaxSequenceID = `-- name: GetMaxSequenceID :one
+SELECT CAST(COALESCE(MAX(sequence_id), 0) AS INTEGER) FROM messages
+WHERE conversation_id = ?
+`
+
+func (q *Queries) GetMaxSequenceID(ctx context.Context, conversationID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getMaxSequenceID, conversationID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getMaxSequenceIDsForAllConversations = `-- name: GetMaxSequenceIDsForAllConversations :many
 SELECT conversation_id, CAST(COALESCE(MAX(sequence_id), 0) AS INTEGER) AS max_sequence_id
 FROM messages

@@ -33,6 +33,10 @@ type Event struct {
 	ConversationID string    `json:"conversation_id"`
 	Timestamp      time.Time `json:"timestamp"`
 	Payload        any       `json:"payload,omitempty"`
+	// SequenceID is, for EventAgentDone, the conversation's latest
+	// sequence_id at the turn end; a client may see the turn end once it
+	// renders it (see "Turn seen" in API.md).
+	SequenceID int64 `json:"sequence_id,omitempty"`
 }
 
 // AgentDonePayload is the payload for EventAgentDone.

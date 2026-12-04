@@ -255,6 +255,13 @@ class ApiService {
     );
   }
 
+  /** Tells the server the user saw the conversation through sequenceId. */
+  async seeConversation(conversationId: string, sequenceId: number): Promise<void> {
+    return apiJSON(`/api/conversation/${conversationId}/seen`, "Failed to mark seen", "POST", {
+      sequence_id: sequenceId,
+    });
+  }
+
   async markConversationUnread(conversationId: string): Promise<ConversationUnreadMark> {
     return apiJSON(
       `/api/conversation/${conversationId}/unread`,

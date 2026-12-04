@@ -19,7 +19,7 @@ advertising none.
 
 Capabilities advertise optional behavior. Current capabilities include
 `thinking-levels`, `drafts`, `queued-transcriptions`, `composer-text`,
-`mark-unread`, and `conversation-tail`; clients that do not recognize one
+`mark-unread`, `conversation-tail`, and `turn-seen`; clients that do not recognize one
 ignore it.
 
 ## Stream architecture
@@ -155,6 +155,27 @@ The global stream opens with a private `conversation_reads` snapshot containing
 `{first_seen_at, receipts: [{conversation_id, read_at}], unread_marks: [{conversation_id, unread_at}]}`,
 where `unread_marks` lists only marks no receipt has reached.
 These timestamps are private to the requesting identity.
+
+#### Turn seen
+
+A top-level turn end streams its `notification_event` (`agent_done`) and runs
+the hooks directory's `end_of_turn` script at once, but holds its pushes (the
+exe.dev push, the conversation's end-of-turn hooks, and the notification
+channels) for 5 seconds. `POST /api/conversation/<id>/seen` (capability
+`turn-seen`) with `{"sequence_id": number}`, the highest sequence_id the client
+rendered, returns 204. Within the 5 seconds, it cancels the pushes if
+`sequence_id` reaches the conversation's latest at the turn end; after a push
+went out, it clears that push from the user's devices once `sequence_id`
+reaches the turn's. Sending a message does both, whatever the sequence_id.
+
+Send it only for the conversation on screen, while the user attends it: the
+page is visible and focused, and they interacted with it by hand (pointer
+presses and moves, keys, wheel, touch, focusing the window; not scrolls or
+element focus, which the page makes itself) in the last 2 minutes. Send it when
+the user starts to attend it, when it opens, once its messages render, and on
+an `agent_done` for it, once it renders through the event's `sequence_id`
+(the conversation's latest at the turn end; the event can stream ahead of the
+turn's last messages).
 
 ### Single conversation
 
