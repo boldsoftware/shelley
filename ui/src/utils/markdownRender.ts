@@ -77,6 +77,12 @@ function fileDownloadURL(messageId: string, path: string): string {
 function buildMarked(messageId?: string, localhostLinks?: LocalhostLinkOptions): Marked {
   const instance = new Marked({ gfm: true, breaks: true });
   instance.use({
+    renderer: {
+      link(token) {
+        if (token.href !== ":?") return false;
+        return this.parser.parseInline(token.tokens);
+      },
+    },
     walkTokens(token) {
       if (token.type === "image") {
         const kind = classifyImageSrc(token.href ?? "");
@@ -87,6 +93,7 @@ function buildMarked(messageId?: string, localhostLinks?: LocalhostLinkOptions):
         // data: kept as-is; remote/invalid left untouched and dropped by sanitize.
         return;
       }
+      if (token.type === "link" && token.href === ":?") return;
       const path = token.type === "link" ? linkedFilePath(token.href) : undefined;
       if (token.type === "link" && path !== undefined) {
         // Without the owning message there is nothing to authorize the file;

@@ -539,7 +539,13 @@ function updateUrlWithSlug(conversation: Conversation | undefined) {
     newSlug = conversation.conversation_id;
   }
   if (currentSlug !== newSlug) {
-    if (newSlug) window.history.replaceState({}, "", `/c/${newSlug}`);
+    if (newSlug) {
+      const suffix =
+        currentSlug === conversation?.conversation_id
+          ? window.location.search + window.location.hash
+          : "";
+      window.history.replaceState({}, "", `/c/${newSlug}${suffix}`);
+    }
     // A link to the Assistant keeps its ?message_id= and #fragment.
     else if (assistant)
       window.history.replaceState({}, "", "/" + window.location.search + window.location.hash);

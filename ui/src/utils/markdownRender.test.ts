@@ -48,6 +48,12 @@ function withCallCounting<T>(fn: () => T): T {
 
 // ---- Baseline: rendering + sanitization behavior is unchanged ----
 
+assert(
+  renderMarkdownToSafeHTML('See [**earlier**](:?"the phrase").', "message-id") ===
+    "<p>See <strong>earlier</strong>.</p>\n",
+  "unresolved phrase links render as labels, not local file downloads",
+);
+
 const pilled = renderMarkdownToSafeHTML(
   "use [Secret extracted by Shelley; shelley secret github-pat-k3f9 prints the path of a file holding it], `export T=[Secret extracted by Shelley; shelley secret x-1234 prints the path of a file holding it]` and {{secret:openai-key-k3f9}}",
 );

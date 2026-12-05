@@ -15,6 +15,7 @@
      labels, forcing horizontal overflow instead of ellipsis. -->
 <template>
   <button
+    ref="tocButton"
     :class="`toc-button${open ? ' toc-button-open' : ''}`"
     aria-label="Conversation table of contents"
     aria-haspopup="true"
@@ -36,27 +37,40 @@
     <button
       v-if="open && drawerMode"
       class="toc-drawer-scrim"
+
       aria-label="Close conversation outline"
       @click="popoverRef?.hide()"
     />
   </Teleport>
   <Popover
     ref="popoverRef"
+    :dismissable="!phraseMode"
     :pt="{
       root: {
-        class: ['toc-popover', { 'toc-drawer': drawerMode }],
-        'aria-label': 'Table of contents',
+        class: ['toc-popover', { 'toc-drawer': drawerMode, 'toc-mentions': phraseMode }],
+        'aria-label': phraseMode ? phrasePopoverTitle : 'Table of contents',
       },
       content: { class: 'toc-popover-content' },
       transition: { css: !instantClose },
     }"
     @show="handleShow"
-    @hide="open = false"
+    @hide="handleHide"
   >
-    <div v-if="!drawerMode" class="toc-popover-header">
+    <div v-if="phraseMode" class="toc-popover-header">
+      <span class="toc-popover-title phrase-popover-heading" :title="phrasePopoverTitle">
+        {{ phrasePopoverTitle }}
+      </span>
+      <button
+        type="button"
+        class="phrase-popover-close"
+        aria-label="Close earlier mentions"
+        @click="closePhrasePopover"
+      >×</button>
+    </div>
+    <div v-else-if="!drawerMode" class="toc-popover-header">
       <span class="toc-popover-title">Jump to…</span>
     </div>
-    <div v-if="drawerMode" class="toc-drawer-close-lane">
+    <div v-if="drawerMode && !phraseMode" class="toc-drawer-close-lane">
       <button
         class="toc-drawer-close"
         aria-label="Close table of contents"
@@ -65,21 +79,34 @@
         <span aria-hidden="true">×</span>
       </button>
     </div>
-    <div v-if="drawerMode" class="toc-drawer-context overflow-menu-panel">
+    <div v-if="drawerMode && !phraseMode" class="toc-drawer-context overflow-menu-panel">
       <slot name="context" :close="closeContext" />
     </div>
     <button
-      v-if="drawerMode"
+      v-if="drawerMode && !phraseMode"
       class="toc-drawer-jump toc-drawer-jump-top"
       @click="handleGoto({ id: 'top', kind: 'top', label: 'Top of conversation' })"
     >
       <span aria-hidden="true">↑</span> Top of conversation
     </button>
     <div ref="listRef" class="toc-popover-list">
-      <p v-if="chaptersError" role="alert">{{ chaptersError }}</p>
+      <p v-if="!phraseMode && chaptersError" role="alert">{{ chaptersError }}</p>
 
+      <template v-if="phraseMode">
+        <a
+          v-for="entry in phraseMatches"
+          :key="entry.id"
+          class="toc-entry"
+          :aria-current="activePhraseMatch === entry.id ? 'location' : undefined"
+          :class="{ 'toc-entry-active': activePhraseMatch === entry.id }"
+          :href="`/c/${encodeURIComponent(conversationId)}#${entry.id}`"
+          @click="jumpToPhraseMatch($event, entry.id)"
+        >
+          <span class="toc-entry-label">{{ entry.label }}</span>
+        </a>
+      </template>
       <button
-        v-for="entry in entries"
+        v-for="entry in phraseMode ? [] : entries"
         :key="entry.id"
         :class="`toc-entry toc-entry-${entry.kind}${entry.category ? ' toc-category-' + entry.category : ''}${activeId === entry.id ? ' toc-entry-active' : ''}`"
         @click="handleGoto(entry)"
@@ -179,7 +206,7 @@
       </button>
     </div>
     <button
-      v-if="drawerMode"
+      v-if="drawerMode && !phraseMode"
       class="toc-drawer-jump toc-drawer-jump-bottom"
       @click="handleGoto({ id: 'bottom', kind: 'bottom', label: 'End of conversation' })"
     >
@@ -250,7 +277,92 @@ async function closeContext(instant = false) {
 }
 const activeId = ref<string | null>(null);
 const popoverRef = ref<InstanceType<typeof Popover> | null>(null);
+const tocButton = ref<HTMLButtonElement | null>(null);
+const phraseMode = ref(false);
+const activePhraseMatch = ref("");
+const phraseMatches = ref<{ id: string; label: string }[]>([]);
+const matchedPhrase = ref("");
+const phrasePopoverTitle = computed(() =>
+  matchedPhrase.value ? `Mentions of “${matchedPhrase.value}”` : "Earlier mentions",
+);
+
+function watchPhrasePopover() {
+  // Touch scroll and result jumps should not dismiss the filtered outline.
+  const popover = popoverRef.value as (typeof popoverRef.value & { unbindScrollListener?: () => void });
+  popover?.unbindScrollListener?.();
+  document.addEventListener("click", dismissPhrasePopover, true);
+}
+
+function dismissPhrasePopover(event: MouseEvent) {
+  if (!(event.target instanceof Node)) return;
+  const popup = listRef.value?.closest(".toc-mentions");
+  if (!popup?.contains(event.target) && !tocButton.value?.contains(event.target)) {
+    popoverRef.value?.hide();
+  }
+}
+
+function closePhrasePopover() {
+  popoverRef.value?.hide();
+  tocButton.value?.focus({ preventScroll: true });
+}
+
+function handleHide() {
+  open.value = false;
+  document.removeEventListener("click", dismissPhrasePopover, true);
+}
+
+function openPhraseLinks(event: MouseEvent) {
+  const anchor =
+    event.target instanceof Element
+      ? event.target.closest<HTMLAnchorElement>(".message-agent .markdown-content a")
+      : null;
+  const href = anchor?.getAttribute("href") ?? "";
+  if (!anchor) return;
+  const sameChat = `/c/${encodeURIComponent(props.conversationId)}#`;
+  const fragment = href.slice(sameChat.length);
+  if (href.startsWith(sameChat) && /^m-[a-zA-Z0-9]{8}$/.test(fragment)) {
+    jumpToPhraseMatch(event, fragment);
+    return;
+  }
+  const [matchFragment, query] = href.split("?", 2);
+  if (!/^#phrase-links(?:-m-[a-zA-Z0-9]{8}){2,8}$/.test(matchFragment)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const ids = matchFragment.slice("#phrase-links-".length).match(/m-[a-zA-Z0-9]{8}/g)!;
+  matchedPhrase.value = new URLSearchParams(query).get("q") ?? "";
+  const messages = new Map(
+    props.messages.map((message) => [fragmentForMessage(message.message_id), message]),
+  );
+  phraseMatches.value = ids.map((id, index) => {
+    const message = messages.get(id);
+    const author = message?.type === "user" ? "You" : "Agent";
+    const snippet = message && extractMessageLabel(message, 100);
+    return { id, label: snippet ? `${author}: ${snippet}` : `Earlier match ${index + 1}` };
+  });
+  phraseMode.value = true;
+  activePhraseMatch.value = "";
+  drawerMode.value = false;
+  if (open.value) watchPhrasePopover();
+  else if (tocButton.value) popoverRef.value?.show(event, tocButton.value);
+}
+
+function jumpToPhraseMatch(event: MouseEvent, fragment: string) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  activePhraseMatch.value = fragment;
+  replaceLocationFragment(fragment);
+  cancelFragmentNavigation();
+  resolveFragmentWithRetry();
+}
+
+defineExpose({ openPhraseLinks });
+
 function togglePopover(event: Event) {
+  if (open.value && phraseMode.value) {
+    closePhrasePopover();
+    return;
+  }
+  phraseMode.value = false;
   drawerMode.value = false;
   instantClose.value = false;
   popoverRef.value?.toggle(event);
@@ -258,11 +370,14 @@ function togglePopover(event: Event) {
 useRightTocSwipe(
   () => open.value && drawerMode.value,
   (event, target) => {
+    if (open.value && phraseMode.value) return;
+    phraseMode.value = false;
     drawerMode.value = true;
     popoverRef.value?.show(event, target);
   },
   () => popoverRef.value?.hide(),
 );
+watch(() => props.conversationId, () => popoverRef.value?.hide());
 const listRef = ref<HTMLElement | null>(null);
 const renderedThumbnails = ref<Map<string, TOCThumbnail[]>>(new Map());
 const chapters = ref<{ title: string; message_id: string }[]>([]);
@@ -726,8 +841,12 @@ function positionOpenList() {
 
 async function handleShow() {
   instantClose.value = false;
-  refreshRenderedThumbnails();
   open.value = true;
+  if (phraseMode.value) {
+    watchPhrasePopover();
+    return;
+  }
+  refreshRenderedThumbnails();
   const chaptersLoaded = loadChapters();
   await nextTick();
   positionOpenList();
@@ -973,6 +1092,7 @@ window.addEventListener("hashchange", resolveFragmentWithRetry);
 window.addEventListener("shelley-chapters-updated", onChaptersUpdated);
 
 onUnmounted(() => {
+  document.removeEventListener("click", dismissPhrasePopover, true);
   cancelFragmentNavigation();
   detachScroll();
   window.removeEventListener("popstate", resolveFragmentWithRetry);
@@ -982,6 +1102,53 @@ onUnmounted(() => {
 </script>
 
 <style>
+.phrase-popover-close {
+  border: 0;
+  border-radius: 0.25rem;
+  padding: 0 0.375rem;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 1.125rem;
+  line-height: 1;
+}
+.phrase-popover-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.toc-mentions .toc-entry {
+  text-decoration: none;
+}
+.phrase-popover-heading {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toc-mentions .toc-popover-header {
+  align-items: center;
+  gap: 0.25rem;
+  padding-block: 0.25rem;
+}
+@media (pointer: coarse) {
+  .message-agent .markdown-content a:is([href^="#phrase-links-"], [href^="/c/"][href*="#m-"]) {
+    position: relative;
+    touch-action: manipulation;
+  }
+  .message-agent .markdown-content a:is([href^="#phrase-links-"], [href^="/c/"][href*="#m-"])::after {
+    content: "";
+    position: absolute;
+    inset: -5px -2px;
+  }
+  .toc-mentions .toc-entry {
+    min-height: 44px;
+  }
+  .phrase-popover-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 .toc-entry-chapter {
   margin-top: 8px;
   border-top: 1px solid var(--border);

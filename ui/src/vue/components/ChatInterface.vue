@@ -199,7 +199,11 @@
         :active="pages.active.value"
         :mounted="pages.mounted.value"
       />
-      <div ref="messagesContainerRef" class="messages-container scrollable">
+      <div
+        ref="messagesContainerRef"
+        class="messages-container scrollable"
+        @click.capture="conversationToc?.openPhraseLinks($event)"
+      >
         <div v-if="!loading || renderingConversation" ref="messagesListRef" class="messages-list">
           <OnboardingCards
             v-if="showOnboarding"
@@ -649,6 +653,7 @@
       :to="`#${tocTargetId}-${statusSlotInline ? 'mobile' : 'desktop'}`"
     >
       <ConversationTOC
+        ref="conversationToc"
         :messages="visibleMessages"
         :container-ref="messagesContainerRef"
         :near-bottom="!showScrollToBottom"
@@ -2047,6 +2052,7 @@ const terminalPanelRef = ref<InstanceType<typeof TerminalPanel> | null>(null);
 // ---- refs to DOM ----
 const chatRootRef = ref<HTMLDivElement | null>(null);
 const messagesContainerRef = ref<HTMLDivElement | null>(null);
+const conversationToc = ref<InstanceType<typeof ConversationTOC> | null>(null);
 const messagesListRef = ref<HTMLDivElement | null>(null);
 const bottomSentinelRef = ref<HTMLDivElement | null>(null);
 
