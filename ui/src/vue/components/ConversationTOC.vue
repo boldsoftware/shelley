@@ -67,11 +67,23 @@
         @click="closePhrasePopover"
       >×</button>
     </div>
-    <div v-else-if="!drawerMode" class="toc-popover-header">
-      <span class="toc-popover-title">Jump to…</span>
-    </div>
-    <div v-if="drawerMode && !phraseMode" class="toc-drawer-close-lane">
+    <div v-else :class="drawerMode ? 'toc-drawer-close-lane' : 'toc-popover-header toc-outline-header'">
+      <span v-if="!drawerMode" class="toc-popover-title">Jump to…</span>
       <button
+        v-if="hasChapterTitles"
+        type="button"
+        class="btn-icon-sm toc-chapters-toggle"
+        aria-label="Chapter titles only"
+        :aria-pressed="chaptersOnly"
+        v-tooltip.top="chaptersOnly ? 'Show all messages' : 'Show chapter titles only'"
+        @click="chaptersOnly = !chaptersOnly"
+      >
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M8 12h12M8 18h12" />
+        </svg>
+      </button>
+      <button
+        v-if="drawerMode"
         class="toc-drawer-close"
         aria-label="Close table of contents"
         @click="popoverRef?.hide()"
@@ -82,6 +94,7 @@
     <div v-if="drawerMode && !phraseMode" class="toc-drawer-context overflow-menu-panel">
       <slot name="context" :close="closeContext" />
     </div>
+
     <button
       v-if="drawerMode && !phraseMode"
       class="toc-drawer-jump toc-drawer-jump-top"
@@ -91,6 +104,7 @@
     </button>
     <div ref="listRef" class="toc-popover-list">
       <p v-if="!phraseMode && chaptersError" role="alert">{{ chaptersError }}</p>
+
 
       <template v-if="phraseMode">
         <a
@@ -382,6 +396,8 @@ const listRef = ref<HTMLElement | null>(null);
 const renderedThumbnails = ref<Map<string, TOCThumbnail[]>>(new Map());
 const chapters = ref<{ title: string; message_id: string }[]>([]);
 const chaptersError = ref("");
+const chaptersOnly = ref(false);
+
 
 async function loadChapters() {
   const id = props.conversationId;
@@ -393,6 +409,7 @@ async function loadChapters() {
     const themes = await response.json();
     if (id !== props.conversationId) return;
     chapters.value = themes.chapters;
+
     chaptersError.value = "";
   } catch (error) {
     if (id !== props.conversationId) return;
@@ -409,6 +426,7 @@ watch(
   () => props.conversationId,
   () => {
     chapters.value = [];
+
     chaptersError.value = "";
     if (open.value) void loadChapters();
   },
@@ -788,18 +806,23 @@ function scrollToFragment(container: HTMLElement, fragment: string): boolean {
   return true;
 }
 
-const entries = computed(
+const allEntries = computed(
   perfWrap("toc.buildEntries", () =>
     buildEntries(props.messages, renderedThumbnails.value, chapters.value),
   ),
 );
+const hasChapterTitles = computed(() => allEntries.value.some(entry => entry.kind === "chapter"));
+const entries = computed(() => chaptersOnly.value && hasChapterTitles.value
+  ? allEntries.value.filter(entry => entry.kind === "chapter" || entry.kind === "top" || entry.kind === "bottom")
+  : allEntries.value);
 const activeEntryByMessageId = computed(() => {
   const entriesBySourceMessageId = new Map<string, TOCEntry[]>();
   for (const entry of entries.value) {
-    if (!entry.sourceMessageId) continue;
-    const sourceEntries = entriesBySourceMessageId.get(entry.sourceMessageId) || [];
+    const sourceId = chaptersOnly.value && hasChapterTitles.value ? entry.messageId : entry.sourceMessageId;
+    if (!sourceId) continue;
+    const sourceEntries = entriesBySourceMessageId.get(sourceId) || [];
     sourceEntries.push(entry);
-    entriesBySourceMessageId.set(entry.sourceMessageId, sourceEntries);
+    entriesBySourceMessageId.set(sourceId, sourceEntries);
   }
 
   const result = new Map<string, string>();
@@ -1102,6 +1125,18 @@ onUnmounted(() => {
 </script>
 
 <style>
+.toc-outline-header {
+  align-items: center;
+  padding-block: 4px;
+}
+.toc-chapters-toggle {
+  align-self: center;
+}
+.toc-chapters-toggle[aria-pressed="true"] {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+
+}
 .phrase-popover-close {
   border: 0;
   border-radius: 0.25rem;
