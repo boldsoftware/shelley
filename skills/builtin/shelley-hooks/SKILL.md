@@ -49,7 +49,7 @@ stdin JSON:
   "message": "the user's chat message",
   "readonly": {
     "conversation_id": "cXXXXXX",
-    "model": "claude-sonnet-4.5",
+    "model": "claude-sonnet-5.5",
     "reasoning_level": "high",
     "queued": false,
     "headers": [["X-Exedev-Email", "user@example.com"]]
@@ -73,7 +73,7 @@ stdin JSON:
   "conversation_id": "cXXXXXX",
   "timestamp": "2024-01-02T03:04:05Z",
   "hostname": "host.exe.xyz",
-  "model": "claude-sonnet-4.5",
+  "model": "claude-sonnet-5.5",
   "slug": "my-slug",
   "conversation_url": "https://host.exe.xyz/c/my-slug",
   "vm_name": "host",
@@ -103,7 +103,7 @@ stdin JSON:
   "conversation_id": "cXXXXXX",
   "slug": "my-slug",
   "cwd": "/home/user/project",
-  "model": "claude-sonnet-4.5"
+  "model": "claude-sonnet-5.5"
 }
 ```
 
@@ -203,7 +203,7 @@ stdin JSON:
   "conversation_id": "cXXXXXX",
   "is_new_conversation": false,
   "cwd": "/home/user/project",
-  "model": "claude-sonnet-4.5",
+  "model": "claude-sonnet-5.5",
   "user_email": "you@example.com"
 }
 ```

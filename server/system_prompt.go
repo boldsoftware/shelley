@@ -416,7 +416,7 @@ func HookHeaders(h http.Header) [][2]string {
 //
 //	{
 //	  "prompt": "the user's message",
-//	  "model": "claude-sonnet-4.5",
+//	  "model": "claude-sonnet-5.5",
 //	  "cwd": "/home/user/project",
 //	  "readonly": {
 //	    "conversation_id": "abc-123",
