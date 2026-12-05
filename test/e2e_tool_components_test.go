@@ -72,7 +72,7 @@ func TestE2EToolComponentsAllCustom(t *testing.T) {
 5. Thinking content appears inline, not as a tool card: the first ".thinking-content" element whose text contains "I'm thinking about the best approach" is visible, and an element inside it whose text contains "💭" is visible.
 6. Diff, image and iframe tools keep their own card shapes: a ".patch-tool" element exists with a ".patch-tool-emoji" inside it.
 7. A browser screenshot action renders the screenshot card: a ".screenshot-tool" element exists whose whitespace-collapsed text matches /\.png$|screenshot/i, and a ".screenshot-tool .screenshot-tool-emoji" element whose text contains "📷" exists. The read_image card is a ".screenshot-tool" element whose text contains "/tmp/image.png"; it has a ".screenshot-tool-emoji" inside whose text contains "🖼️". A browser screencast_stop renders a ".screencast-tool" element (one exists).
-8. Each card renders its component's emoji. The browser families (emulate, network, accessibility, profile) are folded into the browser tool as <family>_<sub> actions, and the old standalone browser_* tool names still render the same components; the emoji proves the dispatch. In one eval, ['https://example.com', 'document.title', /^pdf$/, /console/i, '/tmp/test-prompt.txt', /^device iphone_14$/, /^device ipad$/, /^enable$/, /^tree$/, /^metrics$/, /^Showed /].map((s) => window.__toolEmoji(s)).join(' ') must equal exactly "🌐 ⚡ 📄 📋 🤖 📱 📱 📡 🌳 📊 🌐" (use that eval with this expect).
+8. Each card renders its component's emoji. The browser families (emulate, network, accessibility, profile) are folded into the browser tool as <family>_<sub> actions, and the old standalone browser_* tool names still render the same components; the emoji proves the dispatch. In one eval, ['https://example.com', 'document.title', /^pdf$/, /console/i, '/tmp/test-prompt.txt', /^device iphone_14$/, /^device ipad$/, /^enable$/, /^tree$/, /^metrics$/].map((s) => window.__toolEmoji(s)).join(' ') must equal exactly "🌐 ⚡ 📄 📋 🤖 📱 📱 📡 🌳 📊" (use that eval with this expect).
 9. The browser pdf card links the saved file through /api/read: the first ".pdf-tool-link" element's href attribute (getAttribute) matches /^\/api\/read\?path=%2Ftmp%2Fshelley-pdfs%2F[0-9a-f-]+\.pdf$/ (an eval with expect "true"), and fetching that href from the page answers with the content-type header exactly "application/pdf" (an eval of fetch(href).then((r) => r.headers.get('content-type')) with that expect).
 10. Summary lines carry no native title tooltip: there is no ".tool-command[title], .bash-tool-command[title]" element (count 0), and no ".tool-command:not(.change-dir-command) .ellipsis-start" element (count 0).
 11. No tool falls back to GenericTool's gear: no ".tool-emoji" element whose text contains "⚙️" (assert_count 0 with that has_text).`, func(s *shelley) {
@@ -103,25 +103,6 @@ func TestE2EToolComponentsBrowserNavigateURL(t *testing.T) {
 1. `+toolComponentsMount+`
 2. "The navigate card" is the first ".tool" element that has a ".tool-command" whose text contains "https://example.com". Its text contains "https://example.com".
 3. Click the navigate card's ".tool-header". Expanding it shows the URL section: a ".tool-code" element inside the navigate card whose text contains "https://example.com" is visible.`, func(s *shelley) {
-		s.v("SLUG", s.smorgasbord())
-	})
-}
-
-func TestE2EToolComponentsShowWebPage(t *testing.T) {
-	e2e(t, useful(0), `The show_web_page card is one row linking the page shown to the user, with localhost mapped to the VM's public URL. The conversation at /c/{{SLUG}} ran the "tool smorgasbord", including show_web_page of http://localhost:3000/demo?x=1, on an exe.dev VM named demo.exe.xyz. Perform the steps in order.
-1. `+toolComponentsMount+`
-2. "The link" is the first ".show-web-page-link" element. In one eval, return its closest ".tool-command"'s whitespace-collapsed, trimmed text, its href attribute (getAttribute) and its target, joined by "|": it must equal exactly "Showed demo.exe.xyz:3000/demo?x=1|https://demo.exe.xyz:3000/demo?x=1|_blank".
-3. Clicking the link doesn't expand the card. In one eval: add a click listener on the link that calls preventDefault (so no tab opens), call the link's click(), and return the number of ".tool-details" elements inside the link's closest ".tool": it must return 0.`, func(s *shelley) {
-		s.initScript(`(() => {
-  let init;
-  Object.defineProperty(window, "__SHELLEY_INIT__", {
-    configurable: true,
-    get: () => init,
-    set: (value) => {
-      init = { ...value, is_exe_dev: true, hostname: "demo.exe.xyz" };
-    },
-  });
-})();`)
 		s.v("SLUG", s.smorgasbord())
 	})
 }

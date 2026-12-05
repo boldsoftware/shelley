@@ -1518,13 +1518,6 @@ func (s *Service) makeToolSmorgasbordResponse(inputTokens uint64) *llm.Response 
 		ToolInput: json.RawMessage(`{"channel":"C0123","ts":"1700000000.000100","emoji":"eyes"}`),
 	})
 
-	content = append(content, llm.Content{
-		ID:        fmt.Sprintf("tool_show_web_page_%d", (baseNano+24)%1000),
-		Type:      llm.ContentTypeToolUse,
-		ToolName:  "show_web_page",
-		ToolInput: json.RawMessage(`{"url":"http://localhost:3000/demo?x=1"}`),
-	})
-
 	// browser: screencast_stop action (tests screencast UI widget)
 	screencastInput, _ := json.Marshal(map[string]string{"action": "screencast_stop"})
 	content = append(content, llm.Content{

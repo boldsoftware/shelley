@@ -300,7 +300,6 @@ func NewToolSet(ctx context.Context, cfg ToolSetConfig) *ToolSet {
 		changeDirTool.Tool(),
 		(&OutputHTMLTool{WorkingDir: hostWD}).Tool(),
 		(&OutputIframeTool{WorkingDir: hostWD}).Tool(),
-		showWebPageTool(),
 	}
 
 	if cfg.VM == nil {

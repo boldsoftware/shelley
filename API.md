@@ -545,7 +545,7 @@ Shelley pre-installs `Default` (the coding profile, initially selected) and
 `Assistant` (an opt-in, text-message-first personal assistant for life and
 work). Assistant enables `message_user`, the Slack tools (`send_to_thread`,
 `send_to_channel`, `add_reaction`), and `compact_in_place` with a
-130k-token compaction nudge, disables `llm_one_shot`, `output_html`, `output_iframe` and `show_web_page`,
+130k-token compaction nudge, disables `llm_one_shot`, `output_html` and `output_iframe`,
 replies in plain text through `message_user`, compacts in place after 8 idle
 minutes and keeps the prompt cache warm until then, and turns
 notifications off. Both profiles use the
