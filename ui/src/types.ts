@@ -140,6 +140,7 @@ export interface Model {
   is_default?: boolean;
   supports_images?: boolean;
   supports_reasoning?: boolean;
+  supports_priority?: boolean;
   reasoning_levels?: ("off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max")[];
   // Tier is 1 for prominent models and 2 for models overshadowed by a better
   // available sibling. The picker keeps tier-2 models behind a "more models"
@@ -181,6 +182,7 @@ export interface Settings {
   model: string;
   /** "" means the model's default. */
   thinking_level: string;
+  priority?: boolean;
   tool_overrides: Record<string, "on" | "off">;
   /** 0 means the default. */
   compact_nudge_tokens: number;

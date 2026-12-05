@@ -58,6 +58,9 @@ type ResponsesService struct {
 
 	// ChatGPTPlan, if set, authenticates with a ChatGPT plan instead of APIKey.
 	ChatGPTPlan *ChatGPTPlan
+
+	// ExeDevMode identifies the billing route advertised by the exe.dev integration.
+	ExeDevMode string
 }
 
 var _ llm.Service = (*ResponsesService)(nil)
@@ -145,6 +148,7 @@ type responsesRequest struct {
 	PromptCacheKey     string                       `json:"prompt_cache_key,omitempty"`
 	PromptCacheOptions *responsesPromptCacheOptions `json:"prompt_cache_options,omitempty"`
 	Text               *responsesText               `json:"text,omitempty"`
+	ServiceTier        string                       `json:"service_tier,omitempty"`
 }
 
 type responsesPromptCacheOptions struct {
@@ -692,6 +696,31 @@ func (s *ResponsesService) toLLMUsageFromResponses(usage responsesUsage, headers
 
 func (s *ResponsesService) Provider() string { return s.ProviderName }
 
+func (s *ResponsesService) SupportsPriority() bool {
+	return s.priorityServiceTier() != ""
+}
+
+func (s *ResponsesService) priorityServiceTier() string {
+	model := cmp.Or(s.Model, DefaultModel)
+	// The gateway's service tier depends on its billing route. Neither a
+	// matching model name nor a direct ChatGPT plan establishes support.
+	if s.ProviderName != "openai" || s.ChatGPTPlan != nil ||
+		cmp.Or(s.ModelURL, model.URL, OpenAIURL) != "https://llm.int.exe.xyz/v1" {
+		return ""
+	}
+	switch s.ExeDevMode {
+	case "chatgpt":
+		if model.ModelName == GPT62Sol.ModelName {
+			return "priority"
+		}
+	case "managed":
+		if model.ModelName == GPT62Sol.ModelName || model.ModelName == GPT56Sol.ModelName {
+			return "fast"
+		}
+	}
+	return ""
+}
+
 // DefaultReasoningLevel reports the reasoning effort applied to un-overridden
 // requests, mirroring the request builder's precedence: verbatim
 // ReasoningEffort wins, else a configured service-level ThinkingLevel. When
@@ -826,6 +855,9 @@ func (s *ResponsesService) buildRequest(ctx context.Context, ir *llm.Request) (r
 		Stream:       true,
 		Input:        allInput,
 		Tools:        tools,
+	}
+	if ir.Priority {
+		req.ServiceTier = s.priorityServiceTier()
 	}
 	if s.ChatGPTPlan == nil {
 		req.MaxOutputTokens = maxOutputTokens(baseURL, model.ModelName, s.MaxTokens)
@@ -1193,6 +1225,7 @@ func (s *ResponsesService) WarmCache(ctx context.Context, ir *llm.Request) (llm.
 		return llm.Usage{}, err
 	}
 	req.Stream = false
+	req.ServiceTier = ""
 	req.MaxOutputTokens = prewarmOutputCap
 	req.PromptCacheOptions = &responsesPromptCacheOptions{Prewarm: true}
 	payload, err := json.Marshal(req)

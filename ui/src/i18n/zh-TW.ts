@@ -323,6 +323,8 @@ export const zhTW: TranslationKeys = {
   showFewerModels: "收起模型",
   manageModelsAction: "管理…",
   closeAction: "關閉",
+  priorityMode: "優先模式",
+  priorityModeHelp: "在可用時要求更快的處理。服務供應商可能會收取額外費用。",
   effortLabel: "思考強度",
   toolsLabel: "工具",
   toolsAtDefaults: "全部預設",

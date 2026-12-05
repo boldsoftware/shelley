@@ -49,7 +49,9 @@ func (s *btwService) Do(ctx context.Context, request *llm.Request) (*llm.Respons
 	return s.Service.Do(ctx, &copyRequest)
 }
 
-func (s *btwService) PatchProfile() string { return llm.PatchProfile(s.Service) }
+func (s *btwService) PatchProfile() string   { return llm.PatchProfile(s.Service) }
+func (s *btwService) SupportsPriority() bool { return llm.SupportsPriority(s.Service) }
+
 func (s *btwService) SupportsReasoning() bool {
 	return llm.SupportsReasoning(s.Service)
 }

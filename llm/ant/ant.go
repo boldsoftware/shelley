@@ -117,6 +117,10 @@ func (s *Service) DefaultReasoningLevel() string {
 // (e.g. for a custom endpoint that proxies a text-only model).
 func (s *Service) SupportsImages() bool { return s.SupportsImages_ }
 
+func (s *Service) SupportsPriority() bool {
+	return s.ExeDevManaged && s.Model == Claude55Opus && s.URL == "https://llm.int.exe.xyz/v1/messages"
+}
+
 // maxOutputTokens reads the embedded models.dev output limit. Unknown models
 // retain the historical named conservative default because Anthropic requires
 // max_tokens on every request.
@@ -169,6 +173,7 @@ type Service struct {
 	Backoff               []time.Duration   // retry backoff durations; llm.DefaultBackoff if nil
 	SupportsImages_       bool              // whether this service accepts image inputs
 	EnableThinkingBinding bool              // send drop_block binding controls; native api.anthropic.com always does
+	ExeDevManaged         bool              // first-party Claude on the exe.dev managed integration
 }
 
 var _ llm.Service = (*Service)(nil)
@@ -423,6 +428,7 @@ type request struct {
 	Model         string          `json:"model"`
 	MaxTokens     int             `json:"max_tokens"`
 	Stream        bool            `json:"stream,omitempty"`
+	Speed         string          `json:"speed,omitempty"`
 	System        []systemContent `json:"system,omitempty"`
 	Tools         []*tool         `json:"tools,omitempty"`
 	ToolChoice    *toolChoice     `json:"tool_choice,omitempty"`
@@ -776,6 +782,9 @@ func (s *Service) buildRequest(r *llm.Request, stripThinking bool) *request {
 		System:     mapped(r.System, fromLLMSystem),
 	}
 
+	if r.Priority && s.SupportsPriority() {
+		req.Speed = "fast"
+	}
 	if !s.DisableReasoning {
 		s.applyAnthropicThinking(req, llm.EffectiveThinkingLevel(s.ThinkingLevel, r.ThinkingLevel), maxTokens, s.supportsThinkingBinding())
 	}
@@ -1323,6 +1332,7 @@ func (s *Service) WarmCache(ctx context.Context, ir *llm.Request) (llm.Usage, er
 		return llm.Usage{}, fmt.Errorf("%w: budget thinking needs output tokens", llm.ErrCacheWarmUnsupported)
 	}
 	request.MaxTokens = 0
+	request.Speed = ""
 	payload, err := json.Marshal(request)
 	if err != nil {
 		return llm.Usage{}, err

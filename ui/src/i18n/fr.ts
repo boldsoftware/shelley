@@ -336,6 +336,9 @@ export const fr: TranslationKeys = {
   showFewerModels: "Moins de modèles",
   manageModelsAction: "Gérer…",
   closeAction: "Fermer",
+  priorityMode: "Mode prioritaire",
+  priorityModeHelp:
+    "Demande un traitement plus rapide si disponible. Votre fournisseur peut facturer un supplément.",
   effortLabel: "Effort de raisonnement",
   toolsLabel: "Outils",
   toolsAtDefaults: "Toutes par défaut",

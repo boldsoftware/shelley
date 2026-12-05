@@ -3149,3 +3149,18 @@ func TestRetryWarningSkipsQuickRetries(t *testing.T) {
 		t.Fatalf("got %d warnings for a 5s retry, want 1", len(warnings))
 	}
 }
+
+func TestLoopRequestsPriority(t *testing.T) {
+	service := &runTestService{response: &llm.Response{Role: llm.MessageRoleAssistant, StopReason: llm.StopReasonEndTurn, Content: llm.TextContent("OK")}}
+	agentLoop := NewLoop(Config{
+		LLM: service, Priority: true,
+		RecordMessage: func(context.Context, llm.Message, string, llm.Usage, []llm.PurposedUsage) error { return nil },
+	})
+	agentLoop.QueueUserMessage(llm.UserStringMessage("hello"))
+	if err := agentLoop.ProcessOneTurn(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(service.requests) != 1 || !service.requests[0].Priority {
+		t.Fatalf("expected a priority request, got %+v", service.requests)
+	}
+}
