@@ -295,6 +295,7 @@ export interface InitData {
   /** The UI build this page was served with (see StreamResponse.ui_build). */
   ui_build?: string;
   models: Model[];
+  model_discovery_incomplete?: boolean;
   default_model: string;
   default_cwd?: string;
   home_dir?: string;

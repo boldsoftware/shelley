@@ -1776,6 +1776,8 @@ onMounted(() => {
       streamStatus.value = status;
       if (status === "connected") serverReachable();
       else serverUnreachable();
+      // No opening frame yet to read the model catalog on: read it anyway.
+      if (status !== "connected" && !modelsRefreshTrigger.value) modelsRefreshTrigger.value++;
     },
     onResourceSnapshot: replaceResourceStatuses,
     onResourceStatus: applyResourceStatus,

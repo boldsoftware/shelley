@@ -266,35 +266,17 @@
                 </template>
               </p>
               <PvMessage
-                v-if="models.length === 0"
+                v-if="modelAction"
                 severity="warn"
-                class="no-models-message"
-                :class="{ 'no-models-message-add': !modelSetupHint.actions.length }"
+                class="no-models-message no-models-message-add"
               >
-                <p class="no-models-title">{{ t(modelSetupHint.title) }}</p>
-                <p v-if="modelSetupHint.note">{{ t(modelSetupHint.note) }}</p>
-                <button
-                  v-if="!modelSetupHint.actions.length"
-                  type="button"
-                  class="no-models-add-link"
-                  @click="props.onOpenModelsModal?.('add')"
-                >
-                  {{ t("noModelsAddLink") }}
+                <p class="no-models-title">{{ noModelErrorMessage() }}</p>
+                <button type="button" class="no-models-add-link" @click="actOnModelBanner">
+                  {{ t(modelAction) }}
                 </button>
-                <!-- Render each remedy as the literal command it runs, so the
-                     user can see what a click does (and copy it to a terminal
-                     instead if they prefer). -->
-                <ul v-if="modelSetupHint.actions.length" class="no-models-commands">
-                  <li v-for="action in modelSetupHint.actions" :key="action.command">
-                    <a :href="suggestURL(action.command)" target="_blank" rel="noopener noreferrer"
-                      ><code>{{ sshCommandLine(action.command) }}</code></a
-                    >
-                  </li>
-                </ul>
-                <p v-if="modelSetupHint.footer">{{ t(modelSetupHint.footer) }}</p>
               </PvMessage>
               <p
-                v-else-if="!isAssistant && voicePhase === 'idle'"
+                v-if="!modelAction && !isAssistant && voicePhase === 'idle'"
                 class="text-sm chat-secondary-text"
               >
                 {{
@@ -580,6 +562,16 @@
       />
       <span>{{ t(bookmarkletStatusKey).replace("{host}", bookmarkletHost) }}</span>
     </div>
+    <PvMessage
+      v-if="messages.length > 0 && modelBlocked && modelAction"
+      severity="warn"
+      role="status"
+    >
+      <span>{{ noModelErrorMessage() }}</span>
+      <button type="button" class="no-models-add-link" @click="actOnModelBanner">
+        {{ t(modelAction) }}
+      </button>
+    </PvMessage>
     <!-- Message input -->
     <!-- No :key here, matching React: MessageInput must NOT remount on the
          first-message conversationId flip, or its post-await setMessage("")
@@ -879,29 +871,51 @@
       @close="onDiffViewerClose"
       @open-git-graph="onOpenGitGraphFromDiff"
       :review-notes="diffDraftNotes"
-
       :review-open="diffDraftReviewOpen"
       @save-review-comment="saveDiffDraftNote"
       @edit-review-comment="editDiffDraftNote"
-
       @open-review="openDiffDraftReview"
       @cwd-change="selectReviewCheckout"
     />
 
-    <dialog ref="diffDraftDialog" class="diff-draft-review" aria-labelledby="diff-draft-heading" @close="onDiffDraftClose" @click.self="dismissDiffDraftBackdrop">
+    <dialog
+      ref="diffDraftDialog"
+      class="diff-draft-review"
+      aria-labelledby="diff-draft-heading"
+      @close="onDiffDraftClose"
+      @click.self="dismissDiffDraftBackdrop"
+    >
       <header>
         <div>
           <h2 id="diff-draft-heading">Draft review</h2>
-          <small>{{ diffDraftNotes.length }} {{ diffDraftNotes.length === 1 ? "comment" : "comments" }}</small>
+          <small
+            >{{ diffDraftNotes.length }}
+            {{ diffDraftNotes.length === 1 ? "comment" : "comments" }}</small
+          >
         </div>
-        <button class="btn-text" type="button" aria-label="Close draft review" autofocus @click="diffDraftDialog?.close()">×</button>
+        <button
+          class="btn-text"
+          type="button"
+          aria-label="Close draft review"
+          autofocus
+          @click="diffDraftDialog?.close()"
+        >
+          ×
+        </button>
       </header>
       <div class="diff-draft-review-notes">
-        <p v-if="!diffDraftNotes.length">Select a line in a diff to add a comment to the chat draft.</p>
+        <p v-if="!diffDraftNotes.length">
+          Select a line in a diff to add a comment to the chat draft.
+        </p>
         <article v-for="note in diffDraftNotes" :key="note.id">
           <div class="diff-draft-review-location">
-            <button class="diff-draft-file-link" type="button" @click="openDiffDraftFile(note)">{{ draftCommentLocation(note) }}</button>
-            <small :title="`${note.machine}:${note.root}`">{{ note.machine && note.machine !== "local" ? `${note.machine} · ` : "" }}{{ note.root.split("/").filter(Boolean).at(-1) || note.root }}</small>
+            <button class="diff-draft-file-link" type="button" @click="openDiffDraftFile(note)">
+              {{ draftCommentLocation(note) }}
+            </button>
+            <small :title="`${note.machine}:${note.root}`"
+              >{{ note.machine && note.machine !== "local" ? `${note.machine} · ` : ""
+              }}{{ note.root.split("/").filter(Boolean).at(-1) || note.root }}</small
+            >
           </div>
           <p>{{ note.text }}</p>
           <details v-if="note.quote || note.context" class="diff-draft-note-quote">
@@ -911,13 +925,17 @@
         </article>
       </div>
       <footer>
-        <small id="diff-draft-next-step">Edit your comments in the chat input before sending.</small>
+        <small id="diff-draft-next-step"
+          >Edit your comments in the chat input before sending.</small
+        >
         <button
           class="diff-viewer-btn diff-viewer-btn-primary"
           type="button"
           aria-describedby="diff-draft-next-step"
           @click="goToChatDraft"
-        >Go to chat draft</button>
+        >
+          Go to chat draft
+        </button>
       </footer>
     </dialog>
 
@@ -987,7 +1005,14 @@ import {
   COMPACT_IN_PLACE_TOOL,
   DEFAULT_COMPACT_NUDGE_TOKENS,
 } from "./autoCompaction";
-import { api, ApiError, apiJSON, checkoutTarget, modelProvidersApi, profilesApi } from "../../services/api";
+import {
+  api,
+  ApiError,
+  apiJSON,
+  checkoutTarget,
+  modelProvidersApi,
+  profilesApi,
+} from "../../services/api";
 import { btwStore } from "../../services/btwStore";
 import { messageStore } from "../../services/messageStore";
 import { cacheDiag } from "../../services/cacheDiag";
@@ -1002,14 +1027,16 @@ import {
   type CachedDraft,
   type ComposerReconcileResult,
 } from "../../services/draftCache";
+import { automaticModelRediscovery, retryModelLookup } from "../../services/modelLookupRetry";
 import { setFaviconStatus } from "../../services/favicon";
 import { workingConversationIds } from "../../utils/workingConversations";
 import {
+  modelAvailabilityAction,
   modelSetupHintKeys,
+  modelAvailability as classifyModelAvailability,
+  modelAvailabilityCopy as availabilityCopyKey,
   canSendWithModel,
   needsModel,
-  sshCommandLine,
-  suggestURL,
 } from "../../utils/modelSetupHint";
 import { useMarkdownMode } from "../composables/markdownMode";
 import { useConversationView } from "../composables/conversationView";
@@ -1085,6 +1112,7 @@ import {
   SELECTED_MODEL_KEY,
   currentModelId,
   pickReadyModel,
+  pickInitialModel,
   serverDefaultModel,
   storedSelectedModel,
 } from "./selectedModel";
@@ -1135,7 +1163,6 @@ import {
   formatDraftDiffComment,
   hasDraftDiffComments,
   readDraftDiffComments,
-
 } from "./draftDiffReview";
 import AgentsMdEditorModal from "./AgentsMdEditorModal.vue";
 import TerminalPanel from "./TerminalPanel.vue";
@@ -1387,7 +1414,9 @@ watch(
     chatGitWorkspace.value = null;
     if (!conversationId || !cwd || !hasInfo) return;
     let stale = false;
-    onCleanup(() => { stale = true; });
+    onCleanup(() => {
+      stale = true;
+    });
     const machine = vmName ?? "";
     try {
       const { workspace: path } = await api.getRecentCheckouts(cwd, {
@@ -1556,6 +1585,28 @@ async function troubleshootHook(status: HookHealthStatus) {
 }
 const models = ref<Model[]>(window.__SHELLEY_INIT__?.models || []);
 const providerIds = ref<string[] | undefined>(undefined);
+const modelLookup = ref<"loading" | "ok" | "failed">(
+  window.__SHELLEY_INIT__?.models ? "ok" : "loading",
+);
+const providerLookup = ref<"loading" | "ok" | "failed">("loading");
+const discoveryIncomplete = ref(!!window.__SHELLEY_INIT__?.model_discovery_incomplete);
+let modelRequest = 0;
+let providerRequest = 0;
+const modelBlocked = ref(false);
+const modelAvailability = computed(() =>
+  classifyModelAvailability({
+    selected: selectedModel.value,
+    readyIds: readyModelIds.value,
+    providerIds: providerIds.value,
+    modelLookup: modelLookup.value,
+    providerLookup: providerLookup.value,
+    incomplete: discoveryIncomplete.value,
+    modelCount: models.value.length,
+  }),
+);
+const modelAvailabilityCopy = computed(() =>
+  availabilityCopyKey(modelAvailability.value, selectedModel.value),
+);
 
 // Ready model ids, surfaced to MessageInput for /model argument autocomplete.
 const readyModelIds = computed(() => models.value.filter((m) => m.ready).map((m) => m.id));
@@ -1564,35 +1615,36 @@ const readyModelIds = computed(() => models.value.filter((m) => m.ready).map((m)
 const readyModels = computed(() => models.value.filter((m) => m.ready));
 const profileDefaultModel = computed(() => serverDefaultModel() || pickReadyModel(models.value));
 
-// Copy for the empty-model-list state. The server tells us WHY the list is
-// empty (missing exe.dev reflection/llm integration, or not on exe.dev at
-// all) so the advice names the right fix.
-const modelSetupHint = computed(() =>
-  modelSetupHintKeys(
-    window.__SHELLEY_INIT__?.model_setup_hint,
-    window.__SHELLEY_INIT__?.is_exe_dev,
-  ),
-);
+const modelAction = computed(() => modelAvailabilityAction(modelAvailability.value));
+function actOnModelBanner() {
+  switch (modelAction.value) {
+    case "addModel":
+      return props.onOpenModelsModal?.(
+        modelSetupHintKeys(
+          window.__SHELLEY_INIT__?.model_setup_hint,
+          window.__SHELLEY_INIT__?.is_exe_dev,
+        ).actions.length
+          ? "manage"
+          : "add",
+      );
+    case "bannerSettings":
+      return props.onOpenModelsModal?.("manage");
+    case "bannerChoose":
+      return tocModelPickerRef.value?.open();
+    case "bannerRefresh":
+      return handleRefreshModels();
+  }
+}
 
-// noModelErrorMessage is the terse inline error when a send is blocked for
-// want of a model. The remedies live in the warning panel (and its suggest
-// links), so repeating them in the status bar would just be noise; inside an
-// existing conversation the panel is hidden, so add the one-line note.
 function noModelErrorMessage(): string {
   if (
-    selectedModel.value.startsWith("provider:") &&
-    !canSendWithModel(selectedModel.value, readyModelIds.value, providerIds.value)
+    modelAvailability.value === "choose" &&
+    selectedModel.value &&
+    !selectedModel.value.startsWith("provider:")
   ) {
-    return t("providerSelectionRequired");
-  }
-  // Models are listed, just not this one: name it rather than claim there
-  // are none.
-  if (readyModelIds.value.length > 0 && selectedModel.value) {
     return t("modelUnavailable").replace("{model}", selectedModel.value);
   }
-  const hint = modelSetupHint.value;
-  if (messages.value.length === 0 || !hint.note) return t(hint.title);
-  return `${t(hint.title)}. ${t(hint.note)}`;
+  return t(modelAvailabilityCopy.value);
 }
 
 const thinkingLevel = ref<ThinkingLevel>(storedThinkingLevel());
@@ -1613,9 +1665,7 @@ function thinkingLevelForModel(modelId: string, level: ThinkingLevel): ThinkingL
 // claude-sonnet-4.6" error from the server. Empty disables sending instead.
 const initialPreferredModel = storedSelectedModel();
 const selectedModel = ref<string>(
-  initialPreferredModel?.startsWith("provider:")
-    ? initialPreferredModel
-    : pickReadyModel(models.value, initialPreferredModel),
+  pickInitialModel(models.value, initialPreferredModel, discoveryIncomplete.value),
 );
 provide(RefusalContinueKey, { models, selectedModel, thinkingLevel });
 // applyModel updates the picker's local state only (ref + localStorage).
@@ -1805,8 +1855,7 @@ async function dismissUpgradeOffer() {
 async function dismissModelUpgrade(from: string, to: string) {
   try {
     await api.dismissModelUpgrade(from, to);
-    models.value = await api.getModels();
-    if (window.__SHELLEY_INIT__) window.__SHELLEY_INIT__.models = models.value;
+    await reloadModels();
   } catch (err) {
     error.value = err instanceof Error ? err.message : "Failed to dismiss upgrade";
   }
@@ -1932,7 +1981,9 @@ async function applyPickedCwd(path: string) {
 const isMobile = ref(window.innerWidth < 768);
 const showDiffViewer = ref(false);
 type DiffViewerSelection = { diff: string | null; to: string; file: string | null };
-const diffViewerRef = ref<{ getSelection: () => DiffViewerSelection & { checkout: GitCheckout | null } } | null>(null);
+const diffViewerRef = ref<{
+  getSelection: () => DiffViewerSelection & { checkout: GitCheckout | null };
+} | null>(null);
 const reviewSelection = ref<DiffViewerSelection | null>(null);
 const showGitGraph = ref(false);
 const returnToDiffFromGraph = ref(false);
@@ -1949,9 +2000,6 @@ const diffDraftNotes = computed(() =>
 );
 const diffDraftDialog = ref<HTMLDialogElement | null>(null);
 const diffDraftReviewOpen = ref(false);
-
-
-
 
 // The image being annotated, if any (module state so any image in the message
 // tree can open the view without prop drilling).
@@ -2541,14 +2589,7 @@ watch(
   (live) => {
     if (live) return;
     const preferred = storedSelectedModel();
-    if (preferred?.startsWith("provider:")) {
-      selectedModel.value = preferred;
-      if (!canSendWithModel(preferred, readyModelIds.value, providerIds.value)) {
-        error.value = t("providerSelectionRequired");
-      }
-      return;
-    }
-    selectedModel.value = pickReadyModel(models.value, preferred, providerIds.value);
+    selectedModel.value = pickInitialModel(models.value, preferred, discoveryIncomplete.value);
   },
 );
 // Switches whichever settings are in effect to the named profile's.
@@ -4083,7 +4124,7 @@ async function queueMessageTo(
   // Throws (not returns) so MessageInput's catch restores the composer text.
   if (!canSendWithModel(model, readyModelIds.value, providerIds.value)) {
     const err = new Error(noModelErrorMessage());
-    error.value = err.message;
+    modelBlocked.value = true;
     throw err;
   }
   const pending = {
@@ -4245,7 +4286,10 @@ function startReviewConversation(): ReviewConversationStart {
     conversation_options: buildConversationOptions(),
   });
   return {
-    settings: { ...settings(), cwd: props.currentConversation?.cwd || selectedCwd.value || undefined },
+    settings: {
+      ...settings(),
+      cwd: props.currentConversation?.cwd || selectedCwd.value || undefined,
+    },
     draft: () => (onPage() ? (draftConvId ?? undefined) : undefined),
     async resolve(cwd) {
       if (!onPage()) return undefined;
@@ -4653,7 +4697,7 @@ async function sendMessage(
     needsModel(trimmedMessage)
   ) {
     const err = new Error(noModelErrorMessage());
-    error.value = err.message;
+    modelBlocked.value = true;
     throw err;
   }
 
@@ -4899,12 +4943,16 @@ async function sendMessage(
       skills,
       keep_found_secrets: keepFoundSecrets || undefined,
     };
-    if (isDraft && fromComposer) undoSubmit = props.onComposerSubmit?.(request.message, selectedCwd.value || null);
+    if (isDraft && fromComposer)
+      undoSubmit = props.onComposerSubmit?.(request.message, selectedCwd.value || null);
     let effectiveId = props.conversationId || draftConvId;
     if (!effectiveId && inflightCreate) effectiveId = await inflightCreate;
     // A project's conversation starts on the server's project path, not
     // from a draft; the draft saved before the project was picked goes.
-    if ((!effectiveId || (fromComposer && isDraft && composerProject.value)) && props.onFirstMessage) {
+    if (
+      (!effectiveId || (fromComposer && isDraft && composerProject.value)) &&
+      props.onFirstMessage
+    ) {
       const start = fromComposer ? sendFirstMessage : startFirstMessage;
       await start(message.trim(), skills, keepFoundSecrets);
       if (effectiveId) {
@@ -5037,7 +5085,13 @@ async function handleUnarchive() {
   }
 }
 
-function handleOpenDiffViewer(commit: string, cwd?: string, machine?: string, file?: string, root: string | null = cwd ?? null) {
+function handleOpenDiffViewer(
+  commit: string,
+  cwd?: string,
+  machine?: string,
+  file?: string,
+  root: string | null = cwd ?? null,
+) {
   beginReview(machine, root ?? undefined);
   reviewCheckout.value = cwd;
   reviewSelection.value = {
@@ -5547,18 +5601,26 @@ function retargetReviewConversation(id: string) {
 
 function pinReviewCheckout(checkout: GitCheckout) {
   reviewCheckout.value = checkout.gitRoot;
-  if (reviewMachine.value.expectedCheckout !== checkout.gitRoot || reviewMachine.value.expectedMachine !== checkout.machine) {
+  if (
+    reviewMachine.value.expectedCheckout !== checkout.gitRoot ||
+    reviewMachine.value.expectedMachine !== checkout.machine
+  ) {
     reviewMachine.value = checkoutTarget(reviewMachine.value, checkout);
   }
 }
 
 function beginReview(machine?: string, root?: string) {
   const conversationId = props.conversationId ?? undefined;
-  const knownHost = !conversationId || (workspace.data.value && props.currentConversation && !props.currentConversation.parent_conversation_id);
+  const knownHost =
+    !conversationId ||
+    (workspace.data.value &&
+      props.currentConversation &&
+      !props.currentConversation.parent_conversation_id);
   reviewWorkspaceCwd.value = props.currentConversation?.cwd || selectedCwd.value;
   reviewMachine.value = {
     conversationId,
-    expectedMachine: machine ?? workspace.vmFor(conversationId)?.vm_name ?? (knownHost ? "" : undefined),
+    expectedMachine:
+      machine ?? workspace.vmFor(conversationId)?.vm_name ?? (knownHost ? "" : undefined),
     expectedCheckout: root,
   };
 }
@@ -5579,24 +5641,31 @@ function clearReviewTarget() {
   reviewMachine.value = {};
 }
 
-watch(() => props.conversationId, (id, previousId) => {
-  if (id && !previousId && id === lazyDraftId.value) {
-    if (showDiffViewer.value || showGitGraph.value) {
-      retargetReviewConversation(id);
+watch(
+  () => props.conversationId,
+  (id, previousId) => {
+    if (id && !previousId && id === lazyDraftId.value) {
+      if (showDiffViewer.value || showGitGraph.value) {
+        retargetReviewConversation(id);
+      }
+      return;
     }
-    return;
-  }
-  diffDraftDialog.value?.close();
-  if (id && id === reviewMachine.value.conversationId) return;
-  showDiffViewer.value = false;
-  showGitGraph.value = false;
-  returnToDiffFromGraph.value = false;
-  clearReviewTarget();
-});
+    diffDraftDialog.value?.close();
+    if (id && id === reviewMachine.value.conversationId) return;
+    showDiffViewer.value = false;
+    showGitGraph.value = false;
+    returnToDiffFromGraph.value = false;
+    clearReviewTarget();
+  },
+);
 
-watch(() => props.currentConversation?.cwd || selectedCwd.value, (cwd) => {
-  if (!reviewWorkspaceCwd.value && (showDiffViewer.value || showGitGraph.value)) reviewWorkspaceCwd.value = cwd;
-});
+watch(
+  () => props.currentConversation?.cwd || selectedCwd.value,
+  (cwd) => {
+    if (!reviewWorkspaceCwd.value && (showDiffViewer.value || showGitGraph.value))
+      reviewWorkspaceCwd.value = cwd;
+  },
+);
 
 function onDiffViewerClose() {
   if (showGitGraph.value) rememberDiffSelection();
@@ -5609,8 +5678,12 @@ function onDiffViewerClose() {
 
 function saveDiffDraftNote(note: NewDraftDiffComment) {
   const block = formatDraftDiffComment(note);
-  const separator = composerText && !composerText.endsWith("\n\n")
-    ? (composerText.endsWith("\n") ? "\n" : "\n\n") : "";
+  const separator =
+    composerText && !composerText.endsWith("\n\n")
+      ? composerText.endsWith("\n")
+        ? "\n"
+        : "\n\n"
+      : "";
   updateDiffReviewInComposer(composerText + separator + block);
 }
 
@@ -5634,7 +5707,6 @@ function openDiffDraftReview(event: MouseEvent) {
   dialog.style.setProperty("--review-top", `${rect.bottom + 6}px`);
   dialog.style.setProperty("--review-left", `${rect.left}px`);
 
-
   dialog.showModal();
   diffDraftReviewOpen.value = true;
 }
@@ -5643,8 +5715,13 @@ function dismissDiffDraftBackdrop(event: MouseEvent) {
   const dialog = diffDraftDialog.value;
   if (!dialog) return;
   const rect = dialog.getBoundingClientRect();
-  if (event.clientX < rect.left || event.clientX > rect.right ||
-      event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+  if (
+    event.clientX < rect.left ||
+    event.clientX > rect.right ||
+    event.clientY < rect.top ||
+    event.clientY > rect.bottom
+  )
+    dialog.close();
 }
 
 function onDiffDraftClose() {
@@ -5664,7 +5741,6 @@ function openDiffDraftFile(note: DraftDiffComment) {
   onGitGraphOpenDiff(note.diff, { gitRoot: note.root, machine: note.machine }, note.path, note.to);
 }
 
-
 function onOpenGitGraphFromDiff() {
   rememberDiffSelection();
   showDiffViewer.value = false;
@@ -5672,7 +5748,12 @@ function onOpenGitGraphFromDiff() {
   returnToDiffFromGraph.value = true;
 }
 
-function onGitGraphOpenDiff(commit: string, checkout: GitCheckout, file?: string, to = commit === "working" ? "working" : "self") {
+function onGitGraphOpenDiff(
+  commit: string,
+  checkout: GitCheckout,
+  file?: string,
+  to = commit === "working" ? "working" : "self",
+) {
   pinReviewCheckout(checkout);
   returnToDiffFromGraph.value = false;
   const previous = reviewSelection.value;
@@ -5873,44 +5954,99 @@ watch(
   { immediate: true },
 );
 
-// User-triggered model catalog refresh (re-runs LLM integration discovery
-// server-side, like Shelley startup does).
+// Refresh both catalogs independently; a failed lookup is not evidence of an empty catalog.
+
+// A rediscovery POST is in flight. Its response is authoritative: catalog
+// changes announced meanwhile wait for it (modelsChangedDuringRefresh), then
+// one GET reconciles, so a snapshot read mid-discovery cannot overtake it.
 const refreshingModels = ref(false);
-async function handleRefreshModels() {
-  if (refreshingModels.value) return;
-  refreshingModels.value = true;
+let modelsChangedDuringRefresh = false;
+async function loadModels(
+  refresh = false,
+  pending?: ReturnType<typeof api.getModelsWithDiscovery>,
+  keepCatalog = false,
+) {
+  const request = ++modelRequest;
+  if (!keepCatalog) modelLookup.value = "loading";
   try {
-    const newModels = await api.refreshModels();
-    models.value = newModels;
-    if (window.__SHELLEY_INIT__) window.__SHELLEY_INIT__.models = newModels;
+    const result = pending
+      ? await pending
+      : refresh
+        ? await api.getModelsWithDiscovery(true)
+        : await retryModelLookup(
+            () => api.getModelsWithDiscovery(),
+            () => request === modelRequest,
+          );
+    if (request !== modelRequest) return;
+    models.value = result.models;
+    discoveryIncomplete.value = result.incomplete;
+    modelLookup.value = "ok";
+    if (window.__SHELLEY_INIT__) {
+      if (!result.incomplete) window.__SHELLEY_INIT__.models = result.models;
+      window.__SHELLEY_INIT__.model_discovery_incomplete = result.incomplete;
+    }
   } catch (err) {
-    error.value = err instanceof Error ? err.message : "Failed to refresh models";
-  } finally {
-    refreshingModels.value = false;
+    if (request !== modelRequest) return;
+    if (!keepCatalog) modelLookup.value = "failed";
+    console.error("Failed to load models:", err);
   }
 }
-
-// The stream announces the catalog on connection and after changes.
+async function loadProviders() {
+  const request = ++providerRequest;
+  providerLookup.value = "loading";
+  try {
+    const providers = await retryModelLookup(
+      () => modelProvidersApi.list(),
+      () => request === providerRequest,
+    );
+    if (request !== providerRequest) return;
+    providerIds.value = providers.map((provider) => provider.provider_id);
+    providerLookup.value = "ok";
+  } catch (err) {
+    if (request !== providerRequest) return;
+    providerLookup.value = "failed";
+    console.error("Failed to load model providers:", err);
+  }
+}
+function reloadModels() {
+  if (refreshingModels.value) modelsChangedDuringRefresh = true;
+  else return loadModels();
+}
+async function rediscoverModels(pending?: ReturnType<typeof api.getModelsWithDiscovery>) {
+  refreshingModels.value = true;
+  try {
+    await (pending ? loadModels(true, pending) : Promise.all([loadModels(true), loadProviders()]));
+  } finally {
+    refreshingModels.value = false;
+    if (modelsChangedDuringRefresh) {
+      modelsChangedDuringRefresh = false;
+      // A failed reconciliation keeps a successful refresh's catalog.
+      void loadModels(false, undefined, modelLookup.value === "ok");
+    }
+  }
+}
+async function handleRefreshModels() {
+  if (refreshingModels.value) return;
+  await rediscoverModels();
+}
+watch(
+  modelAvailability,
+  (state) => {
+    if (state !== "incomplete" || refreshingModels.value) return;
+    const pending = automaticModelRediscovery();
+    if (pending) void rediscoverModels(pending);
+  },
+  { immediate: true },
+);
+// App bumps the trigger on each stream connection's opening frame, which the
+// server sends after subscribing, so the first read cannot miss a change
+// broadcast before the subscription; until then the bootstrap catalog stands.
 watch(
   () => props.modelsRefreshTrigger,
-  async (trigger) => {
+  (trigger) => {
     if (!trigger) return;
-    const [modelsResult, providersResult] = await Promise.allSettled([
-      api.getModels(),
-      modelProvidersApi.list(),
-    ]);
-    if (modelsResult.status === "fulfilled") {
-      models.value = modelsResult.value;
-      if (window.__SHELLEY_INIT__) window.__SHELLEY_INIT__.models = modelsResult.value;
-    } else {
-      console.error("Failed to refresh models:", modelsResult.reason);
-    }
-    if (providersResult.status === "fulfilled") {
-      providerIds.value = providersResult.value.map((provider) => provider.provider_id);
-    } else {
-      // A failed list request is not evidence that any saved account was removed.
-      console.error("Failed to load model providers:", providersResult.reason);
-    }
+    void reloadModels();
+    void loadProviders();
   },
   { immediate: true },
 );
@@ -5924,24 +6060,38 @@ watch(
 // Clear the selection so the picker reads "No model available" and the send
 // guard blocks locally with setup advice.
 watch(
-  [readyModelIds, providerIds],
+  () => props.conversationId,
+  () => {
+    modelBlocked.value = false;
+  },
+);
+watch(modelAvailability, (state) => {
+  if (state === "ready") modelBlocked.value = false;
+});
+watch(
+  [readyModelIds, providerIds, modelLookup, discoveryIncomplete],
   ([ready, providers]) => {
     // A conversation under way keeps its model; the server names the
     // problem if it's gone.
-    if (conversationLive.value) return;
+    if (conversationLive.value || modelLookup.value !== "ok") return;
     // A pick saved under the model's former ID moves to its current one.
     const current = currentModelId(models.value, selectedModel.value);
     if (canSendWithModel(current, ready, providers)) {
-      if (current !== selectedModel.value) applyModel(current);
+      if (current !== selectedModel.value) {
+        if (discoveryIncomplete.value) selectedModel.value = current;
+        else applyModel(current);
+      }
       return;
     }
     if (selectedModel.value.startsWith("provider:")) {
-      error.value = t("providerSelectionRequired");
       return;
     }
+    if (discoveryIncomplete.value && selectedModel.value) return;
     // Prefer the server's default (or any ready model) over showing nothing,
     // so a mere catalog reshuffle doesn't strand the composer.
-    applyModel(pickReadyModel(models.value));
+    const next = pickReadyModel(models.value);
+    if (discoveryIncomplete.value) selectedModel.value = next;
+    else applyModel(next);
   },
   { immediate: true },
 );
@@ -6126,7 +6276,8 @@ watch(
     unsubTransient = messageStore.subscribeTransient(focusedId, (working) => {
       // A hidden tab may not get another frame until it is visible again.
       // Update the busy state (and favicon) without waiting for a redraw.
-      if (working !== undefined && focusedId === currentConversationId) agentWorking.value = working;
+      if (working !== undefined && focusedId === currentConversationId)
+        agentWorking.value = working;
       scheduleStoreSync(focusedId, true);
     });
 

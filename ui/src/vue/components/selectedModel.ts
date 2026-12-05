@@ -45,3 +45,20 @@ export function pickReadyModel(
   if (ready(serverDefaultModel())) return serverDefaultModel();
   return models.find((m) => m.ready)?.id || "";
 }
+
+// An incomplete catalog cannot prove a saved pick is gone, but it can still
+// supply a ready model to a new user or resolve a saved alias.
+export function pickInitialModel(
+  models: Pick<Model, "id" | "ready" | "aliases">[],
+  preferred: string | undefined,
+  incomplete: boolean,
+): string {
+  const ready = pickReadyModel(models, preferred);
+  if (
+    preferred &&
+    (preferred.startsWith("provider:") ||
+      (incomplete && ready !== currentModelId(models, preferred)))
+  )
+    return preferred;
+  return ready;
+}

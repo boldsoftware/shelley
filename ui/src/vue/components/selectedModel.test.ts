@@ -1,6 +1,6 @@
 // Unit tests for pickReadyModel (composer + rebase-action model seeding).
 // Run with: tsx src/vue/components/selectedModel.test.ts
-import { currentModelId, pickReadyModel } from "./selectedModel";
+import { currentModelId, pickInitialModel, pickReadyModel } from "./selectedModel";
 
 let passed = 0;
 let failed = 0;
@@ -90,6 +90,25 @@ withDefault("shared@llm", () => {
   check(
     "former ID preference keeps its model",
     pickReadyModel(renamed, "claude-opus-5.5@llm") === "claude-opus-5.5",
+  );
+});
+
+withDefault("server-default", () => {
+  check(
+    "incomplete catalog selects available model for new user",
+    pickInitialModel(models, undefined, true) === "server-default",
+  );
+  check(
+    "incomplete catalog retains missing saved selection",
+    pickInitialModel(models, "gone", true) === "gone",
+  );
+  check(
+    "incomplete catalog resolves saved alias",
+    pickInitialModel(renamed, "claude-opus-5.5@llm", true) === "claude-opus-5.5",
+  );
+  check(
+    "incomplete catalog retains saved provider",
+    pickInitialModel(models, saved, true) === saved,
   );
 });
 

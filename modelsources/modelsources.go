@@ -658,6 +658,12 @@ type LLMIntegrationConfig struct {
 type LLMIntegrationDiscoveryResult struct {
 	Found        bool
 	Integrations []*LLMIntegrationConfig
+	Incomplete   bool
+	// Unverified holds attached integrations whose catalogs could not be read.
+	Unverified []*LLMIntegrationConfig
+	// ReflectionFailed means the attachment list itself could not be verified.
+	ReflectionFailed bool
+	DeniedURLs       []string
 }
 
 type reflectionIntegration struct {
@@ -697,7 +703,7 @@ func DiscoverLLMIntegrations(ctx context.Context, httpc *http.Client, logger *sl
 	env, err := exeenv.Current()
 	if err != nil {
 		logger.Warn("LLM integration discovery: environment detection failed", "error", err)
-		return LLMIntegrationDiscoveryResult{}
+		return LLMIntegrationDiscoveryResult{Incomplete: true, ReflectionFailed: true}
 	}
 	return discoverLLMIntegrations(ctx, httpc, logger, env)
 }
@@ -708,10 +714,15 @@ func discoverLLMIntegrations(ctx context.Context, httpc *http.Client, logger *sl
 	}
 
 	var ints reflectionIntegrationsResponse
-	if !fetchJSON(ctx, httpc, env.ReflectionURL()+"/integrations", &ints) {
+	if ok, reflectionStatus := fetchJSONStatus(ctx, httpc, env.ReflectionURL()+"/integrations", &ints); !ok {
 		logger.Warn("LLM integration discovery: reflection fetch failed; trying default integration")
-		integ, catalogFound := loadLLMIntegration(ctx, httpc, logger, env, reflectionIntegration{Name: "llm"})
-		result := LLMIntegrationDiscoveryResult{Found: catalogFound}
+		integ, catalogFound, llmStatus := loadLLMIntegration(ctx, httpc, logger, env, reflectionIntegration{Name: "llm"})
+		missing := func(status int) bool { return status == http.StatusForbidden || status == http.StatusNotFound }
+		completeAbsence := missing(reflectionStatus) && missing(llmStatus)
+		result := LLMIntegrationDiscoveryResult{Found: catalogFound, Incomplete: !completeAbsence, ReflectionFailed: !completeAbsence}
+		if llmStatus == http.StatusUnauthorized || missing(llmStatus) {
+			result.DeniedURLs = append(result.DeniedURLs, env.IntegrationURL("llm", false))
+		}
 		if integ != nil {
 			integ.Primary = true
 			result.Integrations = append(result.Integrations, integ)
@@ -742,7 +753,17 @@ func discoverLLMIntegrations(ctx context.Context, httpc *http.Client, logger *sl
 
 	result := LLMIntegrationDiscoveryResult{Found: true}
 	for i, integ := range llmIntegrations {
-		config, _ := loadLLMIntegration(ctx, httpc, logger, env, integ)
+		config, verified, status := loadLLMIntegration(ctx, httpc, logger, env, integ)
+		denied := status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusNotFound
+		if denied {
+			result.Incomplete = true
+		}
+		if !verified && !denied {
+			result.Incomplete = true
+			result.Unverified = append(result.Unverified, &LLMIntegrationConfig{
+				Name: integ.Name, Host: integ.host(env), URL: env.IntegrationURL(integ.Name, integ.Team), Primary: i == 0,
+			})
+		}
 		if config != nil {
 			config.Primary = i == 0
 			result.Integrations = append(result.Integrations, config)
@@ -751,19 +772,20 @@ func discoverLLMIntegrations(ctx context.Context, httpc *http.Client, logger *sl
 	return result
 }
 
-func loadLLMIntegration(ctx context.Context, httpc *http.Client, logger *slog.Logger, env exeenv.Environment, integ reflectionIntegration) (*LLMIntegrationConfig, bool) {
+func loadLLMIntegration(ctx context.Context, httpc *http.Client, logger *slog.Logger, env exeenv.Environment, integ reflectionIntegration) (*LLMIntegrationConfig, bool, int) {
 	host := integ.host(env)
 	base := env.IntegrationURL(integ.Name, integ.Team)
 	var catalog llmIntegrationModelCatalog
-	if !fetchJSON(ctx, httpc, base+"/models.json", &catalog) {
+	ok, status := fetchJSONStatus(ctx, httpc, base+"/models.json", &catalog)
+	if !ok {
 		logger.Warn("LLM integration discovery: models.json fetch failed; skipping", "name", integ.Name, "host", host)
-		return nil, false
+		return nil, false, status
 	}
 	models := integrationModelsFromCatalog(catalog)
 	transcriptionModels := transcriptionModelsFromCatalog(catalog)
 	if len(models) == 0 && len(transcriptionModels) == 0 {
 		logger.Warn("LLM integration discovery: models.json returned no supported models; skipping", "name", integ.Name, "host", host)
-		return nil, true
+		return nil, true, http.StatusOK
 	}
 	logger.Info("Discovered exe.dev LLM integration", "name", integ.Name, "host", host, "models", len(models), "transcription_models", len(transcriptionModels))
 	return &LLMIntegrationConfig{
@@ -774,7 +796,7 @@ func loadLLMIntegration(ctx context.Context, httpc *http.Client, logger *slog.Lo
 		TranscriptionModels: transcriptionModels,
 		PreferredModel:      catalog.PreferredModel,
 		PreferredReasoning:  catalog.PreferredReasoning,
-	}, true
+	}, true, http.StatusOK
 }
 
 func integrationModelsFromCatalog(catalog llmIntegrationModelCatalog) []IntegrationModel {
@@ -812,21 +834,26 @@ func integrationModelSupportedByShelley(model IntegrationModel) bool {
 // fetchJSON GETs url with a per-call timeout and decodes JSON into out.
 // Returns false on any error (network, status, decode).
 func fetchJSON(ctx context.Context, httpc *http.Client, url string, out any) bool {
+	ok, _ := fetchJSONStatus(ctx, httpc, url, out)
+	return ok
+}
+
+func fetchJSONStatus(ctx context.Context, httpc *http.Client, url string, out any) (bool, int) {
 	ctx, cancel := context.WithTimeout(ctx, integrationDiscoveryTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
-		return false
+		return false, 0
 	}
 	resp, err := httpc.Do(req)
 	if err != nil {
-		return false
+		return false, 0
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return false
+		return false, resp.StatusCode
 	}
-	return json.NewDecoder(resp.Body).Decode(out) == nil
+	return json.NewDecoder(resp.Body).Decode(out) == nil, resp.StatusCode
 }
 
 // CatalogHasServeableModels reports whether an "llm" integration models.json

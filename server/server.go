@@ -432,6 +432,10 @@ type Server struct {
 	defaultModel             string
 	requireHeader            string
 	refreshBuiltModels       func(context.Context) ([]models.Built, error)
+	modelDiscoveryIncomplete bool
+	modelCatalogMu           sync.RWMutex
+	modelRefreshMu           sync.Mutex
+	refreshModelCatalog      func(context.Context) ([]models.Built, bool, error)
 	conversationGroup        singleflight.Group[string, *ConversationManager]
 	versionChecker           *VersionChecker
 	notifDispatcher          *notifications.Dispatcher
@@ -660,6 +664,17 @@ func NewServer(database *db.DB, llmManager LLMProvider, toolSetConfig claudetool
 // SetModelRefresher configures the user-triggered model catalog refresh.
 func (s *Server) SetModelRefresher(refresh func(context.Context) ([]models.Built, error)) {
 	s.refreshBuiltModels = refresh
+}
+
+func (s *Server) SetModelCatalogRefresher(refresh func(context.Context) ([]models.Built, bool, error), incomplete bool) {
+	s.refreshModelCatalog = refresh
+	s.modelDiscoveryIncomplete = incomplete
+}
+
+func (s *Server) modelSnapshot() ([]ModelInfo, bool) {
+	s.modelCatalogMu.RLock()
+	defer s.modelCatalogMu.RUnlock()
+	return s.getModelList(), s.modelDiscoveryIncomplete
 }
 
 func (s *Server) SetModelProviderManager(manager *modelproviders.Manager) { s.modelProviders = manager }

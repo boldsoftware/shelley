@@ -140,6 +140,90 @@ func TestBuildLLMConfigSkipsGatewayWhenReflectionFoundLLMIntegration(t *testing.
 	}
 }
 
+func TestBuildLLMConfigKeepsOnlyAttachedUnverifiedCatalogs(t *testing.T) {
+	oldDiscover := discoverLLMIntegrations
+	t.Cleanup(func() { discoverLLMIntegrations = oldDiscover })
+	for _, key := range []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "FIREWORKS_API_KEY"} {
+		t.Setenv(key, "")
+	}
+	integ := &modelsources.LLMIntegrationConfig{
+		Name: "llm", Host: "llm.int.exe.xyz", URL: "https://llm.int.exe.xyz", Primary: true,
+		Models: []modelsources.IntegrationModel{{ID: "openai/gpt-5.5", Provider: "openai", NativeID: "gpt-5.5", APIs: []string{"openai_responses"}}},
+	}
+	results := []modelsources.LLMIntegrationDiscoveryResult{
+		{Found: true, Integrations: []*modelsources.LLMIntegrationConfig{integ}},
+		{Found: true, Incomplete: true, Unverified: []*modelsources.LLMIntegrationConfig{integ}},
+		{Found: true, Incomplete: true}, // denied: not eligible for retention
+		{Found: true, Incomplete: true, Unverified: []*modelsources.LLMIntegrationConfig{integ}},
+		{Found: true}, // verified empty
+	}
+	discoverLLMIntegrations = func(context.Context, *http.Client, *slog.Logger) modelsources.LLMIntegrationDiscoveryResult {
+		result := results[0]
+		results = results[1:]
+		return result
+	}
+	cfg, err := buildLLMConfig(GlobalConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if findBuiltModelSource(cfg.Models, "gpt-5.5") == "" || cfg.ModelDiscoveryIncomplete {
+		t.Fatalf("initial catalog = %+v, incomplete = %v", cfg.Models, cfg.ModelDiscoveryIncomplete)
+	}
+	for i, want := range []struct{ present, incomplete bool }{{true, true}, {false, true}, {false, true}, {false, false}} {
+		built, incomplete, err := cfg.RefreshModelCatalog(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if present := findBuiltModelSource(built, "gpt-5.5") != ""; present != want.present || incomplete != want.incomplete {
+			t.Fatalf("refresh %d: present=%v incomplete=%v, want %+v", i, present, incomplete, want)
+		}
+	}
+}
+
+func TestBuildLLMConfigReflectionFailureAndCancellation(t *testing.T) {
+	oldDiscover := discoverLLMIntegrations
+	t.Cleanup(func() { discoverLLMIntegrations = oldDiscover })
+	for _, key := range []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "FIREWORKS_API_KEY"} {
+		t.Setenv(key, "")
+	}
+	primary := &modelsources.LLMIntegrationConfig{
+		Name: "llm", Host: "llm.int.exe.xyz", URL: "https://llm.int.exe.xyz", Primary: true,
+		Models: []modelsources.IntegrationModel{{ID: "openai/gpt-5.5", Provider: "openai", NativeID: "gpt-5.5", APIs: []string{"openai_responses"}}},
+	}
+	secondary := &modelsources.LLMIntegrationConfig{
+		Name: "team", Host: "team.int.exe.xyz", URL: "https://team.int.exe.xyz",
+		Models: []modelsources.IntegrationModel{{ID: "openai/gpt-5.5", Provider: "openai", NativeID: "gpt-5.5", APIs: []string{"openai_responses"}}},
+	}
+	result := modelsources.LLMIntegrationDiscoveryResult{Found: true, Integrations: []*modelsources.LLMIntegrationConfig{primary, secondary}}
+	discoverLLMIntegrations = func(context.Context, *http.Client, *slog.Logger) modelsources.LLMIntegrationDiscoveryResult {
+		return result
+	}
+	cfg, err := buildLLMConfig(GlobalConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result = modelsources.LLMIntegrationDiscoveryResult{Incomplete: true, ReflectionFailed: true}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := cfg.RefreshModelCatalog(ctx); err != context.Canceled {
+		t.Fatalf("canceled refresh = %v", err)
+	}
+	built, incomplete, err := cfg.RefreshModelCatalog(t.Context())
+	if err != nil || !incomplete || findBuiltModelSource(built, "gpt-5.5") == "" || findBuiltModelSource(built, "gpt-5.5@team") == "" {
+		t.Fatalf("transient reflection result: built=%+v incomplete=%v err=%v", built, incomplete, err)
+	}
+	result.DeniedURLs = []string{primary.URL}
+	built, incomplete, err = cfg.RefreshModelCatalog(t.Context())
+	if err != nil || !incomplete || findBuiltModelSource(built, "gpt-5.5") != "" || findBuiltModelSource(built, "gpt-5.5@team") == "" {
+		t.Fatalf("explicit denial result: built=%+v incomplete=%v err=%v", built, incomplete, err)
+	}
+	result.DeniedURLs = nil
+	built, _, err = cfg.RefreshModelCatalog(t.Context())
+	if err != nil || findBuiltModelSource(built, "gpt-5.5") != "" {
+		t.Fatalf("denied route revived after another failure: built=%+v err=%v", built, err)
+	}
+}
+
 func TestBuildLLMConfigRoutesGemini(t *testing.T) {
 	oldDiscover := discoverLLMIntegrations
 	discoverLLMIntegrations = func(context.Context, *http.Client, *slog.Logger) modelsources.LLMIntegrationDiscoveryResult {

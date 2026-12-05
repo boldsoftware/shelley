@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"text/tabwriter"
 	"time"
 
@@ -268,6 +269,7 @@ func runServe(global GlobalConfig, args []string) {
 	// Create server
 	svr := server.NewServer(database, llmManager, toolSetConfig, logger, global.PredictableOnly, llmConfig.DefaultModel, *requireHeader)
 	svr.SetModelRefresher(llmConfig.RefreshBuiltModels)
+	svr.SetModelCatalogRefresher(llmConfig.RefreshModelCatalog, llmConfig.ModelDiscoveryIncomplete)
 	svr.SetModelProviderManager(providerManager)
 	if chatGPTPlans != nil {
 		svr.SetChatGPTPlans(chatGPTPlans, llmManager.(*models.Manager).RefreshChatGPTPlans)
@@ -627,18 +629,97 @@ func buildLLMConfig(global GlobalConfig, logger *slog.Logger, database *db.DB) (
 	if err != nil {
 		return nil, err
 	}
-	defaultModel, sources := buildLLMModelSources(context.Background(), global, config, logger)
+	var mu sync.Mutex
+
+	var previous []*modelsources.LLMIntegrationConfig
+	var knownIntegration bool
+	discover := func(ctx context.Context) modelsources.LLMIntegrationDiscoveryResult {
+		if global.DisableLLMIntegration {
+			return modelsources.LLMIntegrationDiscoveryResult{}
+		}
+		result := discoverLLMIntegrations(ctx, nil, logger)
+		if ctx.Err() != nil {
+			return result
+		}
+		if result.ReflectionFailed && knownIntegration {
+			result.Found = true
+			var retained []*modelsources.LLMIntegrationConfig
+			for _, old := range previous {
+				if slices.Contains(result.DeniedURLs, old.URL) {
+					continue
+				}
+				replacement := old
+				for _, current := range result.Integrations {
+					if current.URL == old.URL {
+						copy := *current
+						copy.Primary = old.Primary
+						replacement = &copy
+						break
+					}
+				}
+				retained = append(retained, replacement)
+			}
+			result.Integrations = retained
+			previous = retained
+		} else if !result.ReflectionFailed {
+			for _, missing := range result.Unverified {
+				for _, old := range previous {
+					if old.URL == missing.URL && old.Primary == missing.Primary {
+						copy := *old
+						copy.Primary = missing.Primary
+						result.Integrations = append(result.Integrations, &copy)
+						break
+					}
+				}
+			}
+			slices.SortStableFunc(result.Integrations, func(a, b *modelsources.LLMIntegrationConfig) int {
+				if a.Primary == b.Primary {
+					return 0
+				}
+				if a.Primary {
+					return -1
+				}
+				return 1
+			})
+		}
+		if !result.ReflectionFailed {
+			previous = result.Integrations
+			knownIntegration = result.Found
+		} else if !knownIntegration && len(result.Integrations) > 0 {
+			previous = result.Integrations
+			knownIntegration = true
+		}
+		return result
+	}
+	initial := discover(context.Background())
+	defaultModel, sources := buildLLMModelSourcesFromDiscovery(global, config, logger, initial)
 
 	httpc := llmhttp.NewClient(nil)
+	refresh := func(ctx context.Context) ([]models.Built, bool, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		oldPrevious := previous
+		oldKnownIntegration := knownIntegration
+		result := discover(ctx)
+		if err := ctx.Err(); err != nil {
+			previous = oldPrevious
+			knownIntegration = oldKnownIntegration
+			return nil, true, err
+		}
+		_, sources := buildLLMModelSourcesFromDiscovery(global, config, logger, result)
+		return modelsources.Build(models.All(), sources, httpc, logger), result.Incomplete, nil
+	}
 	return &server.LLMConfig{
-		Models:              modelsources.Build(models.All(), sources, httpc, logger),
-		TranscriptionModels: modelsources.TranscriptionModels(sources),
-		DefaultModel:        defaultModel,
-		DB:                  database,
-		HTTPC:               httpc,
+		Models:                   modelsources.Build(models.All(), sources, httpc, logger),
+		TranscriptionModels:      modelsources.TranscriptionModels(sources),
+		DefaultModel:             defaultModel,
+		DB:                       database,
+		HTTPC:                    httpc,
+		ModelDiscoveryIncomplete: initial.Incomplete,
+		RefreshModelCatalog:      refresh,
 		RefreshBuiltModels: func(ctx context.Context) ([]models.Built, error) {
-			_, sources := buildLLMModelSources(ctx, global, config, logger)
-			return modelsources.Build(models.All(), sources, httpc, logger), nil
+			built, _, err := refresh(ctx)
+			return built, err
 		},
 		Logger: logger,
 	}, nil
@@ -663,6 +744,14 @@ func loadConfig(path string) (shelleyConfig, error) {
 }
 
 func buildLLMModelSources(ctx context.Context, global GlobalConfig, config shelleyConfig, logger *slog.Logger) (string, []modelsources.Source) {
+	var discovered modelsources.LLMIntegrationDiscoveryResult
+	if !global.DisableLLMIntegration {
+		discovered = discoverLLMIntegrations(ctx, nil, logger)
+	}
+	return buildLLMModelSourcesFromDiscovery(global, config, logger, discovered)
+}
+
+func buildLLMModelSourcesFromDiscovery(global GlobalConfig, config shelleyConfig, logger *slog.Logger, discovered modelsources.LLMIntegrationDiscoveryResult) (string, []modelsources.Source) {
 	defaultModel := global.DefaultModel
 	anthropicKey := os.Getenv("ANTHROPIC_API_KEY")
 	openAIKey := os.Getenv("OPENAI_API_KEY")
@@ -677,11 +766,8 @@ func buildLLMModelSources(ctx context.Context, global GlobalConfig, config shell
 	// 1. exe.dev LLM integrations.
 	var integs []*modelsources.LLMIntegrationConfig
 	llmIntegrationFound := false
-	if !global.DisableLLMIntegration {
-		discovered := discoverLLMIntegrations(ctx, nil, logger)
-		llmIntegrationFound = discovered.Found
-		integs = discovered.Integrations
-	}
+	llmIntegrationFound = discovered.Found
+	integs = discovered.Integrations
 	for _, integ := range integs {
 		suffix := ""
 		if !integ.Primary {

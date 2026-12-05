@@ -270,6 +270,20 @@ class ApiService {
     );
   }
 
+  async getModelsWithDiscovery(
+    refresh = false,
+  ): Promise<{ models: AvailableModel[]; incomplete: boolean }> {
+    const response = await apiFetch(
+      refresh ? "/api/models/refresh" : "/api/models",
+      refresh ? "Failed to refresh models" : "Failed to get models",
+      refresh ? { method: "POST" } : {},
+    );
+    return {
+      models: await response.json(),
+      incomplete: response.headers.get("X-Shelley-Model-Discovery-Incomplete") === "true",
+    };
+  }
+
   async getModels(): Promise<AvailableModel[]> {
     return apiJSON("/api/models", "Failed to get models");
   }

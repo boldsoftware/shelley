@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -242,6 +243,86 @@ func TestHandleModelRefreshReturnsRefreshedModels(t *testing.T) {
 	}
 	if event, ok := next(); ok {
 		t.Fatalf("unexpected extra event: %+v", event)
+	}
+}
+
+func TestModelDiscoveryPublication(t *testing.T) {
+	built := func(id string) []models.Built {
+		return []models.Built{{ID: id, Provider: models.ProviderBuiltIn, Service: predictable.NewService()}}
+	}
+	mgr, err := models.NewManager(&models.Config{Models: built("old-built")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewServer(testDB(t), mgr, claudetool.ToolSetConfig{}, slog.Default(), false, "", "")
+	s.hooksDir = t.TempDir()
+	started, release := make(chan struct{}), make(chan struct{})
+	s.SetModelCatalogRefresher(func(context.Context) ([]models.Built, bool, error) {
+		close(started)
+		<-release
+		return built("new-built"), true, nil
+	}, false)
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		s.handleModelRefresh(rec, httptest.NewRequest(http.MethodPost, "/api/models/refresh", nil))
+		done <- rec
+	}()
+	<-started
+	read := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		s.handleModels(rec, httptest.NewRequest(http.MethodGet, "/api/models", nil))
+		read <- rec
+	}()
+	select {
+	case rec := <-read:
+		if rec.Header().Get("X-Shelley-Model-Discovery-Incomplete") != "" || !strings.Contains(rec.Body.String(), "old-built") {
+			t.Fatalf("during discovery: header=%v body=%s", rec.Header(), rec.Body.String())
+		}
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("GET blocked on discovery")
+	}
+	init := indexInitData(t, s)
+	if init["model_discovery_incomplete"] != false || !strings.Contains(fmt.Sprint(init["models"]), "old-built") {
+		t.Fatalf("bootstrap during discovery = %+v", init)
+	}
+	close(release)
+	rec := <-done
+	if rec.Code != http.StatusOK || rec.Header().Get("X-Shelley-Model-Discovery-Incomplete") != "true" || !strings.Contains(rec.Body.String(), "new-built") {
+		t.Fatalf("refresh: status=%d header=%v body=%s", rec.Code, rec.Header(), rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	s.handleModels(rec, httptest.NewRequest(http.MethodGet, "/api/models", nil))
+	if rec.Header().Get("X-Shelley-Model-Discovery-Incomplete") != "true" || !strings.Contains(rec.Body.String(), "new-built") {
+		t.Fatalf("GET after refresh: header=%v body=%s", rec.Header(), rec.Body.String())
+	}
+	init = indexInitData(t, s)
+	if init["model_discovery_incomplete"] != true || !strings.Contains(fmt.Sprint(init["models"]), "new-built") {
+		t.Fatalf("bootstrap after refresh = %+v", init)
+	}
+}
+
+func TestModelRefreshCanceledDoesNotPublish(t *testing.T) {
+	mgr, err := models.NewManager(&models.Config{Models: []models.Built{{ID: "old-built", Provider: models.ProviderBuiltIn, Service: predictable.NewService()}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{db: testDB(t), llmManager: mgr, logger: slog.Default()}
+	ctx, cancel := context.WithCancel(t.Context())
+	s.SetModelCatalogRefresher(func(context.Context) ([]models.Built, bool, error) {
+		cancel()
+		return []models.Built{{ID: "new-built", Provider: models.ProviderBuiltIn, Service: predictable.NewService()}}, true, nil
+	}, false)
+	rec := httptest.NewRecorder()
+	s.handleModelRefresh(rec, httptest.NewRequest(http.MethodPost, "/api/models/refresh", nil).WithContext(ctx))
+	if rec.Code != http.StatusRequestTimeout || !mgr.HasModel("old-built") || mgr.HasModel("new-built") {
+		t.Fatalf("refresh status=%d old=%v new=%v", rec.Code, mgr.HasModel("old-built"), mgr.HasModel("new-built"))
+	}
+	_, incomplete := s.modelSnapshot()
+	if incomplete {
+		t.Fatal("canceled refresh published incomplete status")
 	}
 }
 

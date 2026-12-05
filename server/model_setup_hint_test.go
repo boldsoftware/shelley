@@ -182,6 +182,22 @@ func TestIndexInitDataCarriesModelSetupHint(t *testing.T) {
 	}
 }
 
+func TestIndexInitDataIncompleteOmitsMisleadingSetupHint(t *testing.T) {
+	database, cleanup := setupTestDB(t)
+	t.Cleanup(cleanup)
+	srv := NewServer(database, &emptyLLMManager{testLLMManager{service: predictable.NewService()}},
+		claudetool.ToolSetConfig{}, slog.Default(), false, "", "")
+	srv.hooksDir = t.TempDir()
+	srv.SetModelCatalogRefresher(nil, true)
+	init := indexInitData(t, srv)
+	if init["model_discovery_incomplete"] != true {
+		t.Fatalf("incomplete = %#v", init["model_discovery_incomplete"])
+	}
+	if hint, ok := init["model_setup_hint"]; ok {
+		t.Fatalf("incomplete discovery reported setup hint %#v", hint)
+	}
+}
+
 // TestIndexInitDataCarriesExeDevFlag: the UI needs to know it is on exe.dev
 // independently of the hint token. The token is only emitted when the catalog
 // is empty at page load, so if the catalog empties LATER (integration

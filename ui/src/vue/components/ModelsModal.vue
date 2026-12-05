@@ -54,7 +54,18 @@
       <!-- Empty state -->
       <div v-if="!loading && !hasAnyEntries && !providerLoadFailed" class="models-empty">
         <p>{{ t("noModelsConfigured") }}</p>
-        <p class="models-empty-hint">{{ t("noModelsHint") }}</p>
+        <template v-if="showExeSetup">
+          <p class="models-empty-hint">{{ t(setupHint.note ?? "noModelsHint") }}</p>
+          <ul class="no-models-commands">
+            <li v-for="action in setupHint.actions" :key="action.command">
+              <a :href="suggestURL(action.command)" target="_blank" rel="noopener noreferrer"
+                ><code>{{ sshCommandLine(action.command) }}</code></a
+              >
+            </li>
+          </ul>
+          <p v-if="setupHint.footer" class="models-empty-hint">{{ t(setupHint.footer) }}</p>
+        </template>
+        <p v-else class="models-empty-hint">{{ t("noModelsHint") }}</p>
       </div>
 
       <!-- Model List -->
@@ -344,6 +355,7 @@ import ChatGPTLogo from "./ChatGPTLogo.vue";
 import { CHATGPT_USAGE_URL } from "./chatgptPlan";
 import { modelsTableDt } from "./modelsTableDt";
 import { prettyModelLabels } from "../../utils/modelNames";
+import { modelSetupHintKeys, sshCommandLine, suggestURL } from "../../utils/modelSetupHint";
 import { accountSuffixes } from "../../utils/providerAccounts";
 import { API_TYPE_LABELS, PROVIDER_LABELS } from "./customModelConstants";
 import { useI18n } from "../composables/i18n";
@@ -369,6 +381,11 @@ const error = ref<string | null>(null);
 const builtInModels = ref<AvailableModel[]>([]);
 const providerConnections = ref<ModelProviderConnection[]>([]);
 const providerLoadFailed = ref(false);
+// Raw /api/models state, so exe.dev attach commands show only for a confirmed
+// empty, complete catalog (not failed, incomplete, or filtered-to-empty).
+const rawModelCount = ref<number | null>(null);
+const modelsIncomplete = ref(false);
+const catalogRequestsOk = ref(false);
 const refreshingProviderIds = ref(new Set<string>());
 const editingProvider = ref<ModelProviderConnection | null>(null);
 const providerToRemove = ref<ModelProviderConnection | null>(null);
@@ -389,6 +406,18 @@ const builtInModelsFiltered = computed(() =>
 // state (see .models-modal-list).
 const hasAnyEntries = computed(
   () => builtInModelsFiltered.value.length > 0 || models.value.length > 0 || providerConnections.value.length > 0,
+);
+const setupHint = computed(() =>
+  modelSetupHintKeys(window.__SHELLEY_INIT__?.model_setup_hint, window.__SHELLEY_INIT__?.is_exe_dev),
+);
+const showExeSetup = computed(
+  () =>
+    setupHint.value.actions.length > 0 &&
+    catalogRequestsOk.value &&
+    !modelsIncomplete.value &&
+    !providerLoadFailed.value &&
+    rawModelCount.value === 0 &&
+    !hasAnyEntries.value,
 );
 const showList = computed(() => !loading.value && hasAnyEntries.value);
 const providerSuffixes = computed(() => {
@@ -552,12 +581,18 @@ async function loadModels() {
   error.value = null;
   const [customResult, modelsResult, providersResult] = await Promise.allSettled([
     customModelsApi.getCustomModels(),
-    api.getModels(),
+    api.getModelsWithDiscovery(),
     modelProvidersApi.list(),
   ]);
+  catalogRequestsOk.value =
+    customResult.status === "fulfilled" &&
+    modelsResult.status === "fulfilled" &&
+    providersResult.status === "fulfilled";
+  rawModelCount.value = modelsResult.status === "fulfilled" ? modelsResult.value.models.length : null;
+  modelsIncomplete.value = modelsResult.status === "fulfilled" ? modelsResult.value.incomplete : true;
   if (customResult.status === "fulfilled") models.value = customResult.value;
   else error.value = customResult.reason instanceof Error ? customResult.reason.message : String(customResult.reason);
-  if (modelsResult.status === "fulfilled") setBuiltInFromModelList(modelsResult.value);
+  if (modelsResult.status === "fulfilled") setBuiltInFromModelList(modelsResult.value.models);
   else if (!error.value) error.value = modelsResult.reason instanceof Error ? modelsResult.reason.message : String(modelsResult.reason);
   providerLoadFailed.value = providersResult.status === "rejected";
   if (providersResult.status === "fulfilled") providerConnections.value = providersResult.value;
@@ -720,7 +755,10 @@ async function handleRefreshModels() {
   try {
     refreshing.value = true;
     error.value = null;
-    const refreshedModels = await api.refreshModels();
+    const refreshed = await api.getModelsWithDiscovery(true);
+    const refreshedModels = refreshed.models;
+    rawModelCount.value = refreshedModels.length;
+    modelsIncomplete.value = refreshed.incomplete;
     if (window.__SHELLEY_INIT__) {
       window.__SHELLEY_INIT__.models = refreshedModels;
     }

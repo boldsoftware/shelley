@@ -2,6 +2,7 @@ package modelsources
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -957,6 +958,33 @@ func TestDiscoverLLMIntegrationsDoesNotFallbackAfterSuccessfulReflection(t *test
 	}
 }
 
+func TestDiscoverLLMIntegrationsDefinitiveAbsence(t *testing.T) {
+	for _, tt := range []struct {
+		reflection, llm int
+		incomplete      bool
+	}{
+		{http.StatusForbidden, http.StatusNotFound, false},
+		{http.StatusNotFound, http.StatusForbidden, false},
+		{http.StatusServiceUnavailable, http.StatusNotFound, true},
+		{http.StatusNotFound, http.StatusServiceUnavailable, true},
+		{http.StatusUnauthorized, http.StatusForbidden, true},
+	} {
+		t.Run(fmt.Sprintf("%d-%d", tt.reflection, tt.llm), func(t *testing.T) {
+			client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				status := tt.reflection
+				if req.URL.Host == "llm.int.exe.xyz" {
+					status = tt.llm
+				}
+				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("")), Request: req}, nil
+			})}
+			result := discoverLLMIntegrations(t.Context(), client, slog.New(slog.NewTextHandler(io.Discard, nil)), testProdExeEnv(t))
+			if result.Incomplete != tt.incomplete || result.ReflectionFailed != tt.incomplete || result.Found {
+				t.Fatalf("result = %+v, want incomplete=%v and no integration", result, tt.incomplete)
+			}
+		})
+	}
+}
+
 func TestDiscoverLLMIntegrationsKeepsFoundWhenReflectedCatalogFails(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		status := http.StatusOK
@@ -974,8 +1002,34 @@ func TestDiscoverLLMIntegrationsKeepsFoundWhenReflectedCatalogFails(t *testing.T
 	})}
 
 	result := discoverLLMIntegrations(t.Context(), client, slog.New(slog.NewTextHandler(io.Discard, nil)), testProdExeEnv(t))
-	if !result.Found || len(result.Integrations) != 0 {
+	if !result.Found || !result.Incomplete || len(result.Integrations) != 0 || len(result.Unverified) != 1 || !result.Unverified[0].Primary {
 		t.Fatalf("result = %+v, want found integration with unavailable catalog", result)
+	}
+}
+
+func TestDiscoverLLMIntegrationsCatalogStatus(t *testing.T) {
+	for _, tt := range []struct {
+		status     int
+		incomplete bool
+	}{
+		{http.StatusServiceUnavailable, true},
+		{http.StatusUnauthorized, true},
+		{http.StatusForbidden, true},
+		{http.StatusNotFound, true},
+	} {
+		t.Run(http.StatusText(tt.status), func(t *testing.T) {
+			client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				status, body := http.StatusOK, `{"integrations":[{"name":"llm","type":"llm"}]}`
+				if req.URL.Host == "llm.int.exe.xyz" {
+					status, body = tt.status, ""
+				}
+				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+			})}
+			result := discoverLLMIntegrations(t.Context(), client, slog.New(slog.NewTextHandler(io.Discard, nil)), testProdExeEnv(t))
+			if result.Incomplete != tt.incomplete || (len(result.Unverified) != 0) != (tt.status == http.StatusServiceUnavailable) {
+				t.Fatalf("result = %+v", result)
+			}
+		})
 	}
 }
 

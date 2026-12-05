@@ -1,0 +1,47 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "Navigate to /new. Click the Add Model button in the chat's empty-model warning. In the Manage Models dialog, the command to attach the llm integration should now be visible. The add-provider form must not cover those instructions.",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/new"
+    },
+    {
+      "action": "wait_text",
+      "text": "Add a model to start chatting."
+    },
+    {
+      "action": "click",
+      "selector": "button.no-models-add-link"
+    },
+    {
+      "action": "wait_visible",
+      "role": "dialog",
+      "name": "Manage Models"
+    },
+    {
+      "action": "assert_text_contains",
+      "role": "dialog",
+      "name": "Manage Models",
+      "text": "ssh exe.dev integrations attach llm auto:all"
+    },
+    {
+      "action": "assert_visible",
+      "selector": ".no-models-commands"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": ".model-form-modal, .add-provider-form, [data-pc-name='modelformmodal']"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-05T01:06:44.984849055Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 220812,
+    "output_tokens": 2910,
+    "estimated_cost_usd": 0.1331397,
+    "mode": "generated"
+  }
+}

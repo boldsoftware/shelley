@@ -1,0 +1,84 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "A stream models-changed signal arrives while automatic model discovery is in flight. The page starts with an incomplete empty catalog. Its automatic refresh POST is held until call \"release refresh\"; it then succeeds with the ready model predictable. A GET while the POST is held returns the old incomplete empty catalog; every GET after release fails with 503. The test controls the stream. window.__modelSignals counts models-changed events seen by the page. Perform the steps in order.\n1. Navigate to /new. Call \"connections\" until it returns \"1\" and poll eval window.__modelSignals until it equals 1: this is the stream's initial models-changed frame. Call \"refresh held\" until it returns \"true\" (allow 30s).\n2. Call \"signal change\". Poll eval window.__modelSignals until it equals 2, then eval await window.__frames() to allow the UI to settle.\n3. While the POST is still held, there must not be an enabled, visible button named exactly \"Refresh model list\" that would do nothing. It is valid for the action to be absent, hidden, or disabled while progress is underway. Check with an eval over all buttons and their bounding boxes and disabled/aria-disabled state.\n4. Call \"release refresh\". Call \"failed reconciliation\" until it returns \"true\" (allow 30s): the subsequent catalog GET really failed, including retries. The successful POST result must remain usable despite that failure: the text of \".status-field-model .model-picker\" (it need not be visible on a phone) should contain \"predictable\", no \"Refresh model list\" or \"Add Model\" action should be visible, and no model lookup failure message should be visible.",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/new"
+    },
+    {
+      "action": "call",
+      "value": "connections",
+      "expect": "1"
+    },
+    {
+      "action": "eval",
+      "expression": "window.__modelSignals",
+      "expect": "1"
+    },
+    {
+      "action": "call",
+      "value": "refresh held",
+      "expect": "true",
+      "timeout": "30s"
+    },
+    {
+      "action": "call",
+      "value": "signal change"
+    },
+    {
+      "action": "eval",
+      "expression": "window.__modelSignals",
+      "expect": "2"
+    },
+    {
+      "action": "eval",
+      "expression": "(async () =\u003e { await window.__frames(); return 'settled'; })()"
+    },
+    {
+      "action": "eval",
+      "expression": "(function() { const buttons = Array.from(document.querySelectorAll('button')); const problem = buttons.find(b =\u003e { const text = b.textContent.trim(); if (text !== 'Refresh model list') return false; const rect = b.getBoundingClientRect(); const visible = rect.width \u003e 0 \u0026\u0026 rect.height \u003e 0 \u0026\u0026 getComputedStyle(b).visibility !== 'hidden' \u0026\u0026 getComputedStyle(b).display !== 'none'; const disabled = b.disabled || b.getAttribute('aria-disabled') === 'true'; return visible \u0026\u0026 !disabled; }); return problem ? 'FOUND_ENABLED_VISIBLE' : 'OK'; })()",
+      "expect": "OK"
+    },
+    {
+      "action": "call",
+      "value": "release refresh"
+    },
+    {
+      "action": "call",
+      "value": "failed reconciliation",
+      "expect": "true",
+      "timeout": "30s"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": ".status-field-model .model-picker",
+      "text": "predictable"
+    },
+    {
+      "action": "assert_not_visible",
+      "role": "button",
+      "name": "Refresh model list"
+    },
+    {
+      "action": "assert_not_visible",
+      "role": "button",
+      "name": "Add Model"
+    },
+    {
+      "action": "eval",
+      "expression": "(function() { const body = document.body.textContent; const failTexts = ['The model list is temporarily unavailable.', 'Could not load models.', 'Could not load model providers.']; const found = failTexts.find(t =\u003e { const el = Array.from(document.querySelectorAll('*')).find(e =\u003e e.children.length === 0 \u0026\u0026 e.textContent.includes(t)); if (!el) return false; const rect = el.getBoundingClientRect(); return rect.width \u003e 0 \u0026\u0026 rect.height \u003e 0 \u0026\u0026 getComputedStyle(el).visibility !== 'hidden' \u0026\u0026 getComputedStyle(el).display !== 'none'; }); return found ? 'FAILURE_VISIBLE:' + found : 'OK'; })()",
+      "expect": "OK"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-05T01:32:44.509320852Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 103924,
+    "output_tokens": 3025,
+    "estimated_cost_usd": 0.11710830000000001,
+    "mode": "generated"
+  }
+}

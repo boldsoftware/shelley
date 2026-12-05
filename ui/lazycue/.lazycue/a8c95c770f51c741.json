@@ -1,0 +1,53 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "Navigate to /new. Model discovery was incomplete. Check that the page offers Refresh but does not show \"Click here to add models\" or \"Run one of these to fix it:\". Click the visible Refresh button. The empty catalog is now confirmed: the button \"Click here to add models\" should appear.",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/new"
+    },
+    {
+      "action": "wait_text",
+      "text": "Model discovery is incomplete."
+    },
+    {
+      "action": "assert_text_not_contains",
+      "selector": "body",
+      "text": "Click here to add models"
+    },
+    {
+      "action": "assert_text_not_contains",
+      "selector": "body",
+      "text": "Run one of these to fix it:"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "button",
+      "has_text": "Refresh"
+    },
+    {
+      "action": "click",
+      "selector": "button",
+      "has_text": "Refresh"
+    },
+    {
+      "action": "wait_text",
+      "text": "Click here to add models"
+    },
+    {
+      "action": "assert_text_not_contains",
+      "selector": "body",
+      "text": "Run one of these to fix it:"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-05T00:14:57.645172731Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 49628,
+    "output_tokens": 1114,
+    "estimated_cost_usd": 0.0403182,
+    "mode": "generated"
+  }
+}

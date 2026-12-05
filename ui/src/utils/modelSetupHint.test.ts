@@ -2,6 +2,9 @@
 // Run with: tsx src/utils/modelSetupHint.test.ts
 import {
   modelSetupHintKeys,
+  modelAvailability,
+  modelAvailabilityCopy,
+  modelAvailabilityAction,
   sshCommandLine,
   canSendWithModel,
   needsModel,
@@ -262,6 +265,105 @@ for (const llm of [
 for (const malformed of ["/fork junk", "/diff junk", "/archive junk", "/clear junk"]) {
   check(`needsModel(${malformed}) is true`, needsModel(malformed) === true);
 }
+
+const empty = {
+  selected: "",
+  readyIds: [] as string[],
+  providerIds: [] as string[],
+  modelLookup: "ok" as const,
+  providerLookup: "ok" as const,
+  incomplete: false,
+  modelCount: 0,
+};
+check("confirmed empty catalogs show setup", modelAvailability(empty) === "setup");
+check(
+  "confirmed removed provider can switch even if integration discovery was partial",
+  modelAvailability({
+    ...empty,
+    incomplete: true,
+    selected: "provider:YQ:bQ",
+    readyIds: ["alternative"],
+  }) === "choose",
+);
+check("setup inline copy is only the title", modelAvailabilityCopy("setup") === "bannerAddModel");
+check(
+  "pending lookup is loading",
+  modelAvailability({ ...empty, providerLookup: "loading" }) === "loading",
+);
+check(
+  "model fetch failure is distinct",
+  modelAvailability({ ...empty, modelLookup: "failed" }) === "modelsFailed",
+);
+check(
+  "provider fetch failure is distinct",
+  modelAvailability({ ...empty, providerLookup: "failed" }) === "providersFailed",
+);
+check(
+  "incomplete discovery is not setup",
+  modelAvailability({ ...empty, incomplete: true }) === "incomplete",
+);
+check(
+  "configured but unready is not setup",
+  modelAvailability({ ...empty, modelCount: 1 }) === "notReady",
+);
+check(
+  "provider routes are not setup",
+  modelAvailability({ ...empty, providerIds: ["p"] }) === "notReady",
+);
+check(
+  "ready alternatives prompt selection",
+  modelAvailability({ ...empty, readyIds: ["m"], modelCount: 1 }) === "choose",
+);
+check(
+  "selection copy does not claim none are ready",
+  modelAvailabilityCopy("choose") === "modelChoose",
+);
+check(
+  "selected ready model remains usable",
+  modelAvailability({ ...empty, selected: "m", readyIds: ["m"] }) === "ready",
+);
+
+check(
+  "provider failure does not hide ready alternatives",
+  modelAvailability({
+    ...empty,
+    selected: "old",
+    readyIds: ["m"],
+    modelCount: 1,
+    providerLookup: "failed",
+  }) === "choose",
+);
+check(
+  "provider failure remains relevant to a provider route",
+  modelAvailability({
+    ...empty,
+    selected: "provider:YQ:bQ",
+    readyIds: ["m"],
+    providerIds: [],
+    providerLookup: "failed",
+  }) === "providersFailed",
+);
+check(
+  "removed provider uses provider copy with alternatives",
+  modelAvailabilityCopy("choose", "provider:YQ:bQ") === "providerSelectionRequired",
+);
+check(
+  "removed provider uses provider copy without alternatives",
+  modelAvailabilityCopy("notReady", "provider:YQ:bQ") === "providerAccountRemoved" &&
+    modelAvailabilityCopy("setup", "provider:YQ:bQ") === "providerAccountRemoved",
+);
+
+for (const [state, action] of [
+  ["ready", null],
+  ["loading", null],
+  ["incomplete", "bannerRefresh"],
+  ["modelsFailed", "bannerRefresh"],
+  ["providersFailed", "bannerRefresh"],
+  ["choose", "bannerChoose"],
+  ["setup", "addModel"],
+  ["notReady", "bannerSettings"],
+] as const)
+  check(`action for ${state}`, modelAvailabilityAction(state) === action);
 
 if (failed > 0) {
   console.error(failures.join("\n"));

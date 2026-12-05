@@ -616,7 +616,7 @@ func (s *Server) serveIndexWithInit(w http.ResponseWriter, r *http.Request, fs h
 	}
 
 	// Build initialization data
-	modelList := s.getModelList()
+	modelList, discoveryIncomplete := s.modelSnapshot()
 	if err := s.hideDismissedUpgrades(r.Context(), modelList); err != nil {
 		s.internalError(w, "Failed to read dismissed upgrades", err)
 		return
@@ -665,16 +665,17 @@ func (s *Server) serveIndexWithInit(w http.ResponseWriter, r *http.Request, fs h
 	}
 	initData := map[string]interface{}{
 		// workspace mode: see FlagWorkspace.
-		"workspace":                 s.workspaceMode(),
-		"dev_prod_tabs":             devProdTabs,
-		"models":                    modelList,
-		"model_upgrade_prompt_done": promptDone != "",
-		"default_model":             defaultModel,
-		"hostname":                  hostname,
-		"default_cwd":               defaultCwd,
-		"home_dir":                  homeDir,
-		"user_agents_md_path":       userAgentsMdPath,
-		"user_email":                strings.TrimSpace(r.Header.Get("X-ExeDev-Email")),
+		"workspace":                  s.workspaceMode(),
+		"dev_prod_tabs":              devProdTabs,
+		"models":                     modelList,
+		"model_discovery_incomplete": discoveryIncomplete,
+		"model_upgrade_prompt_done":  promptDone != "",
+		"default_model":              defaultModel,
+		"hostname":                   hostname,
+		"default_cwd":                defaultCwd,
+		"home_dir":                   homeDir,
+		"user_agents_md_path":        userAgentsMdPath,
+		"user_email":                 strings.TrimSpace(r.Header.Get("X-ExeDev-Email")),
 		// is_exe_dev lets the UI pick exe.dev-specific setup advice even when
 		// model_setup_hint is absent (the catalog can empty AFTER page load, via
 		// a detached integration plus Refresh).
@@ -687,8 +688,10 @@ func (s *Server) serveIndexWithInit(w http.ResponseWriter, r *http.Request, fs h
 	// the usual cause is a missing reflection or llm integration, and each has
 	// a different fix; see modelSetupHintForModels. Only computed for the empty
 	// case, so the healthy path pays no reflection probe.
-	if hint := modelSetupHintForModels(r.Context(), modelList, isExeDev()); hint != "" {
-		initData["model_setup_hint"] = hint
+	if !discoveryIncomplete {
+		if hint := modelSetupHintForModels(r.Context(), modelList, isExeDev()); hint != "" {
+			initData["model_setup_hint"] = hint
+		}
 	}
 	// On exe.dev VMs (where /exe.dev exists), auto-derive the terminal URL and
 	// default links from the current hostname so they pick up hostname changes
@@ -3312,7 +3315,11 @@ func (s *Server) effectiveDefaultModel(modelList []ModelInfo) string {
 
 // handleModels returns the list of available models
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
-	modelList := s.getModelList()
+	modelList, incomplete := s.modelSnapshot()
+	if incomplete {
+		w.Header().Set("X-Shelley-Model-Discovery-Incomplete", "true")
+	}
+
 	if err := s.hideDismissedUpgrades(r.Context(), modelList); err != nil {
 		s.internalError(w, "Failed to read dismissed upgrades", err)
 		return
@@ -3444,7 +3451,7 @@ func (s *Server) handleDismissUpgradePrompt(w http.ResponseWriter, r *http.Reque
 // handleModelRefresh refreshes the non-custom model catalog and returns the
 // same shape as GET /api/models.
 func (s *Server) handleModelRefresh(w http.ResponseWriter, r *http.Request) {
-	if s.refreshBuiltModels == nil {
+	if s.refreshBuiltModels == nil && s.refreshModelCatalog == nil {
 		http.Error(w, "model refresh is not configured", http.StatusNotImplemented)
 		return
 	}
@@ -3453,17 +3460,39 @@ func (s *Server) handleModelRefresh(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "model manager does not support refresh", http.StatusInternalServerError)
 		return
 	}
-	builtModels, err := s.refreshBuiltModels(r.Context())
+	s.modelRefreshMu.Lock()
+	defer s.modelRefreshMu.Unlock()
+	var builtModels []models.Built
+	var incomplete bool
+	var err error
+	if s.refreshModelCatalog != nil {
+		builtModels, incomplete, err = s.refreshModelCatalog(r.Context())
+	} else {
+		builtModels, err = s.refreshBuiltModels(r.Context())
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	s.modelCatalogMu.Lock()
+	if err := r.Context().Err(); err != nil {
+		s.modelCatalogMu.Unlock()
+		http.Error(w, err.Error(), http.StatusRequestTimeout)
+		return
+	}
 	if err := refresher.RefreshBuiltModels(builtModels); err != nil {
+		s.modelCatalogMu.Unlock()
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.notifyModelsChanged()
+	s.modelDiscoveryIncomplete = incomplete
 	modelList := s.getModelList()
+	s.modelCatalogMu.Unlock()
+	if incomplete {
+		w.Header().Set("X-Shelley-Model-Discovery-Incomplete", "true")
+	}
+	s.notifyModelsChanged()
+
 	if err := s.hideDismissedUpgrades(r.Context(), modelList); err != nil {
 		s.internalError(w, "Failed to read dismissed upgrades", err)
 		return

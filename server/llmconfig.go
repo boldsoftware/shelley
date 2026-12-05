@@ -39,7 +39,9 @@ type LLMConfig struct {
 
 	// RefreshBuiltModels rebuilds the ready-to-use built-in model set.
 	// The server calls this for explicit user-triggered refreshes.
-	RefreshBuiltModels func(context.Context) ([]models.Built, error)
+	RefreshBuiltModels       func(context.Context) ([]models.Built, error)
+	ModelDiscoveryIncomplete bool
+	RefreshModelCatalog      func(context.Context) ([]models.Built, bool, error)
 
 	Logger *slog.Logger
 }

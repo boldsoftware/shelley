@@ -273,6 +273,12 @@ export interface TranslationKeys {
   // Models Modal
   manageModels: string;
   addModel: string;
+  bannerAddModel: string;
+  bannerNotReady: string;
+  bannerRefresh: string;
+  bannerLookupFailed: string;
+  bannerChoose: string;
+  bannerSettings: string;
   addModels: string;
   accountLabelPlaceholder: string;
   checkModels: string;
@@ -299,8 +305,15 @@ export interface TranslationKeys {
   providerApiKeyKeepExisting: string;
   providerSaving: string;
   removingProvider: string;
+  providerAccountRemoved: string;
   providerSelectionRequired: string;
   modelUnavailable: string;
+  modelDiscoveryLoading: string;
+  modelDiscoveryFailed: string;
+  modelProvidersFailed: string;
+  modelDiscoveryIncomplete: string;
+  modelsNotReady: string;
+  modelChoose: string;
   searchModels: string;
   recentModels: string;
   noModelsFound: string;

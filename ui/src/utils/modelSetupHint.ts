@@ -156,6 +156,86 @@ export function canSendWithModel(
   return readyModelIds.includes(model);
 }
 
+export type ModelLookup = "loading" | "ok" | "failed";
+export type ModelAvailability =
+  | "ready"
+  | "loading"
+  | "modelsFailed"
+  | "providersFailed"
+  | "incomplete"
+  | "choose"
+  | "notReady"
+  | "setup";
+
+export function modelAvailability(state: {
+  selected: string;
+  readyIds: readonly string[];
+  providerIds: readonly string[] | undefined;
+  modelLookup: ModelLookup;
+  providerLookup: ModelLookup;
+  incomplete: boolean;
+  modelCount: number;
+}): ModelAvailability {
+  if (canSendWithModel(state.selected, state.readyIds, state.providerIds)) return "ready";
+  if (state.modelLookup === "loading" || state.providerLookup === "loading") return "loading";
+  if (state.modelLookup === "failed") return "modelsFailed";
+  if (
+    state.providerLookup === "failed" &&
+    (state.selected.startsWith("provider:") || !state.readyIds.length)
+  )
+    return "providersFailed";
+  if (
+    state.incomplete &&
+    !(
+      state.readyIds.length &&
+      state.providerLookup === "ok" &&
+      state.selected.startsWith("provider:")
+    )
+  )
+    return "incomplete";
+  if (state.readyIds.length) return "choose";
+  if (state.modelCount || state.providerIds?.length) return "notReady";
+  return "setup";
+}
+
+export function modelAvailabilityCopy(state: ModelAvailability, selected = ""): TranslationKey {
+  if (selected.startsWith("provider:")) {
+    if (state === "choose") return "providerSelectionRequired";
+    if (state === "notReady" || state === "setup") return "providerAccountRemoved";
+  }
+  switch (state) {
+    case "loading":
+      return "modelDiscoveryLoading";
+    case "modelsFailed":
+    case "providersFailed":
+    case "incomplete":
+      return "bannerLookupFailed";
+    case "choose":
+      return "modelChoose";
+    case "notReady":
+      return "bannerNotReady";
+    case "ready":
+    case "setup":
+      return "bannerAddModel";
+  }
+}
+
+export function modelAvailabilityAction(state: ModelAvailability) {
+  switch (state) {
+    case "ready":
+    case "loading":
+      return null;
+    case "setup":
+      return "addModel";
+    case "notReady":
+      return "bannerSettings";
+    case "choose":
+      return "bannerChoose";
+    default:
+      return "bannerRefresh";
+  }
+}
+
 // Slash commands handled entirely client-side, or server-side without running
 // the LLM. These stay usable with no model configured, so a user can still
 // inspect diffs, fork, archive and rename while fixing setup.
