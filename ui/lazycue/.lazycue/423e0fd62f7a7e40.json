@@ -1,0 +1,56 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "Navigate to /new and wait for [data-testid=\"message-input\"] to be visible. Press \"k\" with modifier \"Control\". Fill \".command-palette-input\" with \"profiles\". The first \".command-palette-item\" should contain a \".command-palette-item-title\" with exactly the text \"Edit profiles\". Press Enter. The palette input should be hidden. The visible dialog's \".modal-title\" should have exactly the text \"Profiles\", and the dialog should contain a visible [data-testid=\"profile-row\"].",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/new"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid=\"message-input\"]"
+    },
+    {
+      "action": "press_key",
+      "key": "k",
+      "modifiers": "Control"
+    },
+    {
+      "action": "fill",
+      "selector": ".command-palette-input",
+      "value": "profiles"
+    },
+    {
+      "action": "assert_text",
+      "selector": ".command-palette-item:first-child .command-palette-item-title",
+      "text": "Edit profiles"
+    },
+    {
+      "action": "press_key",
+      "key": "Enter"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": ".command-palette-input"
+    },
+    {
+      "action": "assert_text",
+      "selector": ".modal-title",
+      "text": "Profiles"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-testid=\"profile-row\"]"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-06T01:33:28.738035057Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 42954,
+    "output_tokens": 1203,
+    "estimated_cost_usd": 0.0642468,
+    "mode": "generated"
+  }
+}

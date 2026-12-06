@@ -178,6 +178,7 @@ const emit = defineEmits<{
   (e: "open-terminal"): void;
   (e: "open-file-finder"): void;
   (e: "open-models-modal"): void;
+  (e: "edit-profiles"): void;
   (e: "open-mcp-servers-modal"): void;
   (e: "open-integrations-modal"): void;
   (e: "open-notifications-modal"): void;
@@ -486,6 +487,18 @@ const actionItems = computed<CommandItem[]>(() => {
       emit("close");
     },
     keywords: ["file", "edit", "open", "find", "fuzzy", "finder", "editor", "path", "goto"],
+  });
+
+  items.push({
+    id: "edit-profiles",
+    type: "action",
+    title: t("editProfilesAction"),
+    icon: ICON_COG,
+    action: () => {
+      emit("edit-profiles");
+      emit("close");
+    },
+    keywords: ["edit", "manage", "profiles"],
   });
 
   items.push({

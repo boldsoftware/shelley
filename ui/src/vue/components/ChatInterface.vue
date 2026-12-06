@@ -1396,6 +1396,7 @@ function onHeaderCallClick() {
 }
 // Call through synchronously: screen capture must retain the user gesture.
 defineExpose({
+  editProfiles,
   canRecordAudio: computed(() => messageInputRef.value?.canRecordAudio ?? false),
   canRecordScreen: computed(() => messageInputRef.value?.canRecordScreen ?? false),
   beginRecording: (mode: RecordingMode) => messageInputRef.value?.beginRecording(mode),
@@ -2034,6 +2035,9 @@ const streamingText = ref("");
 const streamingThinking = ref("");
 const showToolsModal = ref(false);
 const showProfilesModal = ref(false);
+function editProfiles() {
+  showProfilesModal.value = true;
+}
 const availableTools = ref<Array<{ name: string; summary: string; default_on: boolean }>>([]);
 
 const showScrollToBottom = ref(false);
@@ -2689,7 +2693,7 @@ const knob = computed<SettingsKnob>(() => {
       await useProfile(name);
     },
     configureTools: () => (showToolsModal.value = true),
-    editProfiles: () => (showProfilesModal.value = true),
+    editProfiles,
   };
 });
 

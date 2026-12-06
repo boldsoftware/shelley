@@ -447,3 +447,7 @@ func TestE2EProfilesKeyboardSelectionScrollsMenu(t *testing.T) {
 		}
 	})
 }
+
+func TestE2EEditProfilesFromCommandPalette(t *testing.T) {
+	e2e(t, useful(0), `Navigate to /new and wait for [data-testid="message-input"] to be visible. Press "k" with modifier "Control". Fill ".command-palette-input" with "profiles". The first ".command-palette-item" should contain a ".command-palette-item-title" with exactly the text "Edit profiles". Press Enter. The palette input should be hidden. The visible dialog's ".modal-title" should have exactly the text "Profiles", and the dialog should contain a visible [data-testid="profile-row"].`, nil)
+}

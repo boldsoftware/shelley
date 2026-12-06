@@ -157,6 +157,7 @@
         :can-record-audio="chatInterfaceRef?.canRecordAudio ?? false"
         :can-record-screen="chatInterfaceRef?.canRecordScreen ?? false"
         @record="beginRecording"
+        @edit-profiles="chatInterfaceRef?.editProfiles()"
         @close="onCommandPaletteClose"
         @new-conversation="
           () => {
