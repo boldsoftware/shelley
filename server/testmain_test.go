@@ -34,6 +34,14 @@ func TestMain(m *testing.M) {
 	// that invoke `git commit` behave deterministically.
 	os.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	os.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	// An empty home, so system prompts never pick up the developer's own
+	// ~/.config/shelley/AGENTS.md, skills or hooks: a name in them reads as
+	// something the conversation shows. Tests that need a home set their own.
+	home, err := os.MkdirTemp("", "shelley-server-test-home-")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("HOME", home)
 	// Run from an empty temp dir, not the package dir. Conversations created
 	// with cwd="" fall back to os.Getwd(), and system-prompt generation then
 	// walks the whole surrounding git repo (guidance-file + skills walks).
@@ -63,6 +71,7 @@ func TestMain(m *testing.M) {
 	net.LookupHost("localhost")
 	code := m.Run()
 	os.RemoveAll(tmp)
+	os.RemoveAll(home)
 	os.Exit(code)
 }
 
