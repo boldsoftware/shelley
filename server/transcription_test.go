@@ -258,11 +258,14 @@ func TestTranscriptionCommandPersistsBeforeDetachedWork(t *testing.T) {
 	defer stopActiveConversationLoops(server)
 	transcriber := &promptCapturingTranscriber{
 		prompt: make(chan string, 1),
-		text:   "predictable spoken words",
+		text:   "predictable spoken words for bleacher snider",
 	}
 	server.transcriber = transcriber
 	server.vocabularyPath = filepath.Join(t.TempDir(), "vocabulary.txt")
 	if err := os.WriteFile(server.vocabularyPath, []byte("# comment\nexe.dev\nBleecher Snyder\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dictationReplacementsPath(server.vocabularyPath), []byte(`(?i)\bBleacher Snider\b -> Bleecher Snyder`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	mediaPath := transcriptionTestFile(t, "audio.webm")
@@ -354,13 +357,20 @@ func TestTranscriptionCommandPersistsBeforeDetachedWork(t *testing.T) {
 	if strings.Contains(string(queued[0].Llm), metadataPath) {
 		t.Fatalf("audio transcript includes timing metadata: %s", queued[0].Llm)
 	}
+	var message llm.Message
+	if err := json.Unmarshal(queued[0].Llm, &message); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := message.Content[0].Text, "Keep draft\n\npredictable spoken words for Bleecher Snyder\n\n(dictated)"; got != want {
+		t.Fatalf("message = %q, want %q", got, want)
+	}
 	var audit []llm.Message
 	if err := json.Unmarshal(queued[0].Transcription.Audit, &audit); err != nil {
 		t.Fatal(err)
 	}
 	if len(audit) != 2 || len(audit[0].Content) != 1 ||
 		audit[0].Content[0].ToolName != "openai_audio_transcription" ||
-		len(audit[1].Content) != 1 || !strings.Contains(audit[1].Content[0].ToolResult[0].Text, "predictable spoken words") {
+		len(audit[1].Content) != 1 || !strings.Contains(audit[1].Content[0].ToolResult[0].Text, "predictable spoken words for bleacher snider") {
 		t.Fatalf("parent audit = %#v", audit)
 	}
 	var auditedInput map[string]any

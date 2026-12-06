@@ -41,7 +41,7 @@ func readVocabulary(path string, learned bool) ([]string, error) {
 	}
 	users, err := readVocabularyFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		err = createVocabulary(path)
+		err = createFile(path, vocabularyTemplate)
 	}
 	if learned {
 		learnedTerms, learnedErr := readVocabularyFile(learnedVocabularyPath(path))
@@ -129,7 +129,8 @@ func learnVocabulary(path string, terms []string) error {
 	return os.WriteFile(learnedPath, []byte(learnedVocabularyHeader+strings.Join(learned, "\n")+"\n"), 0o600)
 }
 
-func createVocabulary(path string) error {
+// createFile creates the file at path with contents unless it exists.
+func createFile(path, contents string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -140,6 +141,6 @@ func createVocabulary(path string) error {
 	if err != nil {
 		return err
 	}
-	_, err = file.WriteString(vocabularyTemplate)
+	_, err = file.WriteString(contents)
 	return errors.Join(err, file.Close())
 }

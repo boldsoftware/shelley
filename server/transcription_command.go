@@ -303,6 +303,8 @@ func (s *Server) runQueuedTranscription(ctx context.Context, parentID string, qu
 			return
 		}
 	}
+	// The audit keeps what the transcriber wrote.
+	result.Text = replaceDictation(result.Text, s.transcriptionReplacements())
 	s.finalizeQueuedTranscription(parentID, queued, attemptID, result, hasVideo, review, audit)
 }
 
