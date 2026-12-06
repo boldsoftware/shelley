@@ -264,7 +264,7 @@ func TestAssistantLabelChangesTools(t *testing.T) {
 	t.Parallel()
 	e := newProfileEnv(t)
 	t.Cleanup(func() { stopActiveConversationLoops(e.srv) })
-	settings := `"model":"model-b","tool_overrides":{"message_user":"on","send_to_thread":"on","send_to_channel":"on","add_reaction":"on"}`
+	settings := `"model":"model-b","tools_default_off":false,"tool_overrides":{"message_user":"on","send_to_thread":"on","send_to_channel":"on","add_reaction":"on"}`
 	e.want(200, "PUT", "/api/profiles/Assistant", `{`+settings+`}`)
 	e.want(201, "POST", "/api/profiles", `{"name":"Twin",`+settings+`}`)
 	var created struct {

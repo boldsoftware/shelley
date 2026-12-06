@@ -315,7 +315,8 @@ type ConversationOptions struct {
 	Kind          string            `json:"kind,omitempty"`
 	ParentPointer *BtwParentPointer `json:"parent_pointer,omitempty"`
 	// ToolOverrides maps tool name to "on" or "off". Tools not listed use their default.
-	ToolOverrides map[string]string `json:"tool_overrides,omitempty"`
+	ToolOverrides   map[string]string `json:"tool_overrides,omitempty"`
+	ToolsDefaultOff bool              `json:"tools_default_off,omitempty"`
 	// DisableAllTools disables every tool by default; ToolOverrides with "on" re-enable individual tools.
 	// Useful for API clients that can't enumerate the tool registry.
 	DisableAllTools bool `json:"disable_all_tools,omitempty"`
@@ -359,6 +360,11 @@ type ConversationOptions struct {
 	// set by a profile, the user, or a channel's first message. Empty means
 	// the built-in one.
 	SystemPrompt string `json:"system_prompt,omitempty"`
+}
+
+// ToolsDefaultOff combines the conversation flag with the active profile policy.
+func (o ConversationOptions) EffectiveToolsDefaultOff() bool {
+	return o.DisableAllTools || o.ToolsDefaultOff
 }
 
 // ParseConversationOptions parses a JSON string into ConversationOptions.
@@ -2590,6 +2596,7 @@ func (db *DB) CreateSubagentConversation(ctx context.Context, slug, parentID str
 		}
 		options, err := json.Marshal(ConversationOptions{
 			ToolOverrides:   parent.ToolOverrides,
+			ToolsDefaultOff: parent.ToolsDefaultOff,
 			DisableAllTools: parent.DisableAllTools,
 		})
 		if err != nil {

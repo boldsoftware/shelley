@@ -39,7 +39,8 @@ type Profile struct {
 // storedProfile is a profile's settings column: its Settings and voice prompt.
 type storedProfile struct {
 	Settings
-	VoicePrompt string `json:"voice_prompt,omitempty"`
+	VoicePrompt  string   `json:"voice_prompt,omitempty"`
+	AutoToolPins []string `json:"auto_tool_pins,omitempty"`
 }
 
 const maxVoicePromptRunes = 4000
@@ -69,6 +70,9 @@ func profileFromRow(row generated.Profile) (Profile, error) {
 	var stored storedProfile
 	if err := json.Unmarshal([]byte(row.Settings), &stored); err != nil {
 		return p, fmt.Errorf("profile %q: %w", row.Name, err)
+	}
+	for _, name := range stored.AutoToolPins {
+		delete(stored.ToolOverrides, name)
 	}
 	stored.ToolOverrides = orEmpty(stored.ToolOverrides)
 	p.Settings = stored.Settings
@@ -199,6 +203,7 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, msg, http.StatusBadRequest)
 		return
 	}
+
 	if msg := body.Settings.validate(s.getModelList(), true); msg != "" {
 		http.Error(w, msg, http.StatusBadRequest)
 		return
@@ -231,7 +236,8 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		profileEcho
 		Settings
-		VoicePrompt *string `json:"voice_prompt"`
+		ToolsDefaultOff *bool   `json:"tools_default_off"`
+		VoicePrompt     *string `json:"voice_prompt"`
 	}
 	if !decodeStrict(w, r, &body) {
 		return
@@ -262,6 +268,13 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	voicePrompt := existing.VoicePrompt
 	if body.VoicePrompt != nil {
 		voicePrompt = strings.TrimSpace(*body.VoicePrompt)
+	}
+	st.ToolsDefaultOff = existing.ToolsDefaultOff
+	if body.ToolsDefaultOff != nil {
+		st.ToolsDefaultOff = *body.ToolsDefaultOff
+	}
+	if body.ToolsDefaultOff != nil && st.ToolOverrides == nil && (st.ToolsDefaultOff != existing.ToolsDefaultOff || body.Settings.equal(Settings{})) {
+		st.ToolOverrides = existing.ToolOverrides
 	}
 	if msg := cmp.Or(voicePromptProblem(voicePrompt), st.validate(s.getModelList(), st.Model != existing.Model)); msg != "" {
 		http.Error(w, msg, http.StatusBadRequest)

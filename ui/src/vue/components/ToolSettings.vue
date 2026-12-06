@@ -8,11 +8,12 @@
       type="button"
       class="advanced-settings-reset"
       :disabled="Object.keys(overrides).length === 0"
-      @click="overrides = {}"
+      @click="resetOverrides"
     >
       Reset to defaults
     </button>
   </div>
+  <slot />
   <div class="auto-compaction-row" data-testid="auto-compaction">
     <span class="auto-compaction-name">{{ t("autoCompaction") }}</span>
     <div class="tool-override-choices" role="radiogroup" :aria-label="t('autoCompaction')">
@@ -26,9 +27,7 @@
         role="radio"
         :aria-checked="autoCompaction === choice.on"
         :class="`tool-override-choice${autoCompaction === choice.on ? ' active' : ''}`"
-        @click="
-          overrides = withTool(overrides, COMPACT_IN_PLACE_TOOL, choice.on, tools, disableAll)
-        "
+        @click="setCompaction(choice.on)"
       >
         {{ choice.label }}
       </button>
@@ -92,9 +91,10 @@ type Overrides = Record<string, "on" | "off">;
 
 const props = defineProps<{
   tools: ToolInfo[];
-  /** Whether the conversation started with -no-tools, which turns off every
-   *  tool not turned on. */
+  /** Whether regular tools default off. */
   disableAll?: boolean;
+  /** Whether -no-tools turns auto compaction off by default. */
+  disableCompaction?: boolean;
 }>();
 const { t } = useI18n();
 const overrides = defineModel<Overrides>("overrides", { required: true });
@@ -102,7 +102,7 @@ const overrides = defineModel<Overrides>("overrides", { required: true });
 const nudge = defineModel<number>("nudge", { required: true });
 
 const autoCompaction = computed(() =>
-  toolOn(overrides.value, COMPACT_IN_PLACE_TOOL, props.tools, props.disableAll),
+  toolOn(overrides.value, COMPACT_IN_PLACE_TOOL, props.tools, props.disableCompaction),
 );
 // Auto compaction has its own row.
 const listedTools = computed(() => props.tools.filter((t) => t.name !== COMPACT_IN_PLACE_TOOL));
@@ -112,6 +112,14 @@ function setOverride(name: string, value: "default" | "on" | "off") {
   if (value === "default") delete next[name];
   else next[name] = value;
   overrides.value = next;
+}
+
+function setCompaction(on: boolean) {
+  overrides.value = withTool(overrides.value, COMPACT_IN_PLACE_TOOL, on, props.tools, props.disableCompaction);
+}
+
+function resetOverrides() {
+  overrides.value = {};
 }
 
 function setNudge(n: number) {

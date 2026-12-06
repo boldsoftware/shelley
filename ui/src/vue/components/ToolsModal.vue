@@ -8,6 +8,7 @@
       v-model:nudge="nudge"
       :tools="tools"
       :disable-all="disableAllTools"
+      :disable-compaction="disableCompaction"
     />
     <template #footer>
       <span class="settings-modal-error" role="alert">{{
@@ -33,8 +34,9 @@ const props = defineProps<{
   isOpen: boolean;
   tools: { name: string; summary: string; default_on: boolean }[];
   toolOverrides: Overrides;
-  /** Whether the conversation started with -no-tools. */
+  /** Whether regular tools default off. */
   disableAllTools: boolean;
+  disableCompaction: boolean;
   /** 0 means the default. */
   compactNudgeTokens: number;
   applyLabel: string;

@@ -40,14 +40,35 @@
           v-model:overrides="draft.settings.tool_overrides"
           v-model:nudge="draft.settings.compact_nudge_tokens"
           :tools="tools"
-        />
+          :disable-all="draft.settings.tools_default_off"
+        >
+          <div class="auto-compaction-row profiles-default-row">
+            <span class="auto-compaction-name">Tools default to:</span>
+            <div class="tool-override-choices" role="radiogroup" aria-label="Tools default to:">
+              <button
+                v-for="choice in [
+                  { off: false, label: 'Shelley defaults' },
+                  { off: true, label: 'Off' },
+                ]"
+                :key="choice.label"
+                type="button"
+                role="radio"
+                :aria-checked="!!draft.settings.tools_default_off === choice.off"
+                :class="`tool-override-choice${!!draft.settings.tools_default_off === choice.off ? ' active' : ''}`"
+                @click="draft.settings.tools_default_off = choice.off"
+              >
+                {{ choice.label }}
+              </button>
+            </div>
+          </div>
+        </ToolSettings>
       </section>
       <section class="profiles-section">
-        <h3 class="advanced-settings-header profiles-section-title">Idle behavior</h3>
+        <h3 class="advanced-settings-header profiles-section-title">Behavior</h3>
         <div class="profiles-row">
           <div class="profiles-row-text">
             <label for="profiles-idle">Compact when idle</label>
-            <span class="profiles-hint">Once, after this long idle. Needs compact_in_place.</span>
+            <span class="profiles-hint">Once, after this long idle. Needs auto compaction. 0 = off.</span>
           </div>
           <span class="profiles-num">
             <input
@@ -78,7 +99,7 @@
           <div class="profiles-row-text">
             <label for="profiles-keep-warm">Keep prompt cache warm</label>
             <span class="profiles-hint"
-              >After each turn; refreshes billed as cached input. Claude and GPT-5.6+.</span
+              >After each turn; billed as cached input. Claude and GPT-5.6+. 0 = off.</span
             >
           </div>
           <span class="profiles-num">
@@ -94,11 +115,6 @@
             <span>min</span>
           </span>
         </div>
-        <p class="profiles-hint">
-          0 disables. Applies to new conversations and ones that switch here.
-        </p>
-      </section>
-      <section class="profiles-section">
         <div class="profiles-row">
           <div class="profiles-row-text">
             <label for="profiles-notify">Notify when a turn ends</label>
@@ -239,10 +255,11 @@ import Button from "primevue/button";
 import Modal from "./Modal.vue";
 import ModelPicker from "./ModelPicker.vue";
 import SystemPromptEditor from "./SystemPromptEditor.vue";
-import ToolSettings from "./ToolSettings.vue";
+
 import { profilesApi } from "../../services/api";
 import { settingsOf, toolOn, useProfiles } from "../composables/profiles";
 import { prettyModelLabels } from "../../utils/modelNames";
+import ToolSettings from "./ToolSettings.vue";
 import { COMPACT_IN_PLACE_TOOL } from "./autoCompaction";
 import { serverDefaultModel } from "./selectedModel";
 import { normalizeThinkingLevelForModel, type ThinkingLevel } from "./thinkingLevel";
@@ -324,9 +341,13 @@ function summarize(s: Settings): string {
   const m = props.models.find((candidate) => candidate.id === model);
   const level = m?.supports_reasoning ? s.thinking_level || m.default_reasoning_level : "";
   if (level) parts.push(`${level} reasoning`);
+  if (s.tools_default_off) parts.push("tools default off");
   const tools = Object.entries(s.tool_overrides);
   if (tools.length) parts.push(tools.map(([name, v]) => `${name} ${v}`).join(", "));
-  if (s.compact_nudge_tokens && toolOn(s.tool_overrides, COMPACT_IN_PLACE_TOOL, props.tools)) {
+  if (
+    s.compact_nudge_tokens &&
+    toolOn(s.tool_overrides, COMPACT_IN_PLACE_TOOL, props.tools)
+  ) {
     parts.push(`compaction nudge ${s.compact_nudge_tokens / 1000}k`);
   }
   if (s.idle_compaction_minutes) parts.push(`idle compaction ${s.idle_compaction_minutes} min`);
@@ -365,6 +386,7 @@ function edit(p: Profile | null) {
   pending.value = null;
   const from = p ?? profiles.value.find((candidate) => candidate.default);
   const settings = from ? settingsOf(from) : settingsOf(emptySettings());
+
   promptProblem.value = null;
   draft.value = {
     isNew: !p,
@@ -437,3 +459,7 @@ async function save() {
   props.onSaved(name);
 }
 </script>
+
+<style scoped>
+.profiles-section-title small { font-weight: normal; }
+</style>

@@ -1594,7 +1594,11 @@ export const profilesApi = {
     const response = await apiFetch(
       "/api/profiles",
       "Failed to save profile",
-      sendJSON("POST", { name, ...settings, voice_prompt: voicePrompt }),
+      sendJSON("POST", {
+        name,
+        ...settings,
+        voice_prompt: voicePrompt,
+      }),
     );
     return response.json();
   },

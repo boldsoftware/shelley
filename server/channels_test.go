@@ -203,7 +203,7 @@ func TestChannelMessageAssistantProfile(t *testing.T) {
 				t.Parallel()
 				e := newProfileEnv(t)
 				t.Cleanup(func() { stopActiveConversationLoops(e.srv) })
-				e.want(201, "POST", "/api/profiles", `{"name":"Other","model":"model-b","thinking_level":"low","tool_overrides":{"message_user":"off","bash":"off"},"compact_nudge_tokens":54321,"system_prompt":"Unrelated default profile."}`)
+				e.want(201, "POST", "/api/profiles", `{"name":"Other","model":"model-b","tools_default_off":false,"thinking_level":"low","tool_overrides":{"message_user":"off","bash":"off"},"compact_nudge_tokens":54321,"system_prompt":"Unrelated default profile."}`)
 				e.want(200, "POST", "/api/profiles/Other/default", "")
 				if tc.assistant {
 					e.want(200, "PUT", "/api/profiles/Assistant", `{"model":"model-b","thinking_level":"high","tool_overrides":{"message_user":"on","bash":"off","compact_in_place":"on"},"compact_nudge_tokens":12345,"system_prompt":"Channel assistant in {{.WorkingDirectory}}."}`)

@@ -2298,8 +2298,7 @@ func systemPromptDisplayData(cfg claudetool.ToolSetConfig, promptSkills []skills
 
 func (cm *ConversationManager) systemPromptDisplayData(ctx context.Context, opts db.ConversationOptions, promptSkills []skills.Skill) (map[string]any, error) {
 	cfg := cm.toolSetConfig
-	cfg.ToolOverrides = opts.ToolOverrides
-	cfg.DisableAllTools = opts.DisableAllTools
+	applyToolOptions(&cfg, opts)
 	cfg.InPlaceCompactor = inPlaceCompactor{cm: cm}
 	cfg.UserMessageFinder = cm.userMessageFinder()
 
@@ -2655,8 +2654,7 @@ func (cm *ConversationManager) ensureLoopLocked(service llm.Service, modelID str
 	baseCtx := llmhttp.WithConversationID(context.Background(), conversationID)
 	processCtx, cancel := context.WithTimeout(baseCtx, 12*time.Hour)
 
-	toolSetConfig.ToolOverrides = conversationOpts.ToolOverrides
-	toolSetConfig.DisableAllTools = conversationOpts.DisableAllTools
+	applyToolOptions(&toolSetConfig, conversationOpts)
 	toolSetConfig.ReasoningLevel = conversationOpts.ThinkingLevel
 	if role == roleBtwReader {
 		toolSetConfig.EnableJITInstall = false

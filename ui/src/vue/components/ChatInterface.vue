@@ -783,7 +783,8 @@
       :is-open="showToolsModal"
       :tools="availableTools"
       :tool-overrides="settingsInEffect.settings.tool_overrides"
-      :disable-all-tools="conversationNoTools"
+      :disable-all-tools="effectiveToolsOff"
+      :disable-compaction="conversationNoTools"
       :compact-nudge-tokens="settingsInEffect.settings.compact_nudge_tokens"
       :apply-label="conversationLive ? 'Apply to this conversation' : 'Apply'"
       :on-apply="applyTools"
@@ -2555,6 +2556,7 @@ const composerSettings = computed<Settings>(() => ({
   model: selectedModel.value,
   thinking_level: thinkingLevel.value === "default" ? "" : thinkingLevel.value,
   tool_overrides: toolOverrides.value,
+  tools_default_off: composerProfile.value?.tools_default_off || false,
   // The picker can't leave it unset; 0 is what a profile stores for that.
   compact_nudge_tokens:
     compactNudgeTokens.value === DEFAULT_COMPACT_NUDGE_TOKENS ? 0 : compactNudgeTokens.value,
@@ -2574,6 +2576,7 @@ const settingsInEffect = computed<{ profile: string; settings: Settings }>(() =>
         model: conv?.model ? currentModelId(models.value, conv.model) : "",
         thinking_level: opts.thinking_level || "",
         tool_overrides: opts.tool_overrides || {},
+        tools_default_off: opts.tools_default_off || false,
         compact_nudge_tokens: opts.compact_nudge_tokens || 0,
         idle_compaction_minutes: opts.idle_compaction_minutes || 0,
         idle_compaction_prompt: opts.idle_compaction_prompt || "",
@@ -2637,9 +2640,12 @@ function changeToolSettings(
 const conversationNoTools = computed(
   () => conversationLive.value && !!conversationOptions.value.disable_all_tools,
 );
+const effectiveToolsOff = computed(
+  () => conversationNoTools.value || !!settingsInEffect.value.settings.tools_default_off,
+);
 const knob = computed<SettingsKnob>(() => {
   const { profile, settings } = settingsInEffect.value;
-  const noTools = conversationNoTools.value;
+  const noTools = effectiveToolsOff.value;
   const p = profiles.value.find((candidate) => candidate.name === profile);
   const inProject = !!p?.project && conversationLive.value;
   return {
@@ -2649,13 +2655,13 @@ const knob = computed<SettingsKnob>(() => {
     changes: p ? settingsDifferences(p, settings, models.value, availableTools.value) : [],
     // Auto compaction has its own section.
     toolChanges: settingsDifferences(
-      { ...settings, tool_overrides: {}, compact_nudge_tokens: 0 },
-      settings,
+      { ...settings, tool_overrides: {}, tools_default_off: false, compact_nudge_tokens: 0 },
+      { ...settings, tools_default_off: noTools },
       models.value,
       availableTools.value,
     ).filter((c) => !(c.kind === "tool" && c.name === COMPACT_IN_PLACE_TOOL) && c.kind !== "nudge"),
     autoCompaction: {
-      on: toolOn(settings.tool_overrides, COMPACT_IN_PLACE_TOOL, availableTools.value, noTools),
+      on: toolOn(settings.tool_overrides, COMPACT_IN_PLACE_TOOL, availableTools.value, conversationNoTools.value),
       nudge: settings.compact_nudge_tokens || DEFAULT_COMPACT_NUDGE_TOKENS,
       needed: settings.idle_compaction_minutes > 0,
     },
@@ -2663,7 +2669,7 @@ const knob = computed<SettingsKnob>(() => {
     // explicit "on" stays.
     setAutoCompaction: (on) =>
       changeToolSettings((s) =>
-        toolOn(s.tool_overrides, COMPACT_IN_PLACE_TOOL, availableTools.value, noTools) === on
+        toolOn(s.tool_overrides, COMPACT_IN_PLACE_TOOL, availableTools.value, conversationNoTools.value) === on
           ? null
           : {
               tool_overrides: withTool(
@@ -2671,7 +2677,7 @@ const knob = computed<SettingsKnob>(() => {
                 COMPACT_IN_PLACE_TOOL,
                 on,
                 availableTools.value,
-                noTools,
+                conversationNoTools.value,
               ),
             },
       ),

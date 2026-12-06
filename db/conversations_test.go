@@ -1711,11 +1711,13 @@ func TestConversationListCounts(t *testing.T) {
 
 func TestCreateSubagentConversationInheritsToolSettings(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		tools   map[string]string
-		noTools bool
+		name        string
+		tools       map[string]string
+		noTools     bool
+		newToolsOff bool
 	}{
 		{name: "defaults"},
+		{name: "profile default off", newToolsOff: true},
 		{name: "overrides", tools: map[string]string{"read_code": "on", "bash": "off"}},
 		{name: "disable all", noTools: true},
 		{name: "disable all with opt in", noTools: true, tools: map[string]string{"read_code": "on"}},
@@ -1727,6 +1729,7 @@ func TestCreateSubagentConversationInheritsToolSettings(t *testing.T) {
 			parent, err := database.CreateConversation(ctx, nil, true, nil, nil, ConversationOptions{
 				ToolOverrides:        tc.tools,
 				DisableAllTools:      tc.noTools,
+				ToolsDefaultOff:      tc.newToolsOff,
 				ThinkingLevel:        "high",
 				Profile:              "Research",
 				SystemPrompt:         "Parent only",
@@ -1740,7 +1743,7 @@ func TestCreateSubagentConversationInheritsToolSettings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := ConversationOptions{ToolOverrides: tc.tools, DisableAllTools: tc.noTools}
+			want := ConversationOptions{ToolOverrides: tc.tools, DisableAllTools: tc.noTools, ToolsDefaultOff: tc.newToolsOff}
 			if got := ParseConversationOptions(child.ConversationOptions); !reflect.DeepEqual(got, want) {
 				t.Fatalf("child options = %+v, want %+v", got, want)
 			}

@@ -56,6 +56,7 @@ export function settingsOf(s: Settings, base?: Settings): Settings {
   const {
     thinking_level,
     tool_overrides,
+    tools_default_off,
     compact_nudge_tokens,
     idle_compaction_minutes,
     idle_compaction_prompt,
@@ -69,6 +70,7 @@ export function settingsOf(s: Settings, base?: Settings): Settings {
     model,
     thinking_level,
     tool_overrides,
+    ...(tools_default_off !== undefined ? { tools_default_off } : {}),
     compact_nudge_tokens,
     idle_compaction_minutes,
     idle_compaction_prompt,
@@ -151,7 +153,8 @@ export function settingsDifferences(
     const m = models.find((candidate) => candidate.id === model(s));
     return m?.supports_reasoning ? s.thinking_level || m.default_reasoning_level || "" : null;
   };
-  const on = (s: Settings, tool: string) => toolOn(s.tool_overrides, tool, tools);
+  const on = (s: Settings, tool: string) =>
+    toolOn(s.tool_overrides, tool, tools, tool !== COMPACT_IN_PLACE_TOOL && s.tools_default_off);
   // With auto compaction off, a stored nudge is idle: the default stands.
   const nudge = (s: Settings) =>
     (on(s, COMPACT_IN_PLACE_TOOL) && s.compact_nudge_tokens) || DEFAULT_COMPACT_NUDGE_TOKENS;
@@ -163,6 +166,9 @@ export function settingsDifferences(
     out.push({ kind: "reasoning", from: levelFrom, to: levelTo });
   }
   const names = new Set([...Object.keys(from.tool_overrides), ...Object.keys(to.tool_overrides)]);
+  if (!!from.tools_default_off !== !!to.tools_default_off) {
+    for (const tool of tools) names.add(tool.name);
+  }
   for (const name of [...names].sort()) {
     if (on(from, name) !== on(to, name)) out.push({ kind: "tool", name, on: on(to, name) });
   }

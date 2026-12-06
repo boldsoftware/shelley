@@ -43,7 +43,7 @@ func (cm *ConversationManager) showsSequenceIDs() bool {
 	cm.mu.Lock()
 	opts := cm.conversationOptions
 	cm.mu.Unlock()
-	return claudetool.IsToolEnabled(claudetool.MessageUserName, opts.ToolOverrides, opts.DisableAllTools)
+	return claudetool.IsToolEnabled(claudetool.MessageUserName, opts.ToolOverrides, opts.EffectiveToolsDefaultOff())
 }
 
 func (f userMessageFinder) FindUserMessageBySequence(ctx context.Context, sequenceID int64) (claudetool.UserMessage, bool, error) {

@@ -13,7 +13,7 @@ import (
 func TestProjectProfiles(t *testing.T) {
 	t.Parallel()
 	e := newProfileEnv(t)
-	e.want(201, "POST", "/api/profiles", `{"name":"Terse","model":"model-b","tool_overrides":{"bash":"off"},"system_prompt":"Be terse."}`)
+	e.want(201, "POST", "/api/profiles", `{"name":"Terse","model":"model-b","tools_default_off":false,"tool_overrides":{"bash":"off"},"system_prompt":"Be terse."}`)
 	cwd := t.TempDir()
 
 	// A new project's profile copies the default profile's settings, or

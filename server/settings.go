@@ -18,6 +18,16 @@ import (
 	"shelley.exe.dev/skills"
 )
 
+// Auto compaction has its own switch; only -no-tools changes its default.
+func applyToolOptions(cfg *claudetool.ToolSetConfig, opts db.ConversationOptions) {
+	cfg.DisableAllTools = opts.EffectiveToolsDefaultOff()
+	cfg.ToolOverrides = opts.ToolOverrides
+	if opts.ToolsDefaultOff && !opts.DisableAllTools && opts.ToolOverrides[claudetool.CompactInPlaceName] == "" {
+		cfg.ToolOverrides = maps.Clone(orEmpty(opts.ToolOverrides))
+		cfg.ToolOverrides[claudetool.CompactInPlaceName] = "on"
+	}
+}
+
 // Settings are the user-adjustable configuration of a conversation: its
 // model, reasoning, tools, and system prompt. A profile is a named Settings. A
 // conversation keeps its own copy, in its model column and options (see
@@ -31,6 +41,8 @@ type Settings struct {
 	// ToolOverrides maps tool names to "on" or "off". Unlisted tools use
 	// their defaults.
 	ToolOverrides map[string]string `json:"tool_overrides"`
+	// ToolsDefaultOff makes tools without an override disabled.
+	ToolsDefaultOff bool `json:"tools_default_off"`
 	// CompactNudgeTokens is where the agent is first told its context size
 	// while compact_in_place is on; 0 means the default.
 	CompactNudgeTokens int `json:"compact_nudge_tokens"`
@@ -70,6 +82,7 @@ func conversationSettings(conv generated.Conversation) ConversationSettings {
 			Model:                 derefString(conv.Model),
 			ThinkingLevel:         opts.ThinkingLevel,
 			ToolOverrides:         orEmpty(opts.ToolOverrides),
+			ToolsDefaultOff:       opts.ToolsDefaultOff,
 			CompactNudgeTokens:    opts.CompactNudgeTokens,
 			IdleCompactionMinutes: opts.IdleCompactionMinutes,
 			IdleCompactionPrompt:  opts.IdleCompactionPrompt,
@@ -92,7 +105,7 @@ func orEmpty(m map[string]string) map[string]string {
 // the same however spelled: the UI sends it as 0.
 func (st Settings) equal(o Settings) bool {
 	return st.Model == o.Model && st.ThinkingLevel == o.ThinkingLevel &&
-		maps.Equal(st.ToolOverrides, o.ToolOverrides) &&
+		st.ToolsDefaultOff == o.ToolsDefaultOff && maps.Equal(st.ToolOverrides, o.ToolOverrides) &&
 		st.IdleCompactionMinutes == o.IdleCompactionMinutes && st.IdleCompactionPrompt == o.IdleCompactionPrompt &&
 		st.CacheKeepWarmMinutes == o.CacheKeepWarmMinutes &&
 		compactNudgeTokens(st.CompactNudgeTokens) == compactNudgeTokens(o.CompactNudgeTokens) && st.SystemPrompt == o.SystemPrompt &&
@@ -105,6 +118,7 @@ func (cs ConversationSettings) applyTo(opts *db.ConversationOptions) {
 	opts.SettingsEdited = cs.Edited
 	opts.ThinkingLevel = cs.ThinkingLevel
 	opts.ToolOverrides = cs.ToolOverrides
+	opts.ToolsDefaultOff = cs.ToolsDefaultOff
 	opts.CompactNudgeTokens = cs.CompactNudgeTokens
 	opts.IdleCompactionMinutes = cs.IdleCompactionMinutes
 	opts.IdleCompactionPrompt = cs.IdleCompactionPrompt
@@ -145,6 +159,7 @@ type SettingsChange struct {
 	Model                 *string           `json:"model"`
 	ThinkingLevel         *string           `json:"thinking_level"`
 	ToolOverrides         map[string]string `json:"tool_overrides"` // nil keeps; {} clears
+	ToolsDefaultOff       *bool             `json:"tools_default_off"`
 	CompactNudgeTokens    *int              `json:"compact_nudge_tokens"`
 	IdleCompactionMinutes *int              `json:"idle_compaction_minutes"`
 	IdleCompactionPrompt  *string           `json:"idle_compaction_prompt"`
@@ -166,6 +181,9 @@ func (c SettingsChange) overlay(o SettingsChange) SettingsChange {
 	}
 	if o.ToolOverrides != nil {
 		c.ToolOverrides = o.ToolOverrides
+	}
+	if o.ToolsDefaultOff != nil {
+		c.ToolsDefaultOff = o.ToolsDefaultOff
 	}
 	if o.CompactNudgeTokens != nil {
 		c.CompactNudgeTokens = o.CompactNudgeTokens
@@ -202,6 +220,9 @@ func storedSettingsChange(model string, opts db.ConversationOptions) SettingsCha
 		c.ThinkingLevel = &opts.ThinkingLevel
 	}
 	c.ToolOverrides = opts.ToolOverrides
+	if opts.ToolsDefaultOff {
+		c.ToolsDefaultOff = &opts.ToolsDefaultOff
+	}
 	if opts.CompactNudgeTokens != 0 {
 		c.CompactNudgeTokens = &opts.CompactNudgeTokens
 	}
@@ -289,6 +310,9 @@ func (s *Server) resolveSettings(ctx context.Context, cur ConversationSettings, 
 	if change.ToolOverrides != nil {
 		next.ToolOverrides = orEmpty(change.ToolOverrides)
 	}
+	if change.ToolsDefaultOff != nil {
+		next.ToolsDefaultOff = *change.ToolsDefaultOff
+	}
 	if change.CompactNudgeTokens != nil {
 		next.CompactNudgeTokens = *change.CompactNudgeTokens
 	}
@@ -309,7 +333,7 @@ func (s *Server) resolveSettings(ctx context.Context, cur ConversationSettings, 
 	}
 	// Switching a conversation's model needs a ready one, as /model does; a
 	// new conversation's needs only to be constructible.
-	msg := next.validate(modelList, cur.Model != "" && next.Model != cur.Model)
+	msg := next.Settings.validate(modelList, cur.Model != "" && next.Model != cur.Model)
 	if msg == "" {
 		if _, err := s.llmManager.GetService(next.Model); err != nil {
 			msg = unsupportedModelMessage(next.Model, modelList)
@@ -510,7 +534,7 @@ func (cm *ConversationManager) ApplySettings(ctx context.Context, models []Model
 	switch {
 	case to.SystemPrompt != from.SystemPrompt && cm.role != roleTopLevel:
 		return from, fmt.Errorf("%w: only top-level conversations have custom system prompts", errSettingsUnavailable)
-	case cm.role == roleBtwReader && (to.Profile != from.Profile || !maps.Equal(to.ToolOverrides, from.ToolOverrides) ||
+	case cm.role == roleBtwReader && (to.Profile != from.Profile || to.ToolsDefaultOff != from.ToolsDefaultOff || !maps.Equal(to.ToolOverrides, from.ToolOverrides) ||
 		to.CompactNudgeTokens != from.CompactNudgeTokens || to.IdleCompactionMinutes != from.IdleCompactionMinutes ||
 		to.IdleCompactionPrompt != from.IdleCompactionPrompt || to.CacheKeepWarmMinutes != from.CacheKeepWarmMinutes):
 		// Its loop has a fixed toolset and prompt; see ensureLoop.
@@ -519,6 +543,7 @@ func (cm *ConversationManager) ApplySettings(ctx context.Context, models []Model
 	// From here on, a cancelled request mustn't leave the change half made.
 	ctx = context.WithoutCancel(ctx)
 	marker, regenerate, reload := settingsMarker(opts, from, to, models)
+	reload = reload || to.ToolsDefaultOff != from.ToolsDefaultOff
 	if marker != nil {
 		marker.Previous = &from
 	}
@@ -684,8 +709,8 @@ func settingsMarker(opts db.ConversationOptions, from, to ConversationSettings, 
 		parts = append(parts, fmt.Sprintf("reasoning changed from %s to %s", m.ReasoningFrom, m.ReasoningTo))
 	}
 	for _, t := range claudetool.ToolRegistry {
-		was := claudetool.IsToolEnabled(t.Name, from.ToolOverrides, opts.DisableAllTools)
-		is := claudetool.IsToolEnabled(t.Name, to.ToolOverrides, opts.DisableAllTools)
+		was := claudetool.IsToolEnabled(t.Name, from.ToolOverrides, opts.DisableAllTools || (from.ToolsDefaultOff && t.Name != claudetool.CompactInPlaceName))
+		is := claudetool.IsToolEnabled(t.Name, to.ToolOverrides, opts.DisableAllTools || (to.ToolsDefaultOff && t.Name != claudetool.CompactInPlaceName))
 		switch {
 		case is && !was:
 			m.ToolsOn = append(m.ToolsOn, t.Name)

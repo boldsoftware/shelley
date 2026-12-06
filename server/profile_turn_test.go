@@ -45,7 +45,7 @@ func TestProfileMentionDoesNotChangeConversation(t *testing.T) {
 	for _, first := range []bool{true, false} {
 		t.Run(map[bool]string{true: "first message", false: "existing conversation"}[first], func(t *testing.T) {
 			e := newProfileEnv(t)
-			e.want(201, "POST", "/api/profiles", `{"name":"Probe","model":"model-b","thinking_level":"high","system_prompt":"TURN ONLY","tool_overrides":{"bash":"off"}}`)
+			e.want(201, "POST", "/api/profiles", `{"name":"Probe","model":"model-b","thinking_level":"high","system_prompt":"TURN ONLY","tool_overrides":{"read_code":"on"}}`)
 			message := "hello"
 			if first {
 				message = "+probe hello"
@@ -67,7 +67,7 @@ func TestProfileMentionDoesNotChangeConversation(t *testing.T) {
 				e.waitTurn(id, before)
 			}
 			req := e.lastTurnRequest()
-			if systemText(req) != "TURN ONLY\n" || req.ThinkingLevel != llm.ThinkingLevelHigh || hasTool(req, "bash") {
+			if systemText(req) != "TURN ONLY\n" || req.ThinkingLevel != llm.ThinkingLevelHigh || hasTool(req, "bash") || !hasTool(req, "read_code") {
 				t.Fatalf("profile wasn't used: system=%q, reasoning=%v, bash=%v", systemText(req), req.ThinkingLevel, hasTool(req, "bash"))
 			}
 			if !strings.Contains(lastRequestUserText(req), "+") {
@@ -99,7 +99,7 @@ type profileGate struct {
 }
 
 func (g *profileGate) Do(ctx context.Context, req *llm.Request) (*llm.Response, error) {
-	if len(req.Tools) > 0 && strings.Contains(lastRequestUserText(req), "+Probe hold") {
+	if len(req.System) > 0 && strings.Contains(lastRequestUserText(req), "+Probe hold") {
 		close(g.started)
 		select {
 		case <-g.release:
@@ -154,7 +154,7 @@ func TestProfileMentionIsolatesQueuedAndImmediateMessages(t *testing.T) {
 	}
 	var prompts []bool
 	for _, req := range e.ps.GetRecentRequests() {
-		if len(req.Tools) > 0 {
+		if len(req.System) > 0 {
 			prompts = append(prompts, strings.Contains(systemText(req), "TURN ONLY"))
 		}
 	}

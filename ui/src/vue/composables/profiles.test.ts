@@ -114,6 +114,28 @@ run("the nudge counts only with compaction on", () => {
   assertEqual(diff(off, { ...off, compact_nudge_tokens: 999 }), [], "a nudge, compaction off");
 });
 
+run("new-tools policy leaves compaction independent", () => {
+  assertEqual(
+    diff({ tools_default_off: true }, { tools_default_off: true, compact_nudge_tokens: 250_000 }),
+    [{ kind: "nudge", from: DEFAULT_COMPACT_NUDGE_TOKENS, to: 250_000 }],
+    "nudge remains effective",
+  );
+  assertEqual(
+    diff(
+      { tools_default_off: true },
+      { tools_default_off: true, tool_overrides: { compact_in_place: "off" } },
+    ),
+    [{ kind: "tool", name: "compact_in_place", on: false }],
+    "explicit compaction off",
+  );
+  assertEqual(toolOn({}, "compact_in_place", tools, true), false, "-no-tools disables compaction");
+  assertEqual(
+    toolOn({ compact_in_place: "on" }, "compact_in_place", tools, true),
+    true,
+    "explicit on wins",
+  );
+});
+
 run("reasoning means nothing to a model without it", () => {
   assertEqual(
     diff({ model: "plain" }, { model: "plain", thinking_level: "high" }),

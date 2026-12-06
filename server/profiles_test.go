@@ -16,6 +16,7 @@ import (
 
 	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
+	"shelley.exe.dev/db/generated"
 	"shelley.exe.dev/llm"
 	"shelley.exe.dev/llm/predictable"
 )
@@ -86,12 +87,11 @@ func (e *profileEnv) waitTurn(id string, before int) {
 	})
 }
 
-// lastTurnRequest is the last request with tools, which slug generation's
-// lack.
+// lastTurnRequest is the last request with a system prompt; slug requests have none.
 func (e *profileEnv) lastTurnRequest() *llm.Request {
 	reqs := e.ps.GetRecentRequests()
 	for i := len(reqs) - 1; i >= 0; i-- {
-		if len(reqs[i].Tools) > 0 {
+		if len(reqs[i].System) > 0 {
 			return reqs[i]
 		}
 	}
@@ -355,7 +355,7 @@ func TestRestoreBuiltinProfile(t *testing.T) {
 func TestConversationSwitchesProfiles(t *testing.T) {
 	t.Parallel()
 	e := newProfileEnv(t)
-	e.want(201, "POST", "/api/profiles", `{"name":"Terse","model":"model-b","tool_overrides":{"bash":"off"},"system_prompt":"Be terse in {{.WorkingDirectory}}."}`)
+	e.want(201, "POST", "/api/profiles", `{"name":"Terse","model":"model-b","tools_default_off":false,"tool_overrides":{"bash":"off"},"system_prompt":"Be terse in {{.WorkingDirectory}}."}`)
 
 	var created struct {
 		ConversationID string `json:"conversation_id"`
@@ -390,7 +390,7 @@ func TestConversationSwitchesProfiles(t *testing.T) {
 	if settings.Profile != "Default" || settings.Model != "model-b" || settings.SystemPrompt != "" || settings.ToolOverrides == nil {
 		t.Fatalf("settings after switching: %+v", settings)
 	}
-	if got := e.want(200, "GET", "/api/conversation/"+id+"/settings", ""); strings.TrimSpace(got) != `{"profile":"Default","model":"model-b","thinking_level":"","tool_overrides":{},"compact_nudge_tokens":0,"idle_compaction_minutes":0,"idle_compaction_prompt":"","cache_keep_warm_minutes":20,"system_prompt":"","disable_notifications":false}` {
+	if got := e.want(200, "GET", "/api/conversation/"+id+"/settings", ""); strings.TrimSpace(got) != `{"profile":"Default","model":"model-b","thinking_level":"","tool_overrides":{},"tools_default_off":false,"compact_nudge_tokens":0,"idle_compaction_minutes":0,"idle_compaction_prompt":"","cache_keep_warm_minutes":20,"system_prompt":"","disable_notifications":false}` {
 		t.Fatalf("GET settings: %s", got)
 	}
 	marker := lastModelChange(listMessages(t, e.database, id))
@@ -428,7 +428,7 @@ func TestConversationSwitchesProfiles(t *testing.T) {
 	}
 	// Saving the settings as a new profile only relabels the conversation:
 	// a marker, but no new system prompt.
-	e.want(201, "POST", "/api/profiles", `{"name":"Same","model":"model-b","cache_keep_warm_minutes":20}`)
+	e.want(201, "POST", "/api/profiles", `{"name":"Same","model":"model-b","cache_keep_warm_minutes":20,"tools_default_off":false}`)
 	e.want(200, "POST", "/api/conversation/"+id+"/settings", `{"profile":"Same"}`)
 	msgs := listMessages(t, e.database, id)
 	if len(msgs) != n+1 || !strings.Contains(*msgs[n].UserData, `"text":"Profile changed to Same."`) {
@@ -804,7 +804,7 @@ func TestNotificationsAreASetting(t *testing.T) {
 func TestConversationFollowsProfile(t *testing.T) {
 	t.Parallel()
 	e := newProfileEnv(t)
-	e.want(201, "POST", "/api/profiles", `{"name":"P","model":"model-a","system_prompt":"Version one."}`)
+	e.want(201, "POST", "/api/profiles", `{"name":"P","model":"model-a","tools_default_off":false,"system_prompt":"Version one."}`)
 	start := func() string {
 		t.Helper()
 		var created struct {
@@ -892,7 +892,7 @@ func TestConversationFollowsProfile(t *testing.T) {
 func TestIdleDrainKeepsSettingsUntilNextTurn(t *testing.T) {
 	t.Parallel()
 	e := newProfileEnv(t)
-	e.want(201, "POST", "/api/profiles", `{"name":"P","model":"model-a","system_prompt":"Version one."}`)
+	e.want(201, "POST", "/api/profiles", `{"name":"P","model":"model-a","tools_default_off":false,"system_prompt":"Version one."}`)
 	var created struct {
 		ConversationID string `json:"conversation_id"`
 	}
@@ -964,4 +964,90 @@ func TestProfileRoundTrip(t *testing.T) {
 	}
 	e.want(400, "POST", "/api/profiles", `{"name":"X","default":true}`)
 	e.want(400, "PUT", "/api/profiles/Default", `{"nope":1}`)
+}
+
+func TestProfileToolDefaults(t *testing.T) {
+	t.Parallel()
+	e := newProfileEnv(t)
+	e.want(201, "POST", "/api/profiles", `{"name":"Fresh"}`)
+	e.want(201, "POST", "/api/profiles", `{"name":"Guarded","tools_default_off":true,"tool_overrides":{"read_code":"on"}}`)
+	profiles := e.profiles()
+	if profiles["Default"].ToolsDefaultOff || profiles["Fresh"].ToolsDefaultOff || !profiles["Guarded"].ToolsDefaultOff {
+		t.Fatalf("wrong initial policies")
+	}
+	var c struct {
+		ID string `json:"conversation_id"`
+	}
+	if err := json.Unmarshal([]byte(e.want(201, "POST", "/api/conversations/new", `{"message":"hello","conversation_options":{"profile":"Guarded"}}`)), &c); err != nil {
+		t.Fatal(err)
+	}
+	e.waitTurn(c.ID, 0)
+	check := func(bash bool) {
+		t.Helper()
+		r := e.lastTurnRequest()
+		if !hasTool(r, claudetool.CompactInPlaceName) {
+			t.Fatal("tool policy disabled auto compaction")
+		}
+		if hasTool(r, "bash") != bash || !hasTool(r, "read_code") {
+			t.Fatalf("bash=%t read_code=%t", hasTool(r, "bash"), hasTool(r, "read_code"))
+		}
+	}
+	check(false)
+	e.want(200, "PUT", "/api/profiles/Guarded", `{"tool_overrides":{"read_code":"on"}}`)
+	if !e.profiles()["Guarded"].ToolsDefaultOff {
+		t.Fatal("older client cleared policy")
+	}
+	e.want(200, "PUT", "/api/profiles/Guarded", `{"tools_default_off":false}`)
+	before := len(listMessages(t, e.database, c.ID))
+	e.want(202, "POST", "/api/conversation/"+c.ID+"/chat", `{"message":"hello again"}`)
+	e.waitTurn(c.ID, before)
+	check(true)
+
+	// Switching changes inherited tools, but not explicit choices.
+	e.want(200, "PUT", "/api/profiles/Default", `{"tools_default_off":true}`)
+	for _, tc := range []struct {
+		name string
+		off  bool
+	}{{"Default", true}, {"Guarded", false}} {
+		p := e.profiles()[tc.name]
+		for _, tool := range claudetool.ToolRegistry {
+			want := tool.DefaultOn && (!tc.off || tool.Name == claudetool.CompactInPlaceName)
+			if tc.name == "Guarded" && tool.Name == "read_code" {
+				want = true
+			}
+			var cfg claudetool.ToolSetConfig
+			applyToolOptions(&cfg, db.ConversationOptions{ToolOverrides: p.ToolOverrides, ToolsDefaultOff: p.ToolsDefaultOff})
+			if got := claudetool.IsToolEnabled(tool.Name, cfg.ToolOverrides, cfg.DisableAllTools); got != want {
+				t.Errorf("%s: %s enabled = %t, want %t", tc.name, tool.Name, got, want)
+			}
+		}
+	}
+}
+
+func TestProfilePolicySwitchAndLegacyPins(t *testing.T) {
+	t.Parallel()
+	e := newProfileEnv(t)
+	e.want(201, "POST", "/api/profiles", `{"name":"P","tools_default_off":false,"tool_overrides":{"read_code":"on","browser":"off"}}`)
+	for _, policy := range []string{"true", "false"} {
+		e.want(200, "PUT", "/api/profiles/P", `{"tools_default_off":`+policy+`}`)
+		p := e.profiles()["P"]
+		if len(p.ToolOverrides) != 2 || p.ToolOverrides["read_code"] != "on" || p.ToolOverrides["browser"] != "off" {
+			t.Fatalf("policy %s altered explicit choices: %+v", policy, p.ToolOverrides)
+		}
+		if got := claudetool.IsToolEnabled("bash", p.ToolOverrides, p.ToolsDefaultOff); got != (policy == "false") {
+			t.Fatalf("policy %s bash enabled = %v", policy, got)
+		}
+	}
+	e.want(200, "PUT", "/api/profiles/P", `{"thinking_level":"low"}`)
+	if p := e.profiles()["P"]; len(p.ToolOverrides) != 0 {
+		t.Fatalf("replacement retained choices: %+v", p.ToolOverrides)
+	}
+
+	p, err := profileFromRow(generated.Profile{Name: "Legacy", Settings: `{"tool_overrides":{"bash":"on","read_code":"off"},"auto_tool_pins":["bash"]}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.ToolOverrides) != 1 || p.ToolOverrides["read_code"] != "off" {
+		t.Fatalf("legacy pins: %+v", p.ToolOverrides)
+	}
 }

@@ -182,6 +182,8 @@ export interface Settings {
   /** "" means the model's default. */
   thinking_level: string;
   tool_overrides: Record<string, "on" | "off">;
+  /** In profiles, unlisted new tools stay off rather than following Shelley defaults. */
+  tools_default_off?: boolean;
   /** 0 means the default. */
   compact_nudge_tokens: number;
   /** Quiet minutes after a successful turn; 0 disables idle compaction. */

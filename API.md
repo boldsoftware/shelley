@@ -89,7 +89,7 @@ Unless noted, results exclude **archived** conversations.
   The conversation starts from the settings of the profile named by
   `conversation_options.profile`, or the default profile (see Profiles
   below). A non-empty `model` overrides the profile's, as do the
-  `thinking_level`, `tool_overrides`, `compact_nudge_tokens`,
+  `thinking_level`, `tool_overrides`, `tools_default_off`, `compact_nudge_tokens`,
   `disable_notifications`, and `system_prompt` options where present, even
   as `""`, `{}`, `0`, or `false`.
 - `POST /api/conversations/distill-new-generation` — ask the agent of
@@ -540,6 +540,14 @@ change of its own sets `conversation_options.settings_edited`, the
 conversation takes the profile's edits at its next turn, with a marker saying
 what changed. Switching to a profile clears the flag. A deleted profile
 leaves the settings as they are.
+
+`tools_default_off` sets the default for tools without an override: `true` means
+off, `false` means Shelley's per-tool default. New and existing profiles
+without the field use Shelley defaults.
+Auto compaction uses its own On/Off setting, independent of this policy.
+Changing the policy affects every other tool left on Default, including future
+tools. Explicit `on` and `off` choices stay unchanged. In a
+`disable_all_tools` (`-no-tools`) chat, only an explicit `on` enables a tool.
 
 Shelley pre-installs `Default` (the coding profile, initially selected) and
 `Assistant` (an opt-in, text-message-first personal assistant for life and

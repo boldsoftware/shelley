@@ -24,6 +24,7 @@ var ToolRegistry = []ToolInfo{
 	{Name: "output_iframe", Summary: "Show HTML/visualizations to the user (succeeded by output_html).", DefaultOn: false, SourcePath: "claudetool/output_iframe.go"},
 	{Name: "subagent", Summary: "Spawn a subagent conversation.", DefaultOn: true, SourcePath: "claudetool/subagent.go"},
 	{Name: "llm_one_shot", Summary: "One-shot prompt to another LLM.", DefaultOn: true, SourcePath: "claudetool/llm_one_shot.go"},
+	{Name: "web_search", Summary: "Search the web on supported models.", DefaultOn: true, SourcePath: "claudetool/toolset.go"},
 	{Name: "browser", Summary: "Browser automation (navigate, eval, screenshot, emulate, network, accessibility, profile).", DefaultOn: true, SourcePath: "claudetool/browse/browse.go"},
 	{Name: "read_image", Summary: "Read an image file for the model.", DefaultOn: true, SourcePath: "claudetool/browse/browse.go"},
 	{Name: "compact_in_place", Summary: "The agent compacts its own context.", DefaultOn: true, SourcePath: "claudetool/compact_in_place.go"},

@@ -130,12 +130,14 @@ func (cm *ConversationManager) prepareProfileTurn(ctx context.Context, message l
 	returnTo := opts.Profile
 	cm.mu.Unlock()
 	opts.SystemPrompt, opts.Profile = profile.SystemPrompt, profile.Name
+	profileSettings := profile.Settings
+	opts.ToolOverrides, opts.ToolsDefaultOff = profileSettings.ToolOverrides, profileSettings.ToolsDefaultOff
 	prompt, err := cm.renderSystemPrompt(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
 	cfg.ModelID, cfg.Env.Model = profile.Model, profile.Model
-	cfg.ToolOverrides = profile.ToolOverrides
+	applyToolOptions(&cfg, opts)
 	cfg.ReasoningLevel = profile.ThinkingLevel
 	return func(ctx context.Context, turn loop.RunConfig) error {
 		cm.mu.Lock()

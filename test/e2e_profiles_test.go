@@ -388,7 +388,7 @@ func TestE2EProfilesDeletedProfileSavedAsNew(t *testing.T) {
 		s.device(profilesDesktop)
 		c := s.conversation("echo: orphaned", "")
 		s.v("SLUG", c.Slug)
-		s.api("POST", "/api/profiles", map[string]any{"name": "E2E gone"}, nil)
+		s.api("POST", "/api/profiles", map[string]any{"name": "E2E gone", "tools_default_off": false}, nil)
 		s.api("POST", "/api/conversation/"+c.ID+"/settings", map[string]any{"profile": "E2E gone"}, nil)
 		s.call("settings tool overrides", func() string { return mustJSON(profilesSettings(s, c.ID)["tool_overrides"]) })
 	})
@@ -450,4 +450,23 @@ func TestE2EProfilesKeyboardSelectionScrollsMenu(t *testing.T) {
 
 func TestE2EEditProfilesFromCommandPalette(t *testing.T) {
 	e2e(t, useful(0), `Navigate to /new and wait for [data-testid="message-input"] to be visible. Press "k" with modifier "Control". Fill ".command-palette-input" with "profiles". The first ".command-palette-item" should contain a ".command-palette-item-title" with exactly the text "Edit profiles". Press Enter. The palette input should be hidden. The visible dialog's ".modal-title" should have exactly the text "Profiles", and the dialog should contain a visible [data-testid="profile-row"].`, nil)
+}
+
+func TestE2EProfilesNewToolsPolicy(t *testing.T) {
+	e2e(t, useful(0), `A tool added after a profile was saved follows that profile's new-tools policy. The profiles "E2E guarded" and "E2E open" have no override for browser, simulating a newly added default-on tool; guarded keeps new tools off and open follows Shelley defaults. Call "started settings" returns the started conversation's profile and tools_default_off as JSON. `+menusOpenModelPickerHow+profilesHow+`Perform the steps in order. 1. Navigate to /new and open the model picker. Click the profile "E2E guarded", then edit tools. The browser tool's radio named "Default (off)" should have aria-checked="true", while the Auto compaction row's "On" is checked. Close the dialog. 2. Fill data-testid "message-input" with "echo: policy" and click data-testid "send-button". Call "started settings" until it returns {"tools_default_off":true,"profile":"E2E guarded"}. 3. Open the knob and click the profile "E2E open", then edit tools. The browser tool's radio named "Default (on)" should have aria-checked="true". Close the dialog. 4. Open the knob and click the profile "E2E guarded", then edit tools. The browser tool's radio named "Default (off)" should have aria-checked="true". Click its radio named "On" and apply. 5. Open the knob and save as new "E2E copied". The panel stays open. Wait for the profile "E2E copied" to be checked. Click the profile "E2E open" and wait for it to be checked. Click the profile "E2E copied" and wait for it to be checked, then edit tools. The browser tool's radio named "On" should have aria-checked="true".`, func(s *shelley) {
+		s.device(profilesDesktop)
+		for _, p := range []struct {
+			name string
+			off  bool
+		}{{"E2E guarded", true}, {"E2E open", false}} {
+			s.api("POST", "/api/profiles", map[string]any{"name": p.name, "model": "predictable", "tools_default_off": p.off}, nil)
+		}
+		profilesStarted(s, "profile", "tools_default_off")
+	})
+}
+
+func TestE2EProfilesPolicyEditor(t *testing.T) {
+	e2e(t, useful(0), `A new profile starts with Shelley defaults; inherited choices follow the policy while explicit choices persist. `+menusOpenModelPickerHow+profilesHow+`"The policy" is the dialog's radiogroup named "Tools default to:". Perform these steps in order. 1. Navigate to /new, open the knob, edit profiles, then click "New profile". The policy's "Shelley defaults", browser's "Default (on)", read_code's "Default (off)", and Auto compaction row's "On" are checked. 2. Click the policy's "Off": browser's "Default (off)" is checked. Click read_code's "On", then the policy's "Shelley defaults": read_code's "On" and browser's "Default (on)" are checked. Name the profile "E2E policy editor" and save. 3. Edit that profile again; browser's "Default (on)" and read_code's "On" are checked. Click the policy's "Off": browser's "Default (off)" and read_code's "On" are checked. Save and reopen: browser's "Default (off)" and read_code's "On" are checked. Click the policy's "Shelley defaults": browser's "Default (on)" and read_code's "On" are checked.`, func(s *shelley) {
+		s.device(profilesDesktop)
+	})
 }
