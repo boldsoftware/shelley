@@ -647,7 +647,8 @@ func (l *loggingService) SupportsServerSideWebSearch() bool {
 	return false
 }
 
-func (l *loggingService) SupportsImages() bool { return l.service.SupportsImages() }
+func (l *loggingService) SupportsImages() bool   { return l.service.SupportsImages() }
+func (l *loggingService) SupportsPriority() bool { return llm.SupportsPriority(l.service) }
 func (l *loggingService) SupportsReasoning() bool {
 	return llm.SupportsReasoning(l.service)
 }
@@ -966,6 +967,7 @@ type reasoningService struct {
 }
 
 func (s *reasoningService) SupportsReasoning() bool { return s.supported }
+func (s *reasoningService) SupportsPriority() bool  { return llm.SupportsPriority(s.Service) }
 func (s *reasoningService) PatchProfile() string    { return llm.PatchProfile(s.Service) }
 func (s *reasoningService) SupportsServerSideWebSearch() bool {
 	if s.disableWebSearch {

@@ -117,6 +117,7 @@ func (s *workhorseService) Provider() string       { return s.primary.Provider()
 func (s *workhorseService) MaxImageDimension() int { return s.primary.MaxImageDimension() }
 func (s *workhorseService) MaxImageBytes() int     { return s.primary.MaxImageBytes() }
 func (s *workhorseService) SupportsImages() bool   { return s.primary.SupportsImages() }
+func (s *workhorseService) SupportsPriority() bool { return llm.SupportsPriority(s.primary) }
 
 func (m *Manager) getWorkhorseService(conversationModelID string) (llm.Service, error) {
 	modelID := m.GetWorkhorseModelID(conversationModelID)

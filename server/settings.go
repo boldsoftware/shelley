@@ -28,6 +28,7 @@ type Settings struct {
 	Model string `json:"model"`
 	// ThinkingLevel is a reasoning level; "" means the model's default.
 	ThinkingLevel string `json:"thinking_level"`
+	Priority      bool   `json:"priority,omitempty"`
 	// ToolOverrides maps tool names to "on" or "off". Unlisted tools use
 	// their defaults.
 	ToolOverrides map[string]string `json:"tool_overrides"`
@@ -69,6 +70,7 @@ func conversationSettings(conv generated.Conversation) ConversationSettings {
 		Settings: Settings{
 			Model:                 derefString(conv.Model),
 			ThinkingLevel:         opts.ThinkingLevel,
+			Priority:              opts.Priority,
 			ToolOverrides:         orEmpty(opts.ToolOverrides),
 			CompactNudgeTokens:    opts.CompactNudgeTokens,
 			IdleCompactionMinutes: opts.IdleCompactionMinutes,
@@ -91,7 +93,7 @@ func orEmpty(m map[string]string) map[string]string {
 // equal reports whether st and o are the same settings. The default nudge is
 // the same however spelled: the UI sends it as 0.
 func (st Settings) equal(o Settings) bool {
-	return st.Model == o.Model && st.ThinkingLevel == o.ThinkingLevel &&
+	return st.Model == o.Model && st.ThinkingLevel == o.ThinkingLevel && st.Priority == o.Priority &&
 		maps.Equal(st.ToolOverrides, o.ToolOverrides) &&
 		st.IdleCompactionMinutes == o.IdleCompactionMinutes && st.IdleCompactionPrompt == o.IdleCompactionPrompt &&
 		st.CacheKeepWarmMinutes == o.CacheKeepWarmMinutes &&
@@ -104,6 +106,7 @@ func (cs ConversationSettings) applyTo(opts *db.ConversationOptions) {
 	opts.Profile = cs.Profile
 	opts.SettingsEdited = cs.Edited
 	opts.ThinkingLevel = cs.ThinkingLevel
+	opts.Priority = cs.Priority
 	opts.ToolOverrides = cs.ToolOverrides
 	opts.CompactNudgeTokens = cs.CompactNudgeTokens
 	opts.IdleCompactionMinutes = cs.IdleCompactionMinutes
@@ -144,6 +147,7 @@ type SettingsChange struct {
 	Profile               *string           `json:"profile"`
 	Model                 *string           `json:"model"`
 	ThinkingLevel         *string           `json:"thinking_level"`
+	Priority              *bool             `json:"priority"`
 	ToolOverrides         map[string]string `json:"tool_overrides"` // nil keeps; {} clears
 	CompactNudgeTokens    *int              `json:"compact_nudge_tokens"`
 	IdleCompactionMinutes *int              `json:"idle_compaction_minutes"`
@@ -163,6 +167,9 @@ func (c SettingsChange) overlay(o SettingsChange) SettingsChange {
 	}
 	if o.ThinkingLevel != nil {
 		c.ThinkingLevel = o.ThinkingLevel
+	}
+	if o.Priority != nil {
+		c.Priority = o.Priority
 	}
 	if o.ToolOverrides != nil {
 		c.ToolOverrides = o.ToolOverrides
@@ -200,6 +207,9 @@ func storedSettingsChange(model string, opts db.ConversationOptions) SettingsCha
 	}
 	if opts.ThinkingLevel != "" {
 		c.ThinkingLevel = &opts.ThinkingLevel
+	}
+	if opts.Priority {
+		c.Priority = &opts.Priority
 	}
 	c.ToolOverrides = opts.ToolOverrides
 	if opts.CompactNudgeTokens != 0 {
@@ -285,6 +295,15 @@ func (s *Server) resolveSettings(ctx context.Context, cur ConversationSettings, 
 		next.ThinkingLevel = *change.ThinkingLevel
 	} else {
 		next.ThinkingLevel, _ = roundModelReasoningLevel(findModelInfo(next.Model, modelList), next.ThinkingLevel)
+	}
+	info := findModelInfo(next.Model, modelList)
+	if change.Priority != nil {
+		next.Priority = *change.Priority
+		if next.Priority && (info == nil || !info.SupportsPriority) {
+			return cur, invalidSettings("this model does not support priority mode")
+		}
+	} else if info == nil || !info.SupportsPriority {
+		next.Priority = false
 	}
 	if change.ToolOverrides != nil {
 		next.ToolOverrides = orEmpty(change.ToolOverrides)
@@ -682,6 +701,14 @@ func settingsMarker(opts db.ConversationOptions, from, to ConversationSettings, 
 	if was, is := reasoning(from), reasoning(to); was != is {
 		m.ReasoningFrom, m.ReasoningTo = was, is
 		parts = append(parts, fmt.Sprintf("reasoning changed from %s to %s", m.ReasoningFrom, m.ReasoningTo))
+	}
+	if from.Priority != to.Priority {
+		m.PriorityTo = &to.Priority
+		if to.Priority {
+			parts = append(parts, "priority mode on")
+		} else {
+			parts = append(parts, "priority mode off")
+		}
 	}
 	for _, t := range claudetool.ToolRegistry {
 		was := claudetool.IsToolEnabled(t.Name, from.ToolOverrides, opts.DisableAllTools)

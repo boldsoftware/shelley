@@ -37,6 +37,7 @@ func TestHandleModelsCarriesIntegrationMode(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{
 		"models": [
 			{"id":"openai/subscription","native_id":"gpt-5.6-luna","provider":"openai","apis":["openai_chat"],"exe_dev":{"mode":"chatgpt"}},
+			{"id":"openai/priority-sol","native_id":"gpt-6.2-sol","provider":"openai","apis":["openai_responses"],"exe_dev":{"mode":"chatgpt"}},
 			{"id":"openai/managed","provider":"openai","apis":["openai_chat"],"exe_dev":{"mode":"managed"}},
 			{"id":"openai/byok","provider":"openai","apis":["openai_chat"],"exe_dev":{"mode":"byok"}},
 			{"id":"openai/future-mode","provider":"openai","apis":["openai_chat"],"exe_dev":{"mode":"future"}},
@@ -86,8 +87,17 @@ func TestHandleModelsCarriesIntegrationMode(t *testing.T) {
 		}
 		got[id] = model
 	}
-	if len(got) != 5 {
-		t.Fatalf("models = %v, want five catalog models", got)
+	if len(got) != 6 {
+		t.Fatalf("models = %v, want six catalog models", got)
+	}
+	for id, model := range got {
+		want := "false"
+		if id == "priority-sol" {
+			want = "true"
+		}
+		if got := string(model["supports_priority"]); got != want {
+			t.Errorf("%s supports_priority = %s, want %s", id, got, want)
+		}
 	}
 	if name := string(got["subscription"]["api_model_name"]); name != `"gpt-5.6-luna"` {
 		t.Errorf("subscription API model name = %s, want native name gpt-5.6-luna", name)

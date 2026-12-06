@@ -36,6 +36,8 @@ export interface SettingsKnob {
   /** Whether auto compaction is on; the context size it first nudges the
    *  agent at; and whether idle compaction, which needs it, keeps it on. */
   autoCompaction: { on: boolean; nudge: number; needed: boolean };
+  priority: boolean;
+  setPriority: (on: boolean) => void;
   setAutoCompaction: (on: boolean) => void;
   setCompactNudge: (tokens: number) => void;
   /** Switches to the named profile's settings; to the profile they came
@@ -55,6 +57,7 @@ export interface SettingsKnob {
 export function settingsOf(s: Settings, base?: Settings): Settings {
   const {
     thinking_level,
+    priority,
     tool_overrides,
     compact_nudge_tokens,
     idle_compaction_minutes,
@@ -68,6 +71,7 @@ export function settingsOf(s: Settings, base?: Settings): Settings {
   return {
     model,
     thinking_level,
+    priority,
     tool_overrides,
     compact_nudge_tokens,
     idle_compaction_minutes,
@@ -124,6 +128,7 @@ export function withTool(
 export type SettingsDifference =
   | { kind: "model"; from: string; to: string }
   | { kind: "reasoning"; from: string; to: string }
+  | { kind: "priority"; on: boolean }
   | { kind: "tool"; name: string; on: boolean }
   | { kind: "nudge"; from: number; to: number }
   | { kind: "idleCompaction"; from: number; to: number }
@@ -162,6 +167,7 @@ export function settingsDifferences(
   if (levelFrom !== null && levelTo !== null && levelFrom !== levelTo) {
     out.push({ kind: "reasoning", from: levelFrom, to: levelTo });
   }
+  if (!!from.priority !== !!to.priority) out.push({ kind: "priority", on: !!to.priority });
   const names = new Set([...Object.keys(from.tool_overrides), ...Object.keys(to.tool_overrides)]);
   for (const name of [...names].sort()) {
     if (on(from, name) !== on(to, name)) out.push({ kind: "tool", name, on: on(to, name) });
