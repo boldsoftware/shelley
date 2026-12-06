@@ -304,7 +304,10 @@ func (s *Server) runQueuedTranscription(ctx context.Context, parentID string, qu
 		}
 	}
 	// The audit keeps what the transcriber wrote.
-	result.Text = replaceDictation(result.Text, s.transcriptionReplacements())
+	replacements, version := s.transcriptionReplacements()
+	result.Text, replacements = replaceDictation(result.Text, replacements)
+	s.logger.Info("Transcribed recording", "conversationID", parentID, "tool_use_id", toolUseID, "model", result.Model,
+		"keywords", strings.Join(keywords, "\n"), "replacements", version, "replaced", dictationRules(replacements))
 	s.finalizeQueuedTranscription(parentID, queued, attemptID, result, hasVideo, review, audit)
 }
 

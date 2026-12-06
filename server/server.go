@@ -501,13 +501,16 @@ type Server struct {
 	transcriber       recordingTranscriber
 	// vocabularyPath is the vocabulary file for transcriptions; see
 	// readVocabulary.
-	vocabularyPath    string
-	transcriptionMu   sync.Mutex
-	transcriptionJobs map[string]transcriptionJob
-	liveSessionURL    string
-	liveSessionKey    string
-	liveSessionClient *http.Client
-	liveCalls         liveCalls
+	vocabularyPath string
+	// loggedReplacements is the version of the dictation replacements
+	// last logged.
+	loggedReplacements atomic.Value
+	transcriptionMu    sync.Mutex
+	transcriptionJobs  map[string]transcriptionJob
+	liveSessionURL     string
+	liveSessionKey     string
+	liveSessionClient  *http.Client
+	liveCalls          liveCalls
 	// reflectionEmoji fetches the VM emoji for the favicon. Tests replace it to
 	// cover reflection-present and standalone behavior without ambient metadata.
 	reflectionEmoji func(context.Context) string

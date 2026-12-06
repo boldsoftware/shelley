@@ -1,6 +1,7 @@
 package server
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,9 +28,13 @@ func TestReplaceDictation(t *testing.T) {
 		{"costs $5", "costs $6"},
 		{"", ""},
 	} {
-		if got := replaceDictation(tt.text, replacements); got != tt.want {
+		if got, _ := replaceDictation(tt.text, replacements); got != tt.want {
 			t.Errorf("replaceDictation(%q) = %q, want %q", tt.text, got, tt.want)
 		}
+	}
+	// Only those that change the text count as replaced.
+	if _, changed := replaceDictation("kubectl, kube cuddle", replacements); dictationRules(changed) != `\bkube ?cuddle\b -> kubectl` {
+		t.Errorf("changed = %q", dictationRules(changed))
 	}
 }
 
@@ -70,5 +75,39 @@ no arrow
 		if err == nil || !strings.Contains(err.Error(), line) {
 			t.Errorf("error %v does not report line %s", err, line)
 		}
+	}
+}
+
+// Each transcription logs which version of the replacements it used; the
+// rules themselves are logged only when that version changes.
+func TestTranscriptionReplacementsLogsVersion(t *testing.T) {
+	t.Parallel()
+	var logs lockedBuffer
+	s := &Server{logger: slog.New(slog.NewTextHandler(&logs, nil)), vocabularyPath: filepath.Join(t.TempDir(), "vocabulary.txt")}
+	path := dictationReplacementsPath(s.vocabularyPath)
+	write := func(data string) {
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("# none\n")
+	if _, v := s.transcriptionReplacements(); v != "" {
+		t.Errorf("version without rules = %q", v)
+	}
+	write("a -> b\n")
+	_, v1 := s.transcriptionReplacements()
+	_, again := s.transcriptionReplacements()
+	write("# comment\na -> b\n")
+	_, same := s.transcriptionReplacements()
+	write("a -> c\n")
+	_, v2 := s.transcriptionReplacements()
+	if v1 == "" || v1 != again || v1 != same || v2 == v1 {
+		t.Errorf("versions = %q, %q, %q, %q", v1, again, same, v2)
+	}
+	if got := strings.Count(logs.String(), `msg="Dictation replacements"`); got != 2 {
+		t.Errorf("logged the rules %d times, want 2:\n%s", got, logs.String())
+	}
+	if !strings.Contains(logs.String(), "version="+v2+` rules="a -> c"`) {
+		t.Errorf("logs lack version %s:\n%s", v2, logs.String())
 	}
 }

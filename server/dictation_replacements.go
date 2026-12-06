@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -26,19 +28,41 @@ type dictationReplacement struct {
 	Replacement string
 }
 
-// transcriptionReplacements returns the user's dictation replacements. An
+// transcriptionReplacements returns the user's dictation replacements and
+// their version, which changes only with the rules and is empty without
+// any. It logs the rules when their version changes, so the log tells what
+// each transcription had. An
 // unreadable or malformed file is logged and ignored as far as it is: it must
 // not cost the recording.
-func (s *Server) transcriptionReplacements() []dictationReplacement {
+func (s *Server) transcriptionReplacements() ([]dictationReplacement, string) {
 	if s.vocabularyPath == "" {
-		return nil
+		return nil, ""
 	}
 	path := dictationReplacementsPath(s.vocabularyPath)
 	replacements, err := readDictationReplacements(path)
 	if err != nil {
 		s.logger.Warn("Reading dictation replacements", "path", path, "error", err)
 	}
-	return replacements
+	if len(replacements) == 0 {
+		return nil, ""
+	}
+	rules := dictationRules(replacements)
+	sum := sha256.Sum256([]byte(rules))
+	version := hex.EncodeToString(sum[:6])
+	if s.loggedReplacements.Swap(version) != version {
+		s.logger.Info("Dictation replacements", "path", path, "version", version, "rules", rules)
+	}
+	return replacements, version
+}
+
+// dictationRules returns replacements as the lines of a file, without
+// comments.
+func dictationRules(replacements []dictationReplacement) string {
+	lines := make([]string, len(replacements))
+	for i, r := range replacements {
+		lines[i] = r.Pattern.String() + " -> " + r.Replacement
+	}
+	return strings.Join(lines, "\n")
 }
 
 // dictationReplacementsPath locates dictation-replacements.txt beside the
@@ -88,10 +112,14 @@ func readDictationReplacements(path string) ([]dictationReplacement, error) {
 }
 
 // replaceDictation applies replacements to text in order, each to what the
-// ones before it left.
-func replaceDictation(text string, replacements []dictationReplacement) string {
+// ones before it left. It also returns those that changed the text.
+func replaceDictation(text string, replacements []dictationReplacement) (string, []dictationReplacement) {
+	var changed []dictationReplacement
 	for _, r := range replacements {
-		text = r.Pattern.ReplaceAllString(text, r.Replacement)
+		if replaced := r.Pattern.ReplaceAllString(text, r.Replacement); replaced != text {
+			text = replaced
+			changed = append(changed, r)
+		}
 	}
-	return text
+	return text, changed
 }

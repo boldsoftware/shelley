@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -261,6 +262,8 @@ func TestTranscriptionCommandPersistsBeforeDetachedWork(t *testing.T) {
 		text:   "predictable spoken words for bleacher snider",
 	}
 	server.transcriber = transcriber
+	var logs lockedBuffer
+	server.logger = slog.New(slog.NewTextHandler(&logs, nil))
 	server.vocabularyPath = filepath.Join(t.TempDir(), "vocabulary.txt")
 	if err := os.WriteFile(server.vocabularyPath, []byte("# comment\nexe.dev\nBleecher Snyder\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -372,6 +375,18 @@ func TestTranscriptionCommandPersistsBeforeDetachedWork(t *testing.T) {
 		audit[0].Content[0].ToolName != "openai_audio_transcription" ||
 		len(audit[1].Content) != 1 || !strings.Contains(audit[1].Content[0].ToolResult[0].Text, "predictable spoken words for bleacher snider") {
 		t.Fatalf("parent audit = %#v", audit)
+	}
+	// The log tells which vocabulary and replacements each recording had.
+	for _, want := range []string{
+		`msg="Dictation replacements" path=` + dictationReplacementsPath(server.vocabularyPath) + ` version=`,
+		`rules="(?i)\\bBleacher Snider\\b -> Bleecher Snyder"`,
+		`msg="Transcribed recording" conversationID=` + draft.ConversationID + " tool_use_id=" + audit[0].Content[0].ID,
+		`keywords="exe.dev\nBleecher Snyder" replacements=`,
+		`replaced="(?i)\\bBleacher Snider\\b -> Bleecher Snyder"`,
+	} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("logs lack %s:\n%s", want, logs.String())
+		}
 	}
 	var auditedInput map[string]any
 	if err := json.Unmarshal(audit[0].Content[0].ToolInput, &auditedInput); err != nil {
