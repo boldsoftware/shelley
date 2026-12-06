@@ -2987,12 +2987,3 @@ func (db *DB) DeleteFeatureFlagOverride(ctx context.Context, name string) error 
 		return q.DeleteFeatureFlag(ctx, name)
 	})
 }
-
-// ListRecentDictationProse returns up to three recent visible prose messages.
-func (db *DB) ListRecentDictationProse(ctx context.Context, conversationID string, queuedAt time.Time) ([]string, error) {
-	return db.QueriesRes(ctx, func(q *generated.Queries) ([]string, error) {
-		return q.ListRecentDictationProse(ctx, generated.ListRecentDictationProseParams{
-			ConversationID: conversationID, QueuedAt: queuedAt.UTC().Format(time.RFC3339Nano),
-		})
-	})
-}

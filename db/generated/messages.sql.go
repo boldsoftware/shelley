@@ -1203,54 +1203,6 @@ func (q *Queries) ListMessagesThrough(ctx context.Context, arg ListMessagesThrou
 	return items, nil
 }
 
-const listRecentDictationProse = `-- name: ListRecentDictationProse :many
-SELECT CAST((SELECT substr(group_concat(substr(json_extract(c.value, '$.Text'), 1, 20000), char(10)), 1, 20000)
-    FROM json_each(m.llm_data, '$.Content') c
-    WHERE json_extract(c.value, '$.Type') = 2
-      AND COALESCE(json_extract(c.value, '$.MediaType'), '') = ''
-      AND length(trim(COALESCE(json_extract(c.value, '$.Text'), ''))) > 0) AS TEXT) AS prose
-FROM messages m
-WHERE m.conversation_id = ?1
-  AND m.type IN ('user', 'agent') AND m.excluded_from_context = FALSE
-  AND julianday(m.created_at) <= julianday(?2)
-  AND json_valid(m.llm_data)
-  AND EXISTS (SELECT 1 FROM json_each(m.llm_data, '$.Content') c
-    WHERE json_extract(c.value, '$.Type') = 2
-      AND COALESCE(json_extract(c.value, '$.MediaType'), '') = ''
-      AND length(trim(COALESCE(json_extract(c.value, '$.Text'), ''))) > 0)
-ORDER BY m.sequence_id DESC
-LIMIT 3
-`
-
-type ListRecentDictationProseParams struct {
-	ConversationID string      `json:"conversation_id"`
-	QueuedAt       interface{} `json:"queued_at"`
-}
-
-// Extract only prose in SQLite so images and tool payloads never enter Go.
-func (q *Queries) ListRecentDictationProse(ctx context.Context, arg ListRecentDictationProseParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listRecentDictationProse, arg.ConversationID, arg.QueuedAt)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var prose string
-		if err := rows.Scan(&prose); err != nil {
-			return nil, err
-		}
-		items = append(items, prose)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listTurnUserMessages = `-- name: ListTurnUserMessages :many
 SELECT m.llm_data FROM messages m
 WHERE m.conversation_id = ?1 AND m.type = 'user'

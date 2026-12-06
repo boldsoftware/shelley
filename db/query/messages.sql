@@ -370,22 +370,3 @@ FROM messages m, json_each(m.llm_data, '$.Content') c
 WHERE m.conversation_id = ? AND m.type = 'agent' AND m.sequence_id < ?
   AND json_extract(c.value, '$.Type') = 2 AND json_extract(c.value, '$.Text') <> ''
 ORDER BY m.sequence_id, CAST(c.key AS INTEGER);
-
--- name: ListRecentDictationProse :many
--- Extract only prose in SQLite so images and tool payloads never enter Go.
-SELECT CAST((SELECT substr(group_concat(substr(json_extract(c.value, '$.Text'), 1, 20000), char(10)), 1, 20000)
-    FROM json_each(m.llm_data, '$.Content') c
-    WHERE json_extract(c.value, '$.Type') = 2
-      AND COALESCE(json_extract(c.value, '$.MediaType'), '') = ''
-      AND length(trim(COALESCE(json_extract(c.value, '$.Text'), ''))) > 0) AS TEXT) AS prose
-FROM messages m
-WHERE m.conversation_id = sqlc.arg('conversation_id')
-  AND m.type IN ('user', 'agent') AND m.excluded_from_context = FALSE
-  AND julianday(m.created_at) <= julianday(sqlc.arg('queued_at'))
-  AND json_valid(m.llm_data)
-  AND EXISTS (SELECT 1 FROM json_each(m.llm_data, '$.Content') c
-    WHERE json_extract(c.value, '$.Type') = 2
-      AND COALESCE(json_extract(c.value, '$.MediaType'), '') = ''
-      AND length(trim(COALESCE(json_extract(c.value, '$.Text'), ''))) > 0)
-ORDER BY m.sequence_id DESC
-LIMIT 3;

@@ -631,7 +631,11 @@ func TestConversationFindsItsModelByFormerID(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.want(202, "POST", "/api/conversation/"+conv.ConversationID+"/chat", `{"message":"hello"}`)
-	e.waitTurn(conv.ConversationID, 0)
+	waitFor(t, 10*time.Second, func() bool {
+		return slices.ContainsFunc(listMessages(t, database, conv.ConversationID), func(m generated.Message) bool {
+			return m.Type == string(db.MessageTypeAgent) && m.LlmData != nil && strings.Contains(*m.LlmData, `"EndOfTurn":true`)
+		})
+	})
 
 	// A saved setting (here a switch back, as a profile would make) may name
 	// it by its former ID too.

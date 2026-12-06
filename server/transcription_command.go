@@ -257,7 +257,7 @@ func (s *Server) runQueuedTranscription(ctx context.Context, parentID string, qu
 		s.failQueuedTranscription(parentID, queued.ID, attemptID, nil, fmt.Errorf("build transcription prompt: %w", err))
 		return
 	}
-	keywords := s.chatTranscriptionKeywords(ctx, parentID, queued.CreatedAt, s.transcriptionKeywords(ctx))
+	keywords := s.transcriptionKeywords(ctx)
 	toolUseID, toolUse, err := transcriptionToolUse(mediaPath, prompt, keywords, timestamps, review)
 	if err != nil {
 		s.failQueuedTranscription(parentID, queued.ID, attemptID, nil, err)
@@ -633,16 +633,4 @@ func (s *Server) recoverQueuedTranscriptions(ctx context.Context) {
 			}
 		}
 	}
-}
-
-func (s *Server) chatTranscriptionKeywords(ctx context.Context, conversationID string, queuedAt time.Time, saved []string) []string {
-	if len(saved) >= maxVocabularyTerms {
-		return saved
-	}
-	newestFirst, err := s.db.ListRecentDictationProse(ctx, conversationID, queuedAt)
-	if err != nil {
-		s.logger.Warn("Skipping conversation dictation hints", "error", err)
-		return saved
-	}
-	return chatDictationKeywords(saved, newestFirst)
 }

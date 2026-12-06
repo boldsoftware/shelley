@@ -45,7 +45,7 @@ func TestProfileMentionDoesNotChangeConversation(t *testing.T) {
 	for _, first := range []bool{true, false} {
 		t.Run(map[bool]string{true: "first message", false: "existing conversation"}[first], func(t *testing.T) {
 			e := newProfileEnv(t)
-			e.want(201, "POST", "/api/profiles", `{"name":"Probe","model":"model-b","thinking_level":"high","system_prompt":"TURN ONLY","tool_overrides":{"read_code":"on"}}`)
+			e.want(201, "POST", "/api/profiles", `{"name":"Probe","model":"model-b","thinking_level":"high","system_prompt":"TURN ONLY","tools_default_off":true,"tool_overrides":{"read_code":"on"}}`)
 			message := "hello"
 			if first {
 				message = "+probe hello"
