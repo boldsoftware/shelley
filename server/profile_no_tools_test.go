@@ -60,5 +60,4 @@ func TestNoToolsPreservesExplicitProfileChoices(t *testing.T) {
 	e.want(202, "POST", "/api/conversation/"+draft.ID+"/chat", `{"message":"hello"}`)
 	e.waitTurn(draft.ID, 0)
 	check(e.lastTurnRequest(), true)
-
 }
