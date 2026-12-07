@@ -49,8 +49,6 @@ func registeredToolName(name string) string {
 	switch name {
 	case ApplyPatchName:
 		return PatchName
-	case messageParentName:
-		return subagentName
 	}
 	return name
 }

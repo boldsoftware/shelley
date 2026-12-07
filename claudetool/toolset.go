@@ -333,10 +333,6 @@ func NewToolSet(ctx context.Context, cfg ToolSetConfig) *ToolSet {
 		}
 		tools = append(tools, subagentTool.Tool())
 	}
-	if cfg.ParentMessenger != nil {
-		messageParentTool := &MessageParentTool{Messenger: cfg.ParentMessenger, ConversationID: cfg.ConversationID}
-		tools = append(tools, messageParentTool.Tool())
-	}
 
 	if cfg.InPlaceCompactor != nil {
 		tools = append(tools, CompactInPlaceTool(cfg.InPlaceCompactor))
@@ -401,6 +397,10 @@ func NewToolSet(ctx context.Context, cfg ToolSetConfig) *ToolSet {
 	}
 
 	tools = FilterTools(tools, cfg.ToolOverrides, cfg.DisableAllTools)
+	if cfg.ParentMessenger != nil {
+		messageParentTool := &MessageParentTool{Messenger: cfg.ParentMessenger, ConversationID: cfg.ConversationID}
+		tools = append(tools, messageParentTool.Tool())
+	}
 	if cfg.Secrets != nil {
 		tools = redactTools(tools, cfg.Secrets)
 	}

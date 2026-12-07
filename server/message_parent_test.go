@@ -18,7 +18,9 @@ func TestMessageParentTool(t *testing.T) {
 	server.llmManager = &testLLMManager{service: held}
 	t.Cleanup(func() { stopActiveConversationLoops(server) })
 
-	parent, err := database.CreateConversation(t.Context(), nil, true, nil, strPtr("predictable"), db.ConversationOptions{})
+	parent, err := database.CreateConversation(t.Context(), nil, true, nil, strPtr("predictable"), db.ConversationOptions{
+		ToolOverrides: map[string]string{"subagent": "off", "bash": "off"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,6 +36,9 @@ func TestMessageParentTool(t *testing.T) {
 	call := held.waitCall(t, parentMessage(parent, prompt))
 	if !requestHasTool(call.request, "message_parent") {
 		t.Fatal("subagent request lacks message_parent tool")
+	}
+	if requestHasTool(call.request, "subagent") || requestHasTool(call.request, "bash") {
+		t.Fatal("child request includes a disabled tool")
 	}
 	call.Release()
 
@@ -61,7 +66,7 @@ func TestMessageParentFinalEndsSubagentTurn(t *testing.T) {
 	server.llmManager = &testLLMManager{service: held}
 	t.Cleanup(func() { stopActiveConversationLoops(server) })
 
-	parent, err := database.CreateConversation(t.Context(), nil, true, nil, strPtr("predictable"), db.ConversationOptions{})
+	parent, err := database.CreateConversation(t.Context(), nil, true, nil, strPtr("predictable"), db.ConversationOptions{DisableAllTools: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,8 +79,8 @@ func TestMessageParentFinalEndsSubagentTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	call := held.waitCall(t, parentMessage(parent, prompt))
-	if !requestHasTool(call.request, "message_parent") {
-		t.Fatal("child lacks message_parent")
+	if len(call.request.Tools) != 1 || !requestHasTool(call.request, "message_parent") {
+		t.Fatal("child request should contain only message_parent")
 	}
 	call.Release()
 
@@ -91,7 +96,7 @@ func TestMessageParentFinalEndsSubagentTurn(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("end_turn=true did not finish the child turn")
 	}
-	parentCall.Release()
+	releaseAndWaitIdle(t, server, parent.ConversationID, parentCall)
 
 	endCount := 0
 	for _, m := range listMessages(t, database, child.ConversationID) {
@@ -101,6 +106,9 @@ func TestMessageParentFinalEndsSubagentTurn(t *testing.T) {
 	}
 	if endCount != 1 {
 		t.Fatalf("child end-of-turn markers = %d, want 1", endCount)
+	}
+	if n := countByType(listMessages(t, database, parent.ConversationID), db.MessageTypeUser); n != 1 {
+		t.Fatalf("parent received %d messages, want one final report", n)
 	}
 	parentConv, err := database.GetConversationByID(t.Context(), parent.ConversationID)
 	if err != nil {

@@ -653,8 +653,12 @@ func TestSubagentSystemPromptAsksForMessageParent(t *testing.T) {
 		waitFor(t, 15*time.Second, func() bool {
 			return countByType(listMessages(t, database, tc.id), db.MessageTypeAgent) > 0 && !server.IsAgentWorking(tc.id)
 		})
+		req := requestWithText(t, ps, tc.prompt)
+		if got := requestHasTool(req, "message_parent"); got != tc.want {
+			t.Errorf("%s: has message_parent = %v, want %v", tc.prompt, got, tc.want)
+		}
 		var system strings.Builder
-		for _, s := range requestWithText(t, ps, tc.prompt).System {
+		for _, s := range req.System {
 			system.WriteString(s.Text)
 		}
 		for _, instruction := range []string{"message_parent(end_turn=true)", "<parent_message>"} {
