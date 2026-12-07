@@ -194,6 +194,7 @@ func Run(args []string) {
 		fmt.Fprintf(fs.Output(), "  tag      Show/add/remove a conversation's tags\n")
 		fmt.Fprintf(fs.Output(), "  tags     List tags already in use\n")
 		fmt.Fprintf(fs.Output(), "  archive  Archive a conversation\n")
+		fmt.Fprintf(fs.Output(), "  unarchive  Unarchive a conversation\n")
 		fmt.Fprintf(fs.Output(), "  call-transcript  Print a voice call's transcript\n")
 		fmt.Fprintf(fs.Output(), "  help     Print detailed help\n")
 	}
@@ -230,7 +231,9 @@ func Run(args []string) {
 	case "tags":
 		cmdTags(cc, subArgs[1:])
 	case "archive":
-		cmdArchive(cc, subArgs[1:])
+		cmdArchive(cc, subArgs[1:], "archive")
+	case "unarchive":
+		cmdArchive(cc, subArgs[1:], "unarchive")
 	case "call-transcript":
 		cmdCallTranscript(cc, subArgs[1:])
 	case "help":
@@ -393,8 +396,13 @@ func waitForEndOfTurn(cc *clientConfig, client *http.Client, baseURL, conversati
 }
 
 func archiveConversation(cc *clientConfig, client *http.Client, baseURL, conversationID string) {
-	if err := cc.doJSON(client, http.MethodPost, baseURL+"/api/conversation/"+conversationID+"/archive", nil, nil); err != nil {
-		fatalf("Error archiving: %v", err)
+	postArchiveAction(cc, client, baseURL, conversationID, "archive")
+}
+
+// postArchiveAction runs action ("archive" or "unarchive") on a conversation.
+func postArchiveAction(cc *clientConfig, client *http.Client, baseURL, conversationID, action string) {
+	if err := cc.doJSON(client, http.MethodPost, baseURL+"/api/conversation/"+conversationID+"/"+action, nil, nil); err != nil {
+		fatalf("Error %sing: %v", strings.TrimSuffix(action, "e"), err)
 	}
 }
 
@@ -573,12 +581,12 @@ func printConversations(cc *clientConfig, path string) {
 	}
 }
 
-func cmdArchive(cc *clientConfig, args []string) {
-	fs := flag.NewFlagSet("client archive", flag.ExitOnError)
+func cmdArchive(cc *clientConfig, args []string, action string) {
+	fs := flag.NewFlagSet("client "+action, flag.ExitOnError)
 	fs.Parse(args)
 
-	if fs.NArg() == 0 {
-		fatalf("Usage: shelley client archive CONVERSATION_ID")
+	if fs.NArg() != 1 {
+		fatalf("Usage: shelley client %s CONVERSATION_ID", action)
 	}
 	conversationID := fs.Arg(0)
 
@@ -586,8 +594,8 @@ func cmdArchive(cc *clientConfig, args []string) {
 	if err != nil {
 		fatalf("Error: %v", err)
 	}
-	archiveConversation(cc, client, baseURL, conversationID)
-	fmt.Fprintf(os.Stderr, "Archived %s\n", conversationID)
+	postArchiveAction(cc, client, baseURL, conversationID, action)
+	fmt.Fprintf(os.Stderr, "%s%sd %s\n", strings.ToUpper(action[:1]), action[1:], conversationID)
 }
 
 func cmdCallTranscript(cc *clientConfig, args []string) {
@@ -774,6 +782,9 @@ Subcommands:
 
   archive CONVERSATION_ID
       Archive a conversation.
+
+  unarchive CONVERSATION_ID
+      Unarchive a conversation.
 
   call-transcript [-c CONVERSATION_ID] CALL
       Print a voice call's saved transcript, one line per turn, numbered
