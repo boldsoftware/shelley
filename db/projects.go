@@ -73,7 +73,7 @@ func validateProject(project *Project) error {
 	}
 	// Its conversations have its name as their profile.
 	if project.Name == AssistantProfile {
-		return fmt.Errorf("%w: a project can't be named %q: its conversations would be the Assistant", ErrInvalid, AssistantProfile)
+		return fmt.Errorf("%w: a project can't be named %q: its conversations would have the Assistant's profile", ErrInvalid, AssistantProfile)
 	}
 	if project.Actions == nil {
 		project.Actions = []ProjectAction{}

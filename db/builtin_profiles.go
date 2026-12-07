@@ -17,15 +17,16 @@ var assistantSystemPrompt string
 //go:embed assistant_idle_prompt.txt
 var assistantIdlePrompt string
 
-// AssistantProfile names the shipped Assistant profile. The most recently
-// created top-level conversation with it is the Assistant (see
-// 088-assistant-profile.sql), whether or not the profile still exists.
+// AssistantProfile names the shipped Assistant profile. The Assistant, the
+// conversation pinned as it (see 095-pinned-assistant.sql), has it, whether
+// or not the profile still exists; other conversations with it are
+// ordinary ones.
 const AssistantProfile = "Assistant"
 
 // AssistantTools are the tools the Assistant answers with: message_user for
 // texts and the Slack tools for Slack. They are off by default and on in
 // the Assistant profile. A conversation that becomes an Assistant without
-// taking the profile's settings gets them on (see LabelAssistant and
+// taking the profile's settings gets them on (see labelAssistant and
 // server.newConversationSettings).
 var AssistantTools = []string{"message_user", "send_to_thread", "send_to_channel", "add_reaction"}
 

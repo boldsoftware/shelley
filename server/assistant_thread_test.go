@@ -45,31 +45,10 @@ func workspaceChanged(t *testing.T, s *Server, change func()) bool {
 	return false
 }
 
-// listedAssistant applies the rule a client reads the Assistant from the
-// conversation list with: the most recently created conversation with the
-// Assistant profile. The list has only top-level, unarchived conversations.
-func listedAssistant(t *testing.T, h http.Handler) string {
-	t.Helper()
-	var rows []ConversationWithState
-	if err := json.Unmarshal(call(t, h, http.StatusOK, "GET", "/api/conversations", "").Body.Bytes(), &rows); err != nil {
-		t.Fatal(err)
-	}
-	var newest *ConversationWithState
-	for i, row := range rows {
-		if db.ParseConversationOptions(row.ConversationOptions).Profile == db.AssistantProfile && !row.IsDraft &&
-			(newest == nil || row.CreatedAt.After(newest.CreatedAt)) {
-			newest = &rows[i]
-		}
-	}
-	if newest == nil {
-		return ""
-	}
-	return newest.ConversationID
-}
-
-// A client starts a new Assistant by creating a conversation with the
-// Assistant profile, whatever the workspace flag, and finds it in the
-// conversation list. Texts go to it from then on, it is named like any
+// A client starts a new Assistant by creating a conversation with
+// "assistant": true, whatever the workspace flag; one with only the
+// Assistant profile, as an agent may create, is an ordinary conversation.
+// Texts go to the new Assistant from then on, it is named like any
 // conversation, and clients are told. The old Assistant is an ordinary
 // conversation that still answers the texts it took, and can be archived
 // and deleted; the Assistant can't be.
@@ -111,37 +90,40 @@ func TestNewAssistantThread(t *testing.T) {
 			a.assistantID = old
 			a.waitIdle()
 			firstSeq := a.sequenceOf(first)
-			if got := listedAssistant(t, h); got != old {
-				t.Fatalf("the list's Assistant is %q, want %q", got, old)
-			}
 
-			// Time passes: the list's created_at has whole seconds.
-			if err := database.Pool().Exec(t.Context(), "UPDATE conversations SET created_at = datetime(created_at, '-1 minute') WHERE conversation_id = ?", old); err != nil {
-				t.Fatal(err)
-			}
-
-			// A new conversation with the Assistant profile is the new Assistant.
 			var created struct {
 				ConversationID string `json:"conversation_id"`
 			}
-			if !workspaceChanged(t, server, func() {
-				w := call(t, h, http.StatusCreated, "POST", "/api/conversations/new",
-					`{"message":"plan my week","cwd":"`+t.TempDir()+`","conversation_options":{"profile":"Assistant"}}`)
+			newConversation := func(body string) string {
+				t.Helper()
+				w := call(t, h, http.StatusCreated, "POST", "/api/conversations/new", body)
 				if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
 					t.Fatal(err)
 				}
+				return created.ConversationID
+			}
+			// A newer conversation with the Assistant profile isn't the
+			// Assistant.
+			ordinary := newConversation(`{"message":"watch the build","cwd":"` + t.TempDir() + `","conversation_options":{"profile":"Assistant"}}`)
+			if got := currentAssistant(t, server); got != old {
+				t.Fatalf("Assistant = %q after %q was created with its profile, want %q", got, ordinary, old)
+			}
+
+			// A new Assistant is.
+			var newID string
+			if !workspaceChanged(t, server, func() {
+				newID = newConversation(`{"message":"plan my week","cwd":"` + t.TempDir() + `","assistant":true}`)
 			}) {
 				t.Fatal("no workspace_changed for the new Assistant")
 			}
-			newID := created.ConversationID
 			if newID == "" || newID == old {
 				t.Fatalf("new conversation %q, old Assistant %q", newID, old)
 			}
 			if got := currentAssistant(t, server); got != newID {
 				t.Fatalf("Assistant = %q, want the new %q", got, newID)
 			}
-			if got := listedAssistant(t, h); got != newID {
-				t.Fatalf("the list's Assistant is %q, want %q", got, newID)
+			if c, err := database.GetConversationByID(t.Context(), newID); err != nil || db.ParseConversationOptions(c.ConversationOptions).Profile != db.AssistantProfile {
+				t.Fatalf("new Assistant: %+v, %v; want the Assistant profile", c, err)
 			}
 			var ws db.Workspace
 			if err := json.Unmarshal(call(t, h, http.StatusOK, "GET", "/api/workspace", "").Body.Bytes(), &ws); err != nil || ws.AssistantID != newID {
@@ -222,14 +204,11 @@ func TestNewAssistantThreadKeepsOldTexts(t *testing.T) {
 	text("m1")
 	old := chatAssistant(t, server, "chat-old")
 	idle(old)
-	if err := database.Pool().Exec(t.Context(), "UPDATE conversations SET created_at = datetime(created_at, '-1 minute') WHERE conversation_id = ?", old); err != nil {
-		t.Fatal(err)
-	}
 	var created struct {
 		ConversationID string `json:"conversation_id"`
 	}
 	w := call(t, h, http.StatusCreated, "POST", "/api/conversations/new",
-		`{"message":"plan my week","cwd":"`+t.TempDir()+`","conversation_options":{"profile":"Assistant"}}`)
+		`{"message":"plan my week","cwd":"`+t.TempDir()+`","assistant":true}`)
 	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +238,7 @@ func TestNewAssistantThreadKeepsOldTexts(t *testing.T) {
 
 // Switching a conversation to or from the Assistant profile gives its
 // loop the texting and Slack tools or takes them away, even when only the
-// label changes. Only a former Assistant can switch away.
+// label changes. It doesn't make the conversation the Assistant.
 func TestAssistantLabelChangesTools(t *testing.T) {
 	t.Parallel()
 	e := newProfileEnv(t)
@@ -295,29 +274,21 @@ func TestAssistantLabelChangesTools(t *testing.T) {
 	if msgs := listMessages(t, e.database, id); len(msgs) != n+1 || !strings.Contains(*msgs[n].UserData, `"text":"Profile changed to Assistant."`) {
 		t.Fatalf("not just relabelled: %s", *msgs[len(msgs)-1].UserData)
 	}
-	if got := currentAssistant(t, e.srv); got != id {
-		t.Fatalf("Assistant = %q, want %q", got, id)
+	if got := currentAssistant(t, e.srv); got != "" {
+		t.Fatalf("Assistant = %q, want none", got)
 	}
 	turn()
 	slack(true)
 
-	if err := e.database.Pool().Exec(t.Context(), "UPDATE conversations SET created_at = datetime(created_at, '-1 minute') WHERE conversation_id = ?", id); err != nil {
-		t.Fatal(err)
-	}
-	body = e.want(201, "POST", "/api/conversations/new", `{"message":"hello","cwd":"`+t.TempDir()+`","conversation_options":{"profile":"Assistant"}}`)
-	if err := json.Unmarshal([]byte(body), &created); err != nil {
-		t.Fatal(err)
-	}
-	e.waitTurn(created.ConversationID, 0)
 	e.want(200, "POST", "/api/conversation/"+id+"/settings", `{"profile":"Twin"}`)
 	turn()
 	slack(false)
 }
 
-// The Assistant profile marks the Assistant, so it can't be the default,
-// which every new conversation would take, and the Assistant can't switch
-// away from it, as it can't be archived; earlier ones can. Without the
-// profile, a new Assistant starts from the default's settings, as its own.
+// The Assistant profile can't be the default, which every new
+// conversation would take, and the Assistant can't switch away from it, as
+// it can't be archived; earlier ones can. Without the profile, a new
+// Assistant starts from the default's settings, as its own.
 func TestAssistantProfileRules(t *testing.T) {
 	t.Parallel()
 	e := newProfileEnv(t)
@@ -328,7 +299,7 @@ func TestAssistantProfileRules(t *testing.T) {
 		var created struct {
 			ConversationID string `json:"conversation_id"`
 		}
-		body := e.want(201, "POST", "/api/conversations/new", `{"message":"hello","cwd":"`+t.TempDir()+`","conversation_options":{"profile":"Assistant"}}`)
+		body := e.want(201, "POST", "/api/conversations/new", `{"message":"hello","cwd":"`+t.TempDir()+`","assistant":true}`)
 		if err := json.Unmarshal([]byte(body), &created); err != nil {
 			t.Fatal(err)
 		}
@@ -367,8 +338,8 @@ func TestAssistantProfileRules(t *testing.T) {
 		}
 	}
 
-	// Switching into the profile makes an Assistant, with the profile's
-	// settings.
+	// Switching into the profile gives a conversation the profile's
+	// settings, but doesn't make it the Assistant.
 	var other struct {
 		ConversationID string `json:"conversation_id"`
 	}
@@ -381,17 +352,18 @@ func TestAssistantProfileRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	assistantTools("switched in", switched.ToolOverrides)
-	if got := currentAssistant(t, e.srv); got != other.ConversationID {
-		t.Fatalf("switched in: Assistant = %q, want %q", got, other.ConversationID)
+	if got := currentAssistant(t, e.srv); got != old {
+		t.Fatalf("switched in: Assistant = %q, want %q", got, old)
 	}
 
-	if err := e.database.Pool().Exec(t.Context(), "UPDATE conversations SET created_at = datetime(created_at, '-1 minute') WHERE conversation_id = ?", old); err != nil {
-		t.Fatal(err)
-	}
+	// A new Assistant has the Assistant profile, in no project.
+	e.want(400, "POST", "/api/conversations/new", `{"message":"hello","assistant":true,"conversation_options":{"profile":"Default"}}`)
+	e.want(201, "POST", "/api/projects", `{"name":"Mine"}`)
+	e.want(400, "POST", "/api/conversations/new", `{"message":"hello","assistant":true,"project":"Mine"}`)
+
 	e.want(204, "DELETE", "/api/profiles/Assistant", "")
 	// A project's conversations have its name as their profile.
 	e.want(400, "POST", "/api/projects", `{"name":"Assistant"}`)
-	e.want(201, "POST", "/api/projects", `{"name":"Mine"}`)
 	e.want(400, "PUT", "/api/projects/Mine", `{"name":"Assistant"}`)
 	id := start()
 	c, err := e.database.GetConversationByID(t.Context(), id)
@@ -403,4 +375,77 @@ func TestAssistantProfileRules(t *testing.T) {
 	}
 	assistantTools("new Assistant without the profile", conversationSettings(*c).ToolOverrides)
 	e.want(200, "POST", "/api/conversation/"+old+"/settings", `{"profile":"Default"}`)
+}
+
+// PUT /api/workspace/assistant makes an idle conversation the Assistant,
+// labelled with the Assistant profile, so its next turn has the texting and
+// Slack tools, and clients are told. The Assistant it replaces can then be
+// archived.
+func TestPinAssistant(t *testing.T) {
+	t.Parallel()
+	e := newProfileEnv(t)
+	t.Cleanup(func() { stopActiveConversationLoops(e.srv) })
+	start := func(body string) string {
+		t.Helper()
+		var created struct {
+			ConversationID string `json:"conversation_id"`
+		}
+		if err := json.Unmarshal([]byte(e.want(201, "POST", "/api/conversations/new", body)), &created); err != nil {
+			t.Fatal(err)
+		}
+		e.waitTurn(created.ConversationID, 0)
+		return created.ConversationID
+	}
+	slack := func(want bool) {
+		t.Helper()
+		if got := hasTool(e.lastTurnRequest(), claudetool.SendToThreadName); got != want {
+			t.Fatalf("Slack tools: %v, want %v", got, want)
+		}
+	}
+	old := start(`{"message":"hello","cwd":"` + t.TempDir() + `","assistant":true}`)
+	id := start(`{"message":"hello","cwd":"` + t.TempDir() + `"}`)
+	slack(false)
+
+	if !workspaceChanged(t, e.srv, func() {
+		e.want(204, "PUT", "/api/workspace/assistant", `{"conversation_id":"`+id+`"}`)
+	}) {
+		t.Fatal("no workspace_changed for the pinned Assistant")
+	}
+	if got := currentAssistant(t, e.srv); got != id {
+		t.Fatalf("Assistant = %q, want the pinned %q", got, id)
+	}
+	n := len(listMessages(t, e.database, id))
+	e.want(202, "POST", "/api/conversation/"+id+"/chat", `{"message":"again"}`)
+	e.waitTurn(id, n)
+	slack(true)
+	e.want(204, "PUT", "/api/workspace/assistant", `{"conversation_id":"`+id+`"}`)
+
+	e.want(409, "POST", "/api/conversation/"+id+"/archive", "")
+	e.want(200, "POST", "/api/conversation/"+old+"/archive", "")
+	// Neither an archived conversation nor a project's can be pinned.
+	e.want(409, "PUT", "/api/workspace/assistant", `{"conversation_id":"`+old+`"}`)
+	e.want(201, "POST", "/api/projects", `{"name":"Mine"}`)
+	inProject := start(`{"message":"hello","project":"Mine"}`)
+	e.want(409, "PUT", "/api/workspace/assistant", `{"conversation_id":"`+inProject+`"}`)
+	e.want(400, "PUT", "/api/workspace/assistant", `{}`)
+	if got := currentAssistant(t, e.srv); got != id {
+		t.Fatalf("Assistant = %q, want %q", got, id)
+	}
+
+	// Archived all the same, as by a race, it is no Assistant until it's
+	// unarchived.
+	if _, err := e.database.ArchiveConversation(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if got := currentAssistant(t, e.srv); got != "" {
+		t.Fatalf("archived Assistant = %q, want none", got)
+	}
+	if !workspaceChanged(t, e.srv, func() {
+		e.want(200, "POST", "/api/conversation/"+id+"/unarchive", "")
+	}) {
+		t.Fatal("no workspace_changed for the unarchived Assistant")
+	}
+	if got := currentAssistant(t, e.srv); got != id {
+		t.Fatalf("Assistant = %q, want the unarchived %q", got, id)
+	}
 }

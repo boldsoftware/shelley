@@ -19,8 +19,8 @@ advertising none.
 
 Capabilities advertise optional behavior. Current capabilities include
 `thinking-levels`, `drafts`, `queued-transcriptions`, `composer-text`,
-`mark-unread`, `conversation-tail`, and `turn-seen`; clients that do not recognize one
-ignore it.
+`mark-unread`, `conversation-tail`, `turn-seen`, and `assistant-pin`; clients that do
+not recognize one ignore it.
 
 ## Stream architecture
 
@@ -91,7 +91,8 @@ Unless noted, results exclude **archived** conversations.
   below). A non-empty `model` overrides the profile's, as do the
   `thinking_level`, `tool_overrides`, `tools_default_off`, `compact_nudge_tokens`,
   `disable_notifications`, and `system_prompt` options where present, even
-  as `""`, `{}`, `0`, or `false`.
+  as `""`, `{}`, `0`, or `false`. `"assistant": true` makes the new
+  conversation the Assistant (see Assistant below).
 - `POST /api/conversations/distill-new-generation` — ask the agent of
   `source_conversation_id` to compact its context in place, enabling the
   `compact_in_place` tool if needed. Optional `instructions` are appended to
@@ -566,7 +567,7 @@ Deleted profiles and pre-existing custom profiles with the same name stay
 untouched. Restoring follows the same copy-on-write rule as edits.
 
 Texted and web chats go to the Assistant, a conversation with the
-`Assistant` profile (see Assistant below).
+`Assistant` profile pinned as it (see Assistant below).
 
 A profile also has a `voice_prompt` (trimmed, up to 4000 characters; `""`
 means none): who voice calls speak as. It is not a setting: conversations
@@ -608,24 +609,26 @@ conversation names.
 ### Assistant
 
 Texted chats (the messages integration, Slack) and web chats go to the
-Assistant, whatever the `workspace` feature flag: the most recently created
-top-level, unarchived, non-draft conversation whose
-`conversation_options.profile` is `Assistant`, whether or not that profile
-still exists, and that is not bound to a chat (`external_conversation_id`
-is null). `GET /api/workspace` names it as `assistant_id` (`""` before
-there is one). The conversation list shows each row's profile, so the
-newest `Assistant` row is usually it, but `assistant_id` is authoritative:
-`created_at` has whole seconds, and the list is paged by `updated_at`.
+Assistant, whatever the `workspace` feature flag: the conversation pinned
+as it (capability `assistant-pin`). `GET /api/workspace` names it as
+`assistant_id` (`""` while there is none). It has the `Assistant`
+profile, but a conversation with that profile that isn't pinned, such as
+one an agent or a client creates, is an ordinary conversation.
 
 - Start a new Assistant (a new thread) with `POST /api/conversations/new`
-  and `"conversation_options": {"profile": "Assistant"}`, or by switching a
-  conversation to that profile (which needs the profile), if none with it
-  is newer. Chats go to it
-  from then on. The old one stays an ordinary conversation with its
-  history, and, while it keeps the profile, still answers the texts it
-  took with `message_user`. Like any conversation, the new one is named
-  after its first message. A fork of a conversation with the profile is a
-  new Assistant, too.
+  and `"assistant": true`. It has the `Assistant` profile
+  (`conversation_options.profile` may only name it) and is in no project
+  (`400` otherwise). Chats go to it from then on. The old one stays an
+  ordinary conversation with its history, and, while it keeps the
+  profile, still answers the texts it took with `message_user`. Like any
+  conversation, the new one is named after its first message.
+- `PUT /api/workspace/assistant` `{"conversation_id"}` makes an existing
+  conversation the Assistant (`204`): an idle, top-level, unarchived one
+  in no project, not a draft, not bound to a chat, and not on a VM (`409`
+  otherwise; `400` without `conversation_id`). Pinning the Assistant
+  again changes nothing. Without the profile, it gets the `Assistant`
+  label, keeping its settings as its own, with the tools below on and
+  notifications off; its next turn starts as the Assistant's.
 - Without an Assistant, a chat's first message makes one: the most recent
   texted chat's conversation that is in no project, or a new conversation
   from the `Assistant` profile. In workspace mode, Shelley makes one at
@@ -639,10 +642,11 @@ newest `Assistant` row is usually it, but `assistant_id` is authoritative:
   the default profile's settings, as its own, with these tools on and
   notifications off, labelled `Assistant` all the same.
 - The Assistant can't be archived, deleted, or switched to another profile
-  (`409`); start a new one first. Earlier ones can be. The `Assistant`
-  profile can't be the default (`409`), and no project can be named
-  `Assistant` (`400`).
-- When the Assistant changes, however it changes, `/api/stream2` sends
+  (`409`); make another conversation the Assistant first. Earlier ones
+  can be. Should it be archived or deleted all the same, there is no
+  Assistant until one is made as above. The `Assistant` profile can't be
+  the default (`409`), and no project can be named `Assistant` (`400`).
+- When the Assistant changes, `/api/stream2` sends
   `{"workspace_changed": true}`.
 
 ### Shell

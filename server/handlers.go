@@ -1239,6 +1239,9 @@ type NewConversationRequest struct {
 	Project string `json:"project,omitempty"`
 	// Title becomes the conversation's slug instead of a generated one.
 	Title string `json:"title,omitempty"`
+	// Assistant makes the conversation the Assistant, in place of any
+	// other. It has the Assistant profile and is in no project.
+	Assistant bool `json:"assistant,omitempty"`
 }
 
 // handleChatConversation handles POST /conversation/<id>/chat
@@ -1767,6 +1770,18 @@ func (s *Server) newConversation(w http.ResponseWriter, r *http.Request, req New
 		http.Error(w, "Message is required", http.StatusBadRequest)
 		return
 	}
+	if req.Assistant {
+		if req.ConversationOptions == nil {
+			req.ConversationOptions = &ChatOptions{}
+		}
+		profile := &req.ConversationOptions.Change.Profile
+		if setup || req.Project != "" || *profile != nil && **profile != db.AssistantProfile {
+			http.Error(w, "The Assistant has the Assistant profile and is in no project", http.StatusBadRequest)
+			return
+		}
+		assistant := db.AssistantProfile
+		*profile = &assistant
+	}
 	if !s.prepareProjectConversation(w, r, &req) {
 		return
 	}
@@ -1823,12 +1838,21 @@ func (s *Server) newConversation(w http.ResponseWriter, r *http.Request, req New
 		cwdPtr = &req.Cwd
 	}
 
-	conversation, releaseCreation, err := s.createProjectConversation(ctx, cwdPtr, &modelID, convOpts, req.Project, setup)
+	var conversation *generated.Conversation
+	releaseCreation := func() {}
+	if req.Assistant {
+		conversation, err = s.db.CreateAssistant(ctx, cwdPtr, &modelID, convOpts)
+	} else {
+		conversation, releaseCreation, err = s.createProjectConversation(ctx, cwdPtr, &modelID, convOpts, req.Project, setup)
+	}
 	if err != nil {
 		s.workspaceHTTPError(w, err)
 		return
 	}
 	defer releaseCreation()
+	if req.Assistant {
+		s.notifyWorkspaceChanged()
+	}
 	cwdPtr = conversation.Cwd
 	conversationID := conversation.ConversationID
 	if !s.extractChatSecrets(w, r, conversationID, &req.ChatRequest) {
@@ -3662,6 +3686,13 @@ func (s *Server) handleUnarchiveConversation(w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		s.internalError(w, "Failed to unarchive conversation", err, "conversationID", conversationID)
 		return
+	}
+	if !member {
+		// The Assistant, should it have been archived, is again.
+		if member, err = s.inProject(ctx, conversationID); err != nil {
+			s.internalError(w, "Failed to load conversation's project", err, "conversationID", conversationID)
+			return
+		}
 	}
 	if member {
 		s.notifyWorkspaceChanged() // and stop deleting the conversation's VM, if it has one

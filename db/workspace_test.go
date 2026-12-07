@@ -680,10 +680,11 @@ func TestPromotesTextedConversation(t *testing.T) {
 	}
 }
 
-// The Assistant is the most recently created top-level, unarchived,
-// non-draft conversation with the Assistant profile, so creating one with
-// that profile starts a new Assistant.
-func TestAssistantIsNewestWithProfile(t *testing.T) {
+// The Assistant is the conversation pinned as it. Creating others with the
+// Assistant profile, as a client, an agent or a subagent may, doesn't
+// replace it; only CreateAssistant, EnsureAssistant and PinAssistant do.
+// An archived or deleted Assistant is none.
+func TestAssistantIsPinned(t *testing.T) {
 	t.Parallel()
 	database, cleanup := NewTestDB(t)
 	defer cleanup()
@@ -707,50 +708,156 @@ func TestAssistantIsNewestWithProfile(t *testing.T) {
 		}
 		return c.ConversationID
 	}
+	pinConflict := func(id string) {
+		t.Helper()
+		if err := database.PinAssistant(ctx, id); !errors.Is(err, ErrConflict) {
+			t.Fatalf("pinning %s: %v, want a conflict", id, err)
+		}
+	}
+
+	// A conversation with the profile is an ordinary one.
+	create(AssistantProfile)
 	if got := assistant(); got != "" {
-		t.Fatalf("Assistant before any conversation: %q", got)
+		t.Fatalf("Assistant = %q, want none", got)
 	}
-	first := create(AssistantProfile)
-	create("Default")
-	if got := assistant(); got != first {
-		t.Fatalf("Assistant = %q, want %q", got, first)
-	}
-	// Within created_at's second, the later wins.
-	second := create(AssistantProfile)
-	if got := assistant(); got != second {
-		t.Fatalf("Assistant = %q, want the newer %q", got, second)
-	}
-	// Neither a draft, nor a subagent, nor a conversation bound to a chat
-	// is the Assistant.
-	if _, err := database.CreateDraftConversation(ctx, nil, nil, ConversationOptions{Profile: AssistantProfile}, "hi"); err != nil {
+	first, err := database.CreateAssistant(ctx, nil, nil, ConversationOptions{Profile: AssistantProfile})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.CreateChannelConversation(ctx, "chat", "http://chat", "", ConversationOptions{Profile: AssistantProfile}); err != nil {
+	if got := assistant(); got != first.ConversationID {
+		t.Fatalf("Assistant = %q, want the new %q", got, first.ConversationID)
+	}
+
+	// Newer conversations with the profile don't replace it, nor can a
+	// draft, a subagent, or a conversation bound to a chat be pinned.
+	newer := create(AssistantProfile)
+	draft, err := database.CreateDraftConversation(ctx, nil, nil, ConversationOptions{Profile: AssistantProfile}, "hi")
+	if err != nil {
 		t.Fatal(err)
 	}
-	sub, err := database.CreateSubagentConversation(ctx, "sub", second, nil)
+	chat, err := database.CreateChannelConversation(ctx, "chat", "http://chat", "", ConversationOptions{Profile: AssistantProfile})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := database.CreateSubagentConversation(ctx, "sub", first.ConversationID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := database.UpdateConversationOptions(ctx, sub.ConversationID, ConversationOptions{Profile: AssistantProfile}); err != nil {
 		t.Fatal(err)
 	}
-	if got := assistant(); got != second {
-		t.Fatalf("Assistant = %q, want %q", got, second)
+	if got := assistant(); got != first.ConversationID {
+		t.Fatalf("Assistant = %q, want %q", got, first.ConversationID)
 	}
-	// It goes by created_at.
-	if err := database.pool.Exec(ctx, "UPDATE conversations SET created_at = datetime(created_at, '+1 minute') WHERE conversation_id = ?", first); err != nil {
+	for _, id := range []string{draft.ConversationID, chat.ConversationID, sub.ConversationID} {
+		pinConflict(id)
+	}
+	// Nor can a project's, or an archived, conversation.
+	pinConflict(newDBTestConversation(t, database, "P", t.TempDir()))
+	archived := create(AssistantProfile)
+	if _, err := database.ArchiveConversation(ctx, archived); err != nil {
 		t.Fatal(err)
 	}
-	if got := assistant(); got != first {
-		t.Fatalf("Assistant = %q, want the later created %q", got, first)
+	pinConflict(archived)
+	if err := database.PinAssistant(ctx, "missing"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("pinning a missing conversation: %v", err)
 	}
-	// Archiving it gives the place back to the one before.
-	if _, err := database.ArchiveConversation(ctx, first); err != nil {
+
+	// Pinning one makes it the Assistant, labelled with the profile,
+	// keeping its settings, and answering with the Assistant's tools.
+	if err := database.PinAssistant(ctx, newer); err != nil {
 		t.Fatal(err)
 	}
-	if got := assistant(); got != second {
-		t.Fatalf("Assistant = %q after archiving %q, want %q", got, first, second)
+	other, err := database.CreateConversation(ctx, nil, true, nil, nil, ConversationOptions{Profile: "Default", ThinkingLevel: "high"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.PinAssistant(ctx, other.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+	if got := assistant(); got != other.ConversationID {
+		t.Fatalf("Assistant = %q, want the pinned %q", got, other.ConversationID)
+	}
+	c, err := database.GetConversationByID(ctx, other.ConversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := ParseConversationOptions(c.ConversationOptions)
+	if options.Profile != AssistantProfile || !options.SettingsEdited || options.ThinkingLevel != "high" || !options.DisableNotifications {
+		t.Fatalf("pinned Assistant's options: %+v", options)
+	}
+	for _, name := range AssistantTools {
+		if options.ToolOverrides[name] != "on" {
+			t.Fatalf("%s is %q in the pinned Assistant", name, options.ToolOverrides[name])
+		}
+	}
+	// Pinning it again changes nothing.
+	if err := database.PinAssistant(ctx, other.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Archived, it is no Assistant; deleted, neither, and the newest with
+	// the profile doesn't take its place.
+	if _, err := database.ArchiveConversation(ctx, other.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+	if got := assistant(); got != "" {
+		t.Fatalf("Assistant = %q once archived, want none", got)
+	}
+	if _, err := database.UnarchiveConversation(ctx, other.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.DeleteConversation(ctx, other.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+	if got := assistant(); got != "" {
+		t.Fatalf("Assistant = %q once deleted, want none", got)
+	}
+}
+
+// Migration 095 pins the conversation the rule before it picked, so no one's
+// Assistant changes, and newer conversations with the profile no longer
+// replace it.
+func TestPinnedAssistantMigration(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, rows, want string
+	}{
+		{name: "none", rows: `('plain', NULL, '{"profile":"Default"}', '2026-01-01 00:00:00', 0, 0, NULL)`},
+		{name: "newest", want: "a", rows: `('older', NULL, '{"profile":"Assistant"}', '2026-01-01 00:00:00', 0, 0, NULL),
+			('a', NULL, '{"profile":"Assistant"}', '2026-01-02 00:00:00', 0, 0, NULL),
+			('archived', NULL, '{"profile":"Assistant"}', '2026-01-03 00:00:00', 1, 0, NULL),
+			('draft', NULL, '{"profile":"Assistant"}', '2026-01-03 00:00:00', 0, 1, NULL),
+			('chat', NULL, '{"profile":"Assistant"}', '2026-01-03 00:00:00', 0, 0, 'chat'),
+			('sub', 'a', '{"profile":"Assistant"}', '2026-01-03 00:00:00', 0, 0, NULL)`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			database := setupDBMigratedThrough(t, 94)
+			defer database.Close()
+			ctx := t.Context()
+			if err := database.pool.Exec(ctx, `INSERT INTO conversations(conversation_id, parent_conversation_id, conversation_options, created_at, archived, is_draft, external_conversation_id, user_initiated)
+				SELECT column1, column2, column3, column4, column5, column6, column7, 1 FROM (VALUES `+tc.rows+`)`); err != nil {
+				t.Fatal(err)
+			}
+			if err := database.runMigration(ctx, "095-pinned-assistant.sql", 95); err != nil {
+				t.Fatal(err)
+			}
+			if err := database.Migrate(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := database.pool.Exec(ctx, `INSERT INTO conversations(conversation_id, conversation_options, created_at, user_initiated)
+				VALUES('later', '{"profile":"Assistant"}', '2027-01-01 00:00:00', 1)`); err != nil {
+				t.Fatal(err)
+			}
+			id, err := database.GetAssistantID(ctx)
+			if errors.Is(err, sql.ErrNoRows) {
+				err = nil
+			}
+			if err != nil || id != tc.want {
+				t.Fatalf("Assistant = %q, %v; want %q", id, err, tc.want)
+			}
+		})
 	}
 }
 

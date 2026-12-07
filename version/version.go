@@ -69,6 +69,11 @@ func Capabilities() []string {
 		// "conversation-tail": GET /api/conversation/<id> pages from the
 		// newest end with ?tail=N and ?before_sequence_id=S&tail=N.
 		"conversation-tail",
+		// "assistant-pin": the Assistant is the conversation pinned as it,
+		// not the newest with the Assistant profile. POST
+		// /api/conversations/new with "assistant": true starts a new one;
+		// PUT /api/workspace/assistant pins an existing conversation.
+		"assistant-pin",
 	}
 }
 

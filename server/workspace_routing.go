@@ -233,7 +233,7 @@ func (s *Server) allowConversationMutation(w http.ResponseWriter, r *http.Reques
 			return false
 		}
 		if assistant {
-			http.Error(w, "The Assistant can't be archived or deleted; start a new one with the Assistant profile first", http.StatusConflict)
+			http.Error(w, "The Assistant can't be archived or deleted; make another conversation the Assistant first", http.StatusConflict)
 			return false
 		}
 	}

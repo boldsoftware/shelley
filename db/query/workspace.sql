@@ -4,6 +4,11 @@ SELECT CAST(EXISTS (SELECT 1 FROM feature_flags WHERE name = 'workspace' AND tri
 -- name: GetAssistantID :one
 SELECT assistant_id FROM workspace_assistant;
 
+-- name: PinAssistant :exec
+-- Makes the conversation the Assistant, in place of any other.
+INSERT INTO pinned_assistant (singleton, conversation_id) VALUES (1, ?)
+ON CONFLICT (singleton) DO UPDATE SET conversation_id = excluded.conversation_id;
+
 -- name: GetWorkspaceConversation :one
 SELECT * FROM workspace_conversations WHERE conversation_id = ?;
 
@@ -34,10 +39,10 @@ SET conversation_options = json_set(
 WHERE conversation_id = sqlc.arg(conversation_id);
 
 -- name: LabelAssistant :exec
--- Gives the conversation the Assistant profile, making it the Assistant if
--- it is the newest with it, turns on the tools it answers with (tools, a
--- JSON object) unless it chose otherwise, and turns notifications off.
--- Settings it didn't take from that profile stay its own (settings_edited).
+-- Gives the conversation the Assistant profile, turns on the tools it
+-- answers with (tools, a JSON object) unless it chose otherwise, and turns
+-- notifications off. Settings it didn't take from that profile stay its
+-- own (settings_edited).
 UPDATE conversations
 SET conversation_options = json_set(
     CASE WHEN NOT json_valid(conversation_options) THEN '{}'

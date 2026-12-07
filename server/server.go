@@ -645,7 +645,6 @@ func NewServer(database *db.DB, llmManager LLMProvider, toolSetConfig claudetool
 	// invoke notifyConversationListChanged for ordinary database writes.
 	database.Pool().OnCommit(s.notifyConversationListChanged)
 	database.Pool().OnDiskFull(s.onDiskFull)
-	s.watchAssistant()
 
 	// Set up subagent support
 	subagentRunner := NewSubagentRunner(s)

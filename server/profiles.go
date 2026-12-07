@@ -342,11 +342,11 @@ func (s *Server) handleRestoreProfile(w http.ResponseWriter, r *http.Request) {
 // handleSetDefaultProfile handles POST /api/profiles/{name}/default: the
 // profile becomes the default, in place of the previous one. A project's
 // profile can't: a conversation that names no profile is in no project.
-// Nor can the Assistant profile: each would become the Assistant.
+// Nor can the Assistant profile: each would answer texts and Slack.
 func (s *Server) handleSetDefaultProfile(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if name == db.AssistantProfile {
-		http.Error(w, "the Assistant profile can't be the default: every new conversation would become the Assistant", http.StatusConflict)
+		http.Error(w, "the Assistant profile can't be the default: every new conversation would have the Assistant's texting and Slack tools", http.StatusConflict)
 		return
 	}
 	if _, err := s.db.GetProject(r.Context(), name); err == nil {

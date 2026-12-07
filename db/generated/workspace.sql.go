@@ -214,10 +214,10 @@ type LabelAssistantParams struct {
 	ConversationID string `json:"conversation_id"`
 }
 
-// Gives the conversation the Assistant profile, making it the Assistant if
-// it is the newest with it, turns on the tools it answers with (tools, a
-// JSON object) unless it chose otherwise, and turns notifications off.
-// Settings it didn't take from that profile stay its own (settings_edited).
+// Gives the conversation the Assistant profile, turns on the tools it
+// answers with (tools, a JSON object) unless it chose otherwise, and turns
+// notifications off. Settings it didn't take from that profile stay its
+// own (settings_edited).
 func (q *Queries) LabelAssistant(ctx context.Context, arg LabelAssistantParams) error {
 	_, err := q.db.ExecContext(ctx, labelAssistant, arg.Tools, arg.ConversationID)
 	return err
@@ -366,6 +366,17 @@ UPDATE action_runs SET archived = TRUE WHERE id = ?
 
 func (q *Queries) MarkActionRunArchived(ctx context.Context, id string) error {
 	_, err := q.db.ExecContext(ctx, markActionRunArchived, id)
+	return err
+}
+
+const pinAssistant = `-- name: PinAssistant :exec
+INSERT INTO pinned_assistant (singleton, conversation_id) VALUES (1, ?)
+ON CONFLICT (singleton) DO UPDATE SET conversation_id = excluded.conversation_id
+`
+
+// Makes the conversation the Assistant, in place of any other.
+func (q *Queries) PinAssistant(ctx context.Context, conversationID string) error {
+	_, err := q.db.ExecContext(ctx, pinAssistant, conversationID)
 	return err
 }
 

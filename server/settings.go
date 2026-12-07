@@ -350,10 +350,11 @@ func (s *Server) resolveSettings(ctx context.Context, cur ConversationSettings, 
 }
 
 // newConversationSettings resolves the settings a new conversation starts
-// with: change applied to the default profile, unless it names another. A
-// new Assistant, one naming the Assistant profile, without the profile
-// starts from the default one's settings, as its own, with the tools it
-// answers with on and notifications off, unless change sets them.
+// with: change applied to the default profile, unless it names another.
+// One naming the Assistant profile, as a new Assistant does, without the
+// profile starts from the default one's settings, as its own, with the
+// tools the Assistant answers with on and notifications off, unless change
+// sets them.
 func (s *Server) newConversationSettings(ctx context.Context, change SettingsChange, modelList []ModelInfo) (ConversationSettings, error) {
 	var noProfile bool
 	if change.Profile != nil && *change.Profile == db.AssistantProfile {
@@ -426,6 +427,10 @@ func (s *Server) followProfile(ctx context.Context, cm *ConversationManager) (ll
 func (s *Server) changeSettings(ctx context.Context, manager *ConversationManager, change SettingsChange) (ConversationSettings, error) {
 	modelList := s.getModelList()
 	settings, err := manager.ApplySettings(ctx, modelList, func(cur ConversationSettings) (ConversationSettings, error) {
+		// Under ApplySettings' lock, which pinning the Assistant takes too.
+		if err := s.checkProfileSwitch(ctx, manager.conversationID, cur.Profile, change); err != nil {
+			return cur, err
+		}
 		return s.resolveSettings(ctx, cur, change, modelList)
 	})
 	// Messages queued behind an interrupted turn go out now.
@@ -462,10 +467,6 @@ func (s *Server) handleConversationSettings(w http.ResponseWriter, r *http.Reque
 	conv, err := s.db.GetConversationByID(ctx, conversationID)
 	if err != nil {
 		http.Error(w, "Conversation not found", http.StatusNotFound)
-		return
-	}
-	if err := s.checkProfileSwitch(ctx, *conv, change); err != nil {
-		s.workspaceHTTPError(w, err)
 		return
 	}
 	switch {

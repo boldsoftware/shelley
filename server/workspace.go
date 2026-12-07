@@ -46,8 +46,6 @@ type workspaceState struct {
 	// deleting holds the projects being deleted (handleDeleteProject).
 	deleting map[string]bool
 
-	// assistant tells clients when the Assistant changes.
-	assistant assistantWatch
 	// mode is the workspace flag (see loadWorkspace).
 	mode atomic.Bool
 }
@@ -72,7 +70,7 @@ func (s *Server) loadWorkspace(ctx context.Context) error {
 
 // ensureAssistant returns the Assistant's id, making the most recent
 // texted chat's conversation the Assistant if there is none, or, with
-// create, a new one.
+// create, a new one, which clients are told of.
 func (s *Server) ensureAssistant(ctx context.Context, create bool) (string, error) {
 	if id, err := s.assistantID(ctx); err != nil || id != "" {
 		return id, err
@@ -98,7 +96,11 @@ func (s *Server) ensureAssistant(ctx context.Context, create bool) (string, erro
 		}
 		shelleyCwd = filepath.Join(home, ".config", "shelley", "shelley-customization")
 	}
-	return s.db.EnsureAssistant(ctx, model, opts, create, shelleyCwd)
+	id, err := s.db.EnsureAssistant(ctx, model, opts, create, shelleyCwd)
+	if id != "" {
+		s.notifyWorkspaceChanged()
+	}
+	return id, err
 }
 
 // workspaceMode reports whether the workspace flag is on, as of the last
@@ -146,6 +148,7 @@ func (s *Server) uiBuild() string {
 
 func (s *Server) registerWorkspaceRoutes(api *http.ServeMux) {
 	api.HandleFunc("GET /api/workspace", s.handleWorkspace)
+	api.HandleFunc("PUT /api/workspace/assistant", s.handlePinAssistant)
 	api.HandleFunc("GET /api/exe-dev-integrations", s.handleExeDevIntegrations)
 	api.HandleFunc("GET /api/github-repos", s.handleGithubRepos)
 	api.HandleFunc("PUT /api/commit-identity", s.handleSetCommitIdentity)
@@ -477,6 +480,61 @@ func (s *Server) handleMoveConversation(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, metadata)
+}
+
+// handlePinAssistant handles PUT /api/workspace/assistant: an idle
+// conversation becomes the Assistant (see db.PinAssistant), and its loop
+// restarts at its next turn as the Assistant's.
+func (s *Server) handlePinAssistant(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ConversationID string `json:"conversation_id"`
+	}
+	if !decodeStrict(w, r, &req) {
+		return
+	}
+	id := req.ConversationID
+	if id == "" {
+		http.Error(w, "conversation_id is required", http.StatusBadRequest)
+		return
+	}
+	manager, err := s.getOrCreateConversationManager(r.Context(), id, r.Header.Get("X-ExeDev-Email"))
+	if err != nil {
+		s.workspaceHTTPError(w, err)
+		return
+	}
+	// Neither a settings change (see changeSettings) nor archiving or
+	// deleting it can race past its check for the Assistant.
+	manager.modelSettingsMu.Lock()
+	defer manager.modelSettingsMu.Unlock()
+	s.workspace.mu.Lock()
+	defer s.workspace.mu.Unlock()
+	if s.workspace.initializing[id] || s.workspace.mutating[id] > 0 {
+		s.workspaceHTTPError(w, db.ErrConflict)
+		return
+	}
+	if current, err := s.isAssistant(r.Context(), id); err != nil || current {
+		if err != nil {
+			s.workspaceHTTPError(w, err)
+		} else {
+			w.WriteHeader(http.StatusNoContent)
+		}
+		return
+	}
+	err = manager.resetLoopAfter(false, func() error {
+		if manager.IsAgentWorking() {
+			return fmt.Errorf("%w: the conversation is working", db.ErrConflict)
+		}
+		if err := s.db.PinAssistant(r.Context(), id); err != nil {
+			return err
+		}
+		return manager.reloadOptions(r.Context())
+	})
+	if err != nil {
+		s.workspaceHTTPError(w, err)
+		return
+	}
+	s.notifyWorkspaceChanged()
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleRunAction(w http.ResponseWriter, r *http.Request) {
@@ -853,19 +911,19 @@ func (cm *ConversationManager) reloadOptions(ctx context.Context) error {
 	return nil
 }
 
-// checkProfileSwitch refuses a settings change that would take a
-// conversation into or out of a project by switching its profile: it
-// moves (handleMoveConversation), keeping its VM and checks.
-func (s *Server) checkProfileSwitch(ctx context.Context, conv generated.Conversation, change SettingsChange) error {
-	from := db.ParseConversationOptions(conv.ConversationOptions).Profile
+// checkProfileSwitch refuses a settings change that would take the
+// Assistant off its profile, or a conversation into or out of a project by
+// switching its profile: it moves (handleMoveConversation), keeping its VM
+// and checks.
+func (s *Server) checkProfileSwitch(ctx context.Context, id, from string, change SettingsChange) error {
 	if change.Profile == nil || *change.Profile == from {
 		return nil
 	}
 	if from == db.AssistantProfile {
-		if current, err := s.isAssistant(ctx, conv.ConversationID); err != nil {
+		if current, err := s.isAssistant(ctx, id); err != nil {
 			return err
 		} else if current {
-			return fmt.Errorf("%w: the Assistant keeps the Assistant profile; start a new one first", db.ErrConflict)
+			return fmt.Errorf("%w: the Assistant keeps the Assistant profile; make another conversation the Assistant first", db.ErrConflict)
 		}
 	}
 	for _, name := range []string{from, *change.Profile} {

@@ -88,12 +88,11 @@ const SelfProject = "Self"
 // AssistantSlug is the slug of an Assistant Shelley makes.
 const AssistantSlug = "assistant"
 
-// EnsureAssistant returns the Assistant's id (see AssistantProfile).
-// Without one, the most recent texted chat's conversation becomes it (see
-// promoteTextedConversation), or, with create, a new one is made with model
-// and opts; otherwise the id is "". The Assistant is committed with, if
-// shelleyCwd is set, Shelley's own project there, unless a profile has its
-// name.
+// EnsureAssistant returns the Assistant's id. Without one, the most recent
+// texted chat's conversation becomes it (see promoteTextedConversation),
+// or, with create, a new one is made with model and opts; otherwise the id
+// is "". The Assistant is committed with, if shelleyCwd is set, Shelley's
+// own project there, unless a profile has its name.
 func (db *DB) EnsureAssistant(ctx context.Context, model string, opts ConversationOptions, create bool, shelleyCwd string) (string, error) {
 	var assistantID string
 	err := db.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
@@ -123,17 +122,9 @@ func (db *DB) EnsureAssistant(ctx context.Context, model string, opts Conversati
 		if assistantID != "" {
 			return nil
 		}
-		assistantID, err = GenerateConversationID()
-		if err != nil {
-			return err
-		}
 		// Settings it didn't take from the Assistant profile are its own.
 		if opts.Profile != AssistantProfile {
 			opts.Profile, opts.SettingsEdited = AssistantProfile, true
-		}
-		options, err := json.Marshal(opts)
-		if err != nil {
-			return err
 		}
 		var modelPtr *string
 		if model != "" {
@@ -145,12 +136,85 @@ func (db *DB) EnsureAssistant(ctx context.Context, model string, opts Conversati
 		}
 		// No cwd is invented for the assistant; its tools use the normal
 		// configured server working directory.
-		_, err = q.CreateConversation(ctx, generated.CreateConversationParams{
-			ConversationID: assistantID, Slug: slug, UserInitiated: true, Model: modelPtr, ConversationOptions: string(options),
-		})
+		c, err := createAssistant(ctx, q, slug, nil, modelPtr, opts)
+		assistantID = c.ConversationID
 		return err
 	})
 	return assistantID, err
+}
+
+// CreateAssistant creates a conversation, as CreateConversation does, and
+// makes it the Assistant in place of any other. opts name the Assistant
+// profile.
+func (db *DB) CreateAssistant(ctx context.Context, cwd, model *string, opts ConversationOptions) (*generated.Conversation, error) {
+	c, err := db.QueriesTxRes(ctx, func(q *generated.Queries) (generated.Conversation, error) {
+		return createAssistant(ctx, q, nil, cwd, model, opts)
+	})
+	return &c, err
+}
+
+func createAssistant(ctx context.Context, q *generated.Queries, slug, cwd, model *string, opts ConversationOptions) (generated.Conversation, error) {
+	id, err := GenerateConversationID()
+	if err != nil {
+		return generated.Conversation{}, err
+	}
+	options, err := json.Marshal(opts)
+	if err != nil {
+		return generated.Conversation{}, err
+	}
+	c, err := q.CreateConversation(ctx, generated.CreateConversationParams{
+		ConversationID: id, Slug: slug, UserInitiated: true, Cwd: cwd, Model: model, ConversationOptions: string(options),
+	})
+	if err != nil {
+		return c, err
+	}
+	return c, q.PinAssistant(ctx, id)
+}
+
+// PinAssistant makes conversation id the Assistant in place of any other,
+// labelling it with the Assistant profile (see labelAssistant). Only an
+// idle, top-level, unarchived conversation in no project can be, and not a
+// draft, one bound to a chat, or one on a VM (ErrConflict).
+func (db *DB) PinAssistant(ctx context.Context, id string) error {
+	return db.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
+		q := generated.New(tx.Conn())
+		c, err := q.GetConversation(ctx, id)
+		if err != nil {
+			return err
+		}
+		current, err := q.GetAssistantID(ctx)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if current == id {
+			return nil
+		}
+		if _, err := conversationAvailable(ctx, q, id); err != nil {
+			return fmt.Errorf("%w: only an idle top-level conversation that is not a chat's can be the Assistant", err)
+		}
+		inProject, err := found(q.GetWorkspaceConversation(ctx, id))
+		if err != nil {
+			return err
+		}
+		onVM, err := found(q.GetConversationVM(ctx, id))
+		if err != nil {
+			return err
+		}
+		switch {
+		case c.Archived:
+			return fmt.Errorf("%w: the conversation is archived", ErrConflict)
+		case c.IsDraft:
+			return fmt.Errorf("%w: the conversation is still a draft", ErrConflict)
+		case inProject:
+			return fmt.Errorf("%w: the conversation is in a project", ErrConflict)
+		case onVM:
+			return fmt.Errorf("%w: the Assistant runs on this host", ErrConflict)
+		}
+		if err := labelAssistant(ctx, q, id); err != nil {
+			return err
+		}
+		return q.PinAssistant(ctx, id)
+	})
 }
 
 // assistantSlug is the slug of an Assistant Shelley makes: "assistant",
@@ -168,8 +232,8 @@ func assistantSlug(ctx context.Context, q *generated.Queries) (*string, error) {
 // promoteTextedConversation returns the id of the most recent texted
 // chat's conversation (see PromotableTextedConversation), or "" without
 // one, made the Assistant: its texted messages get routes, so replies to
-// them still reach the chat, it is unbound from the chat, and it is
-// labelled with the Assistant profile and titled like a new Assistant.
+// them still reach the chat, it is unbound from the chat, labelled with
+// the Assistant profile, titled like a new Assistant, and pinned.
 func promoteTextedConversation(ctx context.Context, q *generated.Queries) (string, error) {
 	id, err := q.PromotableTextedConversation(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -193,11 +257,21 @@ func promoteTextedConversation(ctx context.Context, q *generated.Queries) (strin
 			return "", err
 		}
 	}
-	tools, err := json.Marshal(WithAssistantTools(nil))
-	if err != nil {
+	if err := labelAssistant(ctx, q, id); err != nil {
 		return "", err
 	}
-	return id, q.LabelAssistant(ctx, generated.LabelAssistantParams{ConversationID: id, Tools: string(tools)})
+	return id, q.PinAssistant(ctx, id)
+}
+
+// labelAssistant gives conversation id the Assistant profile, unless it
+// has it, with the tools the Assistant answers with on unless it chose
+// otherwise and notifications off, keeping its settings as its own.
+func labelAssistant(ctx context.Context, q *generated.Queries, id string) error {
+	tools, err := json.Marshal(WithAssistantTools(nil))
+	if err != nil {
+		return err
+	}
+	return q.LabelAssistant(ctx, generated.LabelAssistantParams{ConversationID: id, Tools: string(tools)})
 }
 
 // found reports whether a query for one row found it.
