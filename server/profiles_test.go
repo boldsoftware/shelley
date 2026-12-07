@@ -76,14 +76,19 @@ func (e *profileEnv) profiles() map[string]Profile {
 	return out
 }
 
-// waitTurn waits for the conversation's last message to be an agent's end of
-// turn after the before'th.
+// waitTurn waits for the conversation's last non-slug message to be an agent's
+// end of turn after the before'th.
 func (e *profileEnv) waitTurn(id string, before int) {
 	e.t.Helper()
 	waitFor(e.t, 10*time.Second, func() bool {
 		msgs := listMessages(e.t, e.database, id)
-		last := msgs[len(msgs)-1]
-		return len(msgs) > before && last.Type == string(db.MessageTypeAgent) && last.LlmData != nil && strings.Contains(*last.LlmData, `"EndOfTurn":true`)
+		for i := len(msgs) - 1; i >= before; i-- {
+			if msgs[i].Type == string(db.MessageTypeSlug) {
+				continue
+			}
+			return msgs[i].Type == string(db.MessageTypeAgent) && msgs[i].LlmData != nil && strings.Contains(*msgs[i].LlmData, `"EndOfTurn":true`)
+		}
+		return false
 	})
 }
 
