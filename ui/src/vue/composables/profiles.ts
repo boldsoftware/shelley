@@ -62,6 +62,7 @@ export function settingsOf(s: Settings, base?: Settings): Settings {
     idle_compaction_prompt,
     cache_keep_warm_minutes,
     system_prompt,
+
     disable_notifications,
   } = s;
   let model = s.model;
@@ -76,6 +77,7 @@ export function settingsOf(s: Settings, base?: Settings): Settings {
     idle_compaction_prompt,
     cache_keep_warm_minutes,
     system_prompt,
+
     disable_notifications,
   };
 }

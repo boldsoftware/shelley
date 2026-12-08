@@ -21,6 +21,88 @@ func NewSubagentRunner(s *Server) *SubagentRunner {
 	return &SubagentRunner{server: s}
 }
 
+func (r *SubagentRunner) SubagentProfiles(ctx context.Context) ([]claudetool.SubagentProfile, error) {
+	var rows []generated.Profile
+	if err := r.server.db.Queries(ctx, func(q *generated.Queries) (err error) {
+		rows, err = q.ListProfiles(ctx)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	var out []claudetool.SubagentProfile
+	for _, row := range rows {
+		p, err := profileFromRow(row)
+		if err != nil {
+			return nil, err
+		}
+		if p.UseWhen != "" {
+			out = append(out, claudetool.SubagentProfile{Name: p.Name, UseWhen: p.UseWhen})
+		}
+	}
+	return out, nil
+}
+
+func (r *SubagentRunner) PrepareSubagent(ctx context.Context, slug, parentID, cwd, name string, toolsDefaultOff bool, overrides map[string]string) (string, string, string, string, bool, error) {
+	s := r.server
+	var profile Profile
+	conv, created, err := s.db.PrepareSubagent(ctx, slug, parentID, cwd, func(q *generated.Queries, opts *db.ConversationOptions, created bool) error {
+		if !created {
+			if name != "" && name != opts.SubagentProfile {
+				return fmt.Errorf("cannot change an existing subagent's profile")
+			}
+			return nil
+		}
+		if name != "" {
+			row, err := q.GetProfile(ctx, name)
+			if err != nil {
+				return fmt.Errorf("subagent profile %q: %w", name, err)
+			}
+			profile, err = profileFromRow(row)
+			if err != nil {
+				return err
+			}
+			if profile.UseWhen == "" {
+				return fmt.Errorf("subagent profile %q has no use_when", name)
+			}
+			if problem := profile.Settings.validate(s.getModelList(), profile.Model != ""); problem != "" {
+				return fmt.Errorf("subagent profile %q: %s", name, problem)
+			}
+			combined := map[string]string{claudetool.CompactInPlaceName: ""}
+			for key := range overrides {
+				combined[key] = ""
+			}
+			for key := range profile.ToolOverrides {
+				combined[key] = ""
+			}
+			for key := range combined {
+				if claudetool.IsToolEnabled(key, overrides, toolsDefaultOff) && claudetool.IsToolEnabled(key, profile.ToolOverrides, profile.ToolsDefaultOff) {
+					combined[key] = "on"
+				} else {
+					combined[key] = "off"
+				}
+			}
+			overrides = combined
+			toolsDefaultOff = toolsDefaultOff || profile.ToolsDefaultOff
+		}
+		opts.ToolOverrides = overrides
+		opts.ToolsDefaultOff = toolsDefaultOff
+		opts.SubagentProfile = name
+		if name != "" {
+			opts.SystemPrompt = profile.SystemPrompt
+			opts.ThinkingLevel = profile.ThinkingLevel
+		}
+		return nil
+	})
+	if err != nil {
+		return "", "", "", "", false, err
+	}
+	if !created {
+		opts := db.ParseConversationOptions(conv.ConversationOptions)
+		return conv.ConversationID, *conv.Slug, "", opts.ThinkingLevel, opts.SubagentProfile != "", nil
+	}
+	return conv.ConversationID, *conv.Slug, profile.Model, profile.ThinkingLevel, name != "" && profile.ThinkingLevel != "", nil
+}
+
 // RunSubagent implements claudetool.SubagentRunner.
 func (r *SubagentRunner) RunSubagent(ctx context.Context, conversationID, prompt, modelID, reasoning string) (string, error) {
 	s := r.server

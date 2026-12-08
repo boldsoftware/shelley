@@ -1590,7 +1590,12 @@ export const profilesApi = {
   },
   /** voicePrompt, if given, is saved too; else a new profile has none and
    *  an updated one keeps its own. */
-  async create(name: string, settings: Settings, voicePrompt?: string): Promise<Profile> {
+  async create(
+    name: string,
+    settings: Settings,
+    voicePrompt?: string,
+    useWhen?: string,
+  ): Promise<Profile> {
     const response = await apiFetch(
       "/api/profiles",
       "Failed to save profile",
@@ -1598,15 +1603,21 @@ export const profilesApi = {
         name,
         ...settings,
         voice_prompt: voicePrompt,
+        use_when: useWhen,
       }),
     );
     return response.json();
   },
-  async update(name: string, settings: Settings, voicePrompt?: string): Promise<Profile> {
+  async update(
+    name: string,
+    settings: Settings,
+    voicePrompt?: string,
+    useWhen?: string,
+  ): Promise<Profile> {
     const response = await apiFetch(
       `/api/profiles/${encodeURIComponent(name)}`,
       "Failed to save profile",
-      sendJSON("PUT", { ...settings, voice_prompt: voicePrompt }),
+      sendJSON("PUT", { ...settings, voice_prompt: voicePrompt, use_when: useWhen }),
     );
     return response.json();
   },

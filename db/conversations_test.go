@@ -1762,14 +1762,34 @@ func TestGetOrCreateSubagentConversationPreservesToolSettings(t *testing.T) {
 	database := setupTestDB(t)
 	defer database.Close()
 	ctx := t.Context()
-	adapter := &SubagentDBAdapter{DB: database}
+
 	parent, err := database.CreateConversation(ctx, nil, true, nil, nil, ConversationOptions{
 		ToolOverrides: map[string]string{"read_code": "on"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, slug, err := adapter.GetOrCreateSubagentConversation(ctx, "helper", parent.ConversationID, "/tmp")
+	prepare := func(slug string) (string, string, bool, error) {
+		child, created, err := database.PrepareSubagent(ctx, slug, parent.ConversationID, "/tmp", func(q *generated.Queries, opts *ConversationOptions, created bool) error {
+			if !created {
+				return nil
+			}
+			raw, err := q.GetConversationOptions(ctx, parent.ConversationID)
+			if err != nil {
+				return err
+			}
+			p := ParseConversationOptions(raw)
+			opts.ToolOverrides = p.ToolOverrides
+			opts.ToolsDefaultOff = p.ToolsDefaultOff
+			opts.DisableAllTools = p.DisableAllTools
+			return nil
+		})
+		if err != nil {
+			return "", "", false, err
+		}
+		return child.ConversationID, *child.Slug, created, nil
+	}
+	id, slug, _, err := prepare("helper")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1790,7 +1810,7 @@ func TestGetOrCreateSubagentConversationPreservesToolSettings(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		reused, _, err := adapter.GetOrCreateSubagentConversation(ctx, slug, parent.ConversationID, "/tmp")
+		reused, _, _, err := prepare(slug)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1805,7 +1825,7 @@ func TestGetOrCreateSubagentConversationPreservesToolSettings(t *testing.T) {
 			t.Fatalf("edited=%v: child options = %+v, want %+v", edited, got, want)
 		}
 	}
-	fresh, _, err := adapter.GetOrCreateSubagentConversation(ctx, "fresh", parent.ConversationID, "/tmp")
+	fresh, _, _, err := prepare("fresh")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1824,7 +1844,6 @@ func TestGetOrCreateSubagentConversationCrowdedSlug(t *testing.T) {
 	db := setupTestDB(t)
 	defer db.Close()
 	ctx := t.Context()
-	adapter := &SubagentDBAdapter{DB: db}
 
 	taken := map[string]bool{}
 	for i := range 100 {
@@ -1842,16 +1861,17 @@ func TestGetOrCreateSubagentConversationCrowdedSlug(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	id, slug, err := adapter.GetOrCreateSubagentConversation(ctx, "review", parent.ConversationID, "/tmp")
+	child, _, err := db.PrepareSubagent(ctx, "review", parent.ConversationID, "/tmp", func(*generated.Queries, *ConversationOptions, bool) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
+	id, slug := child.ConversationID, *child.Slug
 	if taken[slug] || !strings.HasPrefix(slug, "review-") {
 		t.Fatalf("slug = %q, want a new review-<suffix>", slug)
 	}
-	again, _, err := adapter.GetOrCreateSubagentConversation(ctx, slug, parent.ConversationID, "/tmp")
-	if err != nil || again != id {
-		t.Fatalf("reuse %q: got %q, %v; want %q", slug, again, err, id)
+	again, _, err := db.PrepareSubagent(ctx, slug, parent.ConversationID, "/tmp", func(*generated.Queries, *ConversationOptions, bool) error { return nil })
+	if err != nil || again.ConversationID != id {
+		t.Fatalf("reuse %q: got %q, %v; want %q", slug, again.ConversationID, err, id)
 	}
 }
 
@@ -2148,5 +2168,31 @@ func TestSetNextPromptSuggestionStoresQuickReplies(t *testing.T) {
 	}
 	if text, replies, seq := state(); text != "" || replies != "[]" || seq != 7 {
 		t.Fatalf("after a write of none, state = %q %q %d", text, replies, seq)
+	}
+}
+
+func TestPrepareSubagentConfigurationFailureLeavesSlugAvailable(t *testing.T) {
+	database := setupTestDB(t)
+	defer database.Close()
+	ctx := t.Context()
+	parent, err := database.CreateConversation(ctx, nil, true, nil, nil, ConversationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := errors.New("invalid profile")
+	_, _, err = database.PrepareSubagent(ctx, "worker", parent.ConversationID, "/tmp", func(q *generated.Queries, opts *ConversationOptions, created bool) error { return failed })
+	if !errors.Is(err, failed) {
+		t.Fatalf("error = %v", err)
+	}
+	existing, err := database.GetConversationBySlugAndParent(ctx, "worker", parent.ConversationID)
+	if err != nil || existing != nil {
+		t.Fatalf("failed child = %+v, %v", existing, err)
+	}
+	child, created, err := database.PrepareSubagent(ctx, "worker", parent.ConversationID, "/tmp", func(q *generated.Queries, opts *ConversationOptions, created bool) error {
+		opts.SubagentProfile = "Ready"
+		return nil
+	})
+	if err != nil || !created || *child.Slug != "worker" || ParseConversationOptions(child.ConversationOptions).SubagentProfile != "Ready" {
+		t.Fatalf("retry = %+v, %v, %v", child, created, err)
 	}
 }

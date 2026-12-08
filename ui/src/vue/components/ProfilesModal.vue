@@ -131,6 +131,16 @@
         </div>
       </section>
       <section class="profiles-section">
+        <label class="advanced-settings-header" for="profiles-use-when">Use when</label>
+        <p class="profiles-hint">Describe when an agent should delegate work to this profile.</p>
+        <textarea
+          id="profiles-use-when"
+          v-model="draft.useWhen"
+          class="profiles-voice"
+          rows="3"
+        />
+      </section>
+      <section class="profiles-section">
         <h3 class="advanced-settings-header profiles-section-title">System prompt</h3>
         <SystemPromptEditor
           v-model="draft.settings.system_prompt"
@@ -178,6 +188,7 @@
             </span>
           </div>
           <div class="profiles-item-summary">{{ summarize(p) }}</div>
+          <p v-if="p.use_when" class="profiles-hint"><strong>Use when:</strong> {{ p.use_when }}</p>
           <template v-if="pending?.name === p.name">
             <p v-if="pending.action === 'restore'" class="profiles-hint">
               Reset settings and voice prompt to built-in defaults? Conversations that haven't
@@ -282,7 +293,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ (e: "close"): void }>();
 
-type Draft = { isNew: boolean; name: string; settings: Settings; voicePrompt: string };
+type Draft = { isNew: boolean; name: string; settings: Settings; voicePrompt: string; useWhen: string };
 
 // The server's limit, in characters.
 const VOICE_PROMPT_MAX = 4000;
@@ -393,6 +404,7 @@ function edit(p: Profile | null) {
     name: p?.name ?? "",
     settings: { ...settings, tool_overrides: { ...settings.tool_overrides } },
     voicePrompt: p?.voice_prompt ?? "",
+    useWhen: p?.use_when ?? "",
   };
 }
 
@@ -450,8 +462,8 @@ async function save() {
   const voicePrompt = d.voicePrompt.trim();
   const saved = await run(() =>
     d.isNew
-      ? profilesApi.create(name, d.settings, voicePrompt)
-      : profilesApi.update(name, d.settings, voicePrompt),
+      ? profilesApi.create(name, d.settings, voicePrompt, d.useWhen)
+      : profilesApi.update(name, d.settings, voicePrompt, d.useWhen),
   );
   if (!saved) return;
   // Unless another edit has begun meanwhile.

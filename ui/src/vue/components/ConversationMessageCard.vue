@@ -103,6 +103,15 @@ const expandable = computed(
   flex-shrink: 0;
   max-width: 40%;
 }
+.conversation-message-card-slug:has(.sender-profile) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .3rem;
+  max-width: 100%;
+}
+.conversation-message-card-line:has(.sender-profile) > .tool-tag { display: none; }
+.conversation-message-card-line:has(.sender-profile) > .conversation-message-card-headline { flex-basis: 100%; }
 .conversation-message-card-headline {
   flex: 1 1 12rem;
   min-width: 0;
@@ -113,7 +122,7 @@ const expandable = computed(
   }
 }
 /* Styled like the subagent card's slug; the link shows only on hover. */
-.conversation-message-card-slug a {
+.conversation-message-card-slug :deep(a) {
   color: inherit;
   text-decoration: none;
 }

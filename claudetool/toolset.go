@@ -82,8 +82,6 @@ type ToolSetConfig struct {
 	// SubagentRunner is the runner for subagent conversations.
 	// If set, the subagent tool will be available.
 	SubagentRunner SubagentRunner
-	// SubagentDB is the database for subagent conversations.
-	SubagentDB SubagentDB
 	// ParentMessenger, if set, provides the message_parent tool. The server
 	// sets it only for delegated subagents.
 	ParentMessenger ParentMessenger
@@ -134,7 +132,7 @@ type ToolSetConfig struct {
 	SubagentDepth int
 	// MaxSubagentDepth is the maximum nesting depth for subagents.
 	// Subagent tool is only available when SubagentDepth < MaxSubagentDepth.
-	// A value of 0 means no limit (but SubagentRunner/SubagentDB must still be set).
+	// A value of 0 means no limit (but SubagentRunner must still be set).
 	// Set to 1 to allow only top-level conversations (depth 0) to spawn subagents.
 	MaxSubagentDepth int
 	// BuildAvailableModels, if set, is called by NewToolSet with the
@@ -320,15 +318,16 @@ func NewToolSet(ctx context.Context, cfg ToolSetConfig) *ToolSet {
 
 	// Add subagent tool if configured and depth limit not reached.
 	// MaxSubagentDepth of 0 means no limit; otherwise, only add if depth < max.
-	canSpawnSubagents := cfg.SubagentRunner != nil && cfg.SubagentDB != nil && cfg.ParentConversationID != ""
+	canSpawnSubagents := cfg.SubagentRunner != nil && cfg.ParentConversationID != ""
 	if canSpawnSubagents && (cfg.MaxSubagentDepth == 0 || cfg.SubagentDepth < cfg.MaxSubagentDepth) {
 		subagentTool := &SubagentTool{
-			DB:                   cfg.SubagentDB,
 			ParentConversationID: cfg.ParentConversationID,
 			WorkingDir:           wd,
 			Runner:               cfg.SubagentRunner,
 			AvailableModels:      availableModels,
 			ParentReasoning:      cfg.ReasoningLevel,
+			ToolsDefaultOff:      cfg.DisableAllTools,
+			ToolOverrides:        cfg.ToolOverrides,
 			DBPath:               cfg.DBPath,
 		}
 		tools = append(tools, subagentTool.Tool())

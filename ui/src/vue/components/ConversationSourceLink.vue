@@ -10,6 +10,7 @@
     @click="open"
     >{{ slug }}</a
   >
+  <span v-if="profile" class="sender-profile msg-modelchange-chip msg-modelchange-to">+{{ profile }}</span>
 </template>
 
 <script setup lang="ts">
@@ -19,10 +20,12 @@ import { ConversationsListKey, navigateToConversationSlug } from "../composables
 
 const props = defineProps<{ source: ConversationMessageSource }>();
 const conversations = inject(ConversationsListKey, null);
-const slug = computed(() => {
-  const source = props.source;
-  const sender = conversations?.value.find((c) => c.conversation_id === source.conversationId);
-  return sender?.slug || source.slug || source.conversationId;
+const sender = computed(() => conversations?.value.find((c) => c.conversation_id === props.source.conversationId));
+const slug = computed(() => sender.value?.slug || props.source.slug || props.source.conversationId);
+const profile = computed(() => {
+  if (props.source.relationship !== "subagent") return "";
+  try { return JSON.parse(sender.value?.conversation_options || "{}")?.subagent_profile; }
+  catch { return ""; }
 });
 
 function open(event: MouseEvent) {
@@ -32,3 +35,6 @@ function open(event: MouseEvent) {
   navigateToConversationSlug(encodeURIComponent(props.source.conversationId));
 }
 </script>
+<style scoped>
+.sender-profile { margin-inline-start: .4em; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+</style>

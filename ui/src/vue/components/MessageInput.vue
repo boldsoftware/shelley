@@ -1694,7 +1694,7 @@ async function chooseProfile(index: number) {
 }
 
 function profileDescription(profile: Profile): string {
-  return profile.system_prompt.trim().split(/\r?\n/, 1)[0] || "Built-in system prompt";
+  return profile.use_when?.trim() || profile.system_prompt.trim().split(/\r?\n/, 1)[0] || "Built-in system prompt";
 }
 
 function profileMeta(profile: Profile): string {

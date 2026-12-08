@@ -979,13 +979,12 @@ func TestSubagentRunnerRejectsBtwReaderReuse(t *testing.T) {
 	if err != nil || row.Slug == nil {
 		t.Fatalf("reader row=%#v err=%v", row, err)
 	}
-	reusedID, _, err := (&db.SubagentDBAdapter{DB: database}).GetOrCreateSubagentConversation(
-		t.Context(), *row.Slug, parent.ConversationID, "",
-	)
+
+	runner := NewSubagentRunner(server)
+	reusedID, _, _, _, _, err := runner.PrepareSubagent(t.Context(), *row.Slug, parent.ConversationID, "", "", false, nil)
 	if err != nil || reusedID != reader.ConversationID {
 		t.Fatalf("slug reuse id=%q want=%q err=%v", reusedID, reader.ConversationID, err)
 	}
-	runner := NewSubagentRunner(server)
 	if _, err := runner.RunSubagent(t.Context(), reader.ConversationID, "delegated work", "predictable", ""); err == nil ||
 		!strings.Contains(err.Error(), "cannot be used as delegated subagent work") {
 		t.Fatalf("error=%v", err)

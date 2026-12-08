@@ -21,6 +21,12 @@ type SubagentRunner interface {
 	// (one of "off", "minimal", "low", "medium", "high", "xhigh", "max");
 	// an empty string means "use the service/conversation default".
 	RunSubagent(ctx context.Context, conversationID, prompt, modelID, reasoning string) (string, error)
+	SubagentProfiles(context.Context) ([]SubagentProfile, error)
+	PrepareSubagent(context.Context, string, string, string, string, bool, map[string]string) (string, string, string, string, bool, error)
+}
+
+type SubagentProfile struct {
+	Name, UseWhen string
 }
 
 // subagentReasoningLevels are the user-facing reasoning/thinking levels a
@@ -55,18 +61,8 @@ func resolveModel(available []AvailableModel, name string) (string, error) {
 	return "", fmt.Errorf("unknown model %q; available: %s", name, strings.Join(names, ", "))
 }
 
-// SubagentDB is the database interface for subagent operations.
-// This is implemented by the db package.
-type SubagentDB interface {
-	// GetOrCreateSubagentConversation retrieves or creates a subagent conversation.
-	// Returns the conversation ID and the actual slug used (may differ from requested
-	// slug if a suffix was added for uniqueness).
-	GetOrCreateSubagentConversation(ctx context.Context, slug, parentID, cwd string) (conversationID, actualSlug string, err error)
-}
-
 // SubagentTool provides the ability to spawn and interact with subagent conversations.
 type SubagentTool struct {
-	DB                   SubagentDB
 	ParentConversationID string
 	WorkingDir           *MutableWorkingDir
 	Runner               SubagentRunner
@@ -76,6 +72,8 @@ type SubagentTool struct {
 	// or "" for the service default). Subagents inherit this when the "reasoning"
 	// parameter is not specified.
 	ParentReasoning string
+	ToolsDefaultOff bool
+	ToolOverrides   map[string]string
 	// DBPath is the Shelley database, named in the description's query
 	// for listing subagents.
 	DBPath    string
@@ -97,7 +95,7 @@ const subagentName = "subagent"
 const subagentListQuery = `SELECT slug, agent_working, (SELECT json_extract(c.value, '$.Text') FROM messages m, json_each(m.llm_data, '$.Content') c WHERE m.conversation_id = s.conversation_id AND m.type = 'agent' AND json_extract(c.value, '$.Type') = 2 ORDER BY m.sequence_id DESC, c.key DESC LIMIT 1) AS last_reply FROM conversations s WHERE parent_conversation_id = '$SHELLEY_CONVERSATION_ID' AND NOT user_initiated AND json_extract(conversation_options, '$.kind') IS NULL`
 
 func (s *SubagentTool) description() string {
-	return `Delegate tasks to independent conversations, including parallel or
+	desc := `Delegate tasks to independent conversations, including parallel or
 output-heavy work whose details should not fill your context.
 
 Use a new slug to start a subagent; reuse its slug to continue that conversation.
@@ -118,6 +116,17 @@ Give subagents enough context and autonomy to make good decisions and adapt as t
 
 Keep short context inline; put substantial context in reusable files, splitting
 out shared material. Have subagents read primary sources directly.`
+	if s.Runner != nil {
+		profiles, err := s.Runner.SubagentProfiles(context.Background())
+		if err == nil && len(profiles) > 0 {
+			routing := "For each new request, check the configured delegation profiles first. If the requested work matches a Use when sentence, call subagent with that profile before answering. Pass the user's question and the evidence it needs inline. For ordinary delegation, omit profile.\n"
+			for _, p := range profiles {
+				routing += "\n- " + p.Name + ": " + p.UseWhen
+			}
+			desc = routing + "\n\n" + desc
+		}
+	}
+	return desc
 }
 
 // subagentInputSchema builds the JSON schema, including model enum when models are available.
@@ -132,7 +141,7 @@ func (s *SubagentTool) subagentInputSchema() string {
 		modelProp = fmt.Sprintf(`,
     "model": {
       "type": "string",
-      "description": "Optional. LLM model for the subagent. Omit to keep an existing subagent's model, or to give a new subagent the parent conversation's model; set only when the user asks for a specific model.",
+      "description": "Optional. LLM model for the subagent. Overrides the profile's model; otherwise an existing subagent keeps its model and a new one inherits the parent's. Set only when the user asks for a specific model.",
       "enum": [%s]
     }`, strings.Join(enumItems, ", "))
 	}
@@ -145,7 +154,7 @@ func (s *SubagentTool) subagentInputSchema() string {
 	reasoningProp := fmt.Sprintf(`,
     "reasoning": {
       "type": "string",
-      "description": "Reasoning/thinking effort level for the subagent. If omitted, the subagent inherits the parent conversation's reasoning level.",
+      "description": "Reasoning/thinking effort level. Overrides the profile; otherwise a new subagent inherits the parent's level and a profiled subagent keeps its saved level.",
       "enum": [%s]
     }`, strings.Join(reasoningEnum, ", "))
 
@@ -160,6 +169,10 @@ func (s *SubagentTool) subagentInputSchema() string {
     "prompt": {
       "type": "string",
       "description": "The message to send to the subagent. If it is still working, it receives the message during its current turn without being interrupted."
+    },
+    "profile": {
+      "type": "string",
+      "description": "Optional profile for a new subagent. Choose a listed profile when its use case fits; omit when continuing an existing subagent."
     }%s%s
   }
 }`, modelProp, reasoningProp)
@@ -170,6 +183,7 @@ type subagentInput struct {
 	Prompt    string `json:"prompt"`
 	Model     string `json:"model,omitempty"`
 	Reasoning string `json:"reasoning,omitempty"`
+	Profile   string `json:"profile,omitempty"`
 }
 
 // Tool returns an llm.Tool for the subagent functionality.
@@ -218,10 +232,16 @@ func (s *SubagentTool) run(ctx context.Context, req subagentInput) llm.ToolOut {
 		reasoning = req.Reasoning
 	}
 
-	// Get or create the subagent conversation
-	conversationID, actualSlug, err := s.DB.GetOrCreateSubagentConversation(ctx, req.Slug, s.ParentConversationID, s.WorkingDir.Get())
+	conversationID, actualSlug, profileModel, profileReasoning, profileApplied, err := s.Runner.PrepareSubagent(ctx, req.Slug, s.ParentConversationID, s.WorkingDir.Get(), req.Profile, s.ToolsDefaultOff, s.ToolOverrides)
 	if err != nil {
-		return llm.ErrorfToolOut("failed to get/create subagent conversation: %w", err)
+		return llm.ErrorToolOut(err)
+	}
+
+	if modelID == "" && profileModel != "" {
+		modelID = profileModel
+	}
+	if req.Reasoning == "" && profileApplied {
+		reasoning = profileReasoning
 	}
 
 	ack, err := s.Runner.RunSubagent(ctx, conversationID, req.Prompt, modelID, reasoning)

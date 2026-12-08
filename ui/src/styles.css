@@ -11959,7 +11959,7 @@ kbd {
 }
 
 .generation-context-icon {
-  display: grid;
+  display: var(--context-icon-display, grid);
   place-items: center;
   width: 2rem;
   height: 2rem;
@@ -12082,6 +12082,53 @@ kbd {
     justify-self: start;
     margin-left: 0;
   }
+}
+
+.generation-context-profiled {
+  --context-icon-display: none;
+  display: flex;
+  flex-direction: column;
+  padding: 0.4rem 0.75rem;
+  gap: 0;
+}
+
+.generation-context-profiled .generation-context-item {
+  width: 100%;
+  max-width: none;
+  min-height: 1.8rem;
+  padding: 0;
+  gap: 0.5rem;
+}
+
+.generation-context-profiled .generation-context-copy {
+  display: grid;
+  grid-template-columns: 6.4rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.35rem;
+  flex: 1;
+}
+
+.generation-context-profiled .generation-context-label {
+  position: static;
+  clip: auto;
+  width: auto;
+  height: auto;
+  margin: 0;
+  font: inherit;
+  font-size: var(--font-size-13);
+  color: var(--text-secondary);
+}
+
+.generation-context-profiled .generation-context-value {
+  font-size: var(--font-size-13);
+  line-height: 1.4;
+}
+
+.generation-context-profiled .msg-modelchange-chip {
+  justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* System Prompt View */

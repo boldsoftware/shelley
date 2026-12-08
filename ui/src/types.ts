@@ -194,6 +194,7 @@ export interface Settings {
   cache_keep_warm_minutes: number;
   /** A Go text/template; "" means the built-in one. */
   system_prompt: string;
+
   /** Turn ends aren't announced (push, email, hooks). */
   disable_notifications: boolean;
 }
@@ -208,6 +209,8 @@ export interface LiveSettings {
 /** A named Settings. Exactly one is the default. */
 export interface Profile extends Settings {
   name: string;
+  /** When this profile is appropriate for delegation. */
+  use_when?: string;
   default: boolean;
   /** Built-in profiles can be restored to the current shipped defaults. */
   builtin: boolean;

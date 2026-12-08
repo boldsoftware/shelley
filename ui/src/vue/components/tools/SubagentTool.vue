@@ -18,6 +18,7 @@
   <ToolCard emoji="⚡" :complete="complete" :is-running="isRunning" :tool-invoked-at="toolInvokedAt">
     <template #summary>
       <span class="tool-command subagent-tool-slug">{{ slug }}</span>
+      <span v-if="profile" class="tool-tag">Profile: {{ profile }}</span>
       <span v-if="model" class="tool-tag">{{ model }}</span>
       <span class="tool-command">{{ firstLine }}</span>
     </template>
@@ -29,6 +30,7 @@
     <div class="tool-section">
       <div class="tool-label">
         Prompt to '{{ slug }}':
+        <span v-if="profile" class="tool-badge">Profile: {{ profile }}</span>
         <span v-if="model" class="tool-badge subagent-model-badge">{{ model }}</span>
       </div>
       <div class="tool-code">{{ prompt || "(no prompt)" }}</div>
@@ -66,6 +68,7 @@ interface SubagentInput {
   slug?: string;
   prompt?: string;
   model?: string;
+  profile?: string;
 }
 
 const props = defineProps<
@@ -83,6 +86,7 @@ const input = computed<SubagentInput>(() =>
 const slug = computed(() => props.displayData?.slug || input.value.slug || "subagent");
 const prompt = computed(() => input.value.prompt || "");
 const model = computed(() => input.value.model || "");
+const profile = computed(() => input.value.profile || "");
 
 // Live subagent state (working flag + current activity), joined from the
 // conversation list + messageStore via the injected app context.

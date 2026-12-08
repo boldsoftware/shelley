@@ -180,6 +180,7 @@
       </div>
     </div>
 
+
     <ProjectHeader
       :conversation-id="conversationId"
       :busy="conversationWorking || sending"
@@ -305,8 +306,16 @@
               <div
                 v-if="block.modelBar.model || block.systemPrompts.length > 0"
                 class="generation-context"
+                :class="{ 'generation-context-profiled': conversationOptions.subagent_profile }"
                 data-testid="generation-context"
               >
+                <div v-if="conversationOptions.subagent_profile" class="generation-context-item">
+                  <span class="generation-context-icon" aria-hidden="true">⚡</span>
+                  <span class="generation-context-copy">
+                    <span class="generation-context-label">Profile:</span>
+                    <span class="msg-modelchange-chip msg-modelchange-to">+{{ conversationOptions.subagent_profile }}</span>
+                  </span>
+                </div>
                 <ModelBar
                   :key="block.modelBar.key"
                   :model="block.modelBar.model"
@@ -1318,6 +1327,7 @@ const { markdownMode } = useMarkdownMode();
 const conversationOptions = computed<
   Partial<Settings> & {
     profile?: string;
+    subagent_profile?: string;
     disable_all_tools?: boolean;
     disable_compact_nudges?: boolean;
     kind?: string;
@@ -7320,6 +7330,7 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+
 .rename-suggest {
   margin-right: auto;
 }

@@ -34,12 +34,14 @@ type Profile struct {
 	// persona. It belongs to the profile, not its Settings: conversations
 	// don't copy it, and a call reads the current one.
 	VoicePrompt string `json:"voice_prompt"`
+	UseWhen     string `json:"use_when"`
 }
 
 // storedProfile is a profile's settings column: its Settings and voice prompt.
 type storedProfile struct {
 	Settings
 	VoicePrompt  string   `json:"voice_prompt,omitempty"`
+	UseWhen      string   `json:"use_when,omitempty"`
 	AutoToolPins []string `json:"auto_tool_pins,omitempty"`
 }
 
@@ -77,6 +79,7 @@ func profileFromRow(row generated.Profile) (Profile, error) {
 	stored.ToolOverrides = orEmpty(stored.ToolOverrides)
 	p.Settings = stored.Settings
 	p.VoicePrompt = stored.VoicePrompt
+	p.UseWhen = stored.UseWhen
 	return p, nil
 }
 
@@ -173,8 +176,8 @@ func (e profileEcho) problem(p Profile) string {
 	)
 }
 
-func encodeProfile(st Settings, voicePrompt string) string {
-	b, err := json.Marshal(storedProfile{Settings: st, VoicePrompt: voicePrompt})
+func encodeProfile(st Settings, voicePrompt, useWhen string) string {
+	b, err := json.Marshal(storedProfile{Settings: st, VoicePrompt: voicePrompt, UseWhen: useWhen})
 	if err != nil {
 		panic(err) // Settings always marshals.
 	}
@@ -189,6 +192,7 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 		profileEcho
 		Settings
 		VoicePrompt string `json:"voice_prompt"`
+		UseWhen     string `json:"use_when"`
 	}
 	if !decodeStrict(w, r, &body) {
 		return
@@ -210,7 +214,7 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	var row generated.Profile
 	err := s.db.QueriesTx(r.Context(), func(q *generated.Queries) (err error) {
-		row, err = q.CreateProfile(r.Context(), generated.CreateProfileParams{Name: body.Name, Settings: encodeProfile(body.Settings, body.VoicePrompt)})
+		row, err = q.CreateProfile(r.Context(), generated.CreateProfileParams{Name: body.Name, Settings: encodeProfile(body.Settings, body.VoicePrompt, strings.TrimSpace(body.UseWhen))})
 		return err
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -238,6 +242,7 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 		Settings
 		ToolsDefaultOff *bool   `json:"tools_default_off"`
 		VoicePrompt     *string `json:"voice_prompt"`
+		UseWhen         *string `json:"use_when"`
 	}
 	if !decodeStrict(w, r, &body) {
 		return
@@ -266,6 +271,10 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	voicePrompt := existing.VoicePrompt
+	useWhen := existing.UseWhen
+	if body.UseWhen != nil {
+		useWhen = strings.TrimSpace(*body.UseWhen)
+	}
 	if body.VoicePrompt != nil {
 		voicePrompt = strings.TrimSpace(*body.VoicePrompt)
 	}
@@ -280,13 +289,13 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, msg, http.StatusBadRequest)
 		return
 	}
-	if existing.Settings.equal(st) && existing.VoicePrompt == voicePrompt {
+	if existing.Settings.equal(st) && existing.VoicePrompt == voicePrompt && existing.UseWhen == useWhen {
 		writeJSON(w, http.StatusOK, existing)
 		return
 	}
 	var row generated.Profile
 	err = s.db.QueriesTx(r.Context(), func(q *generated.Queries) (err error) {
-		row, err = q.UpdateProfile(r.Context(), generated.UpdateProfileParams{Name: name, Settings: encodeProfile(st, voicePrompt)})
+		row, err = q.UpdateProfile(r.Context(), generated.UpdateProfileParams{Name: name, Settings: encodeProfile(st, voicePrompt, useWhen)})
 		return err
 	})
 	if errors.Is(err, sql.ErrNoRows) {

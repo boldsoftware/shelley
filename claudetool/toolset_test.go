@@ -71,7 +71,6 @@ func TestNewToolSet_DefaultWorkingDir(t *testing.T) {
 
 func TestNewToolSet_SubagentDepthLimit(t *testing.T) {
 	provider := &mockLLMProvider{}
-	db := newMockSubagentDB()
 	runner := &mockSubagentRunner{response: "ok"}
 
 	hasSubagentTool := func(ts *ToolSet) bool {
@@ -90,7 +89,6 @@ func TestNewToolSet_SubagentDepthLimit(t *testing.T) {
 			ModelID:              "test-model",
 			WorkingDir:           "/test",
 			SubagentRunner:       runner,
-			SubagentDB:           db,
 			ParentConversationID: "parent-123",
 			SubagentDepth:        0,
 			MaxSubagentDepth:     1,
@@ -108,7 +106,6 @@ func TestNewToolSet_SubagentDepthLimit(t *testing.T) {
 			ModelID:              "test-model",
 			WorkingDir:           "/test",
 			SubagentRunner:       runner,
-			SubagentDB:           db,
 			ParentConversationID: "parent-123",
 			SubagentDepth:        1,
 			MaxSubagentDepth:     1,
@@ -126,7 +123,6 @@ func TestNewToolSet_SubagentDepthLimit(t *testing.T) {
 			ModelID:              "test-model",
 			WorkingDir:           "/test",
 			SubagentRunner:       runner,
-			SubagentDB:           db,
 			ParentConversationID: "parent-123",
 			SubagentDepth:        0,
 			MaxSubagentDepth:     0,
@@ -144,7 +140,6 @@ func TestNewToolSet_SubagentDepthLimit(t *testing.T) {
 			ModelID:              "test-model",
 			WorkingDir:           "/test",
 			SubagentRunner:       runner,
-			SubagentDB:           db,
 			ParentConversationID: "parent-123",
 			SubagentDepth:        5,
 			MaxSubagentDepth:     0,
@@ -178,7 +173,6 @@ func TestNewToolSet_SubagentDepthLimit(t *testing.T) {
 			ModelID:              "test-model",
 			WorkingDir:           "/test",
 			SubagentRunner:       runner,
-			SubagentDB:           db,
 			ParentConversationID: "parent-123",
 			SubagentDepth:        2,
 			MaxSubagentDepth:     3,
@@ -196,7 +190,6 @@ func TestNewToolSet_SubagentDepthLimit(t *testing.T) {
 			ModelID:              "test-model",
 			WorkingDir:           "/test",
 			SubagentRunner:       runner,
-			SubagentDB:           db,
 			ParentConversationID: "parent-123",
 			SubagentDepth:        3,
 			MaxSubagentDepth:     3,
@@ -217,7 +210,6 @@ func TestToolDescriptions(t *testing.T) {
 		WorkingDir:           "/test",
 		EnableBrowser:        true,
 		SubagentRunner:       &mockSubagentRunner{},
-		SubagentDB:           &mockSubagentDB{},
 		ParentConversationID: "parent-123",
 	}
 	ts := NewToolSet(t.Context(), cfg)
@@ -242,7 +234,6 @@ func TestToolDescriptions(t *testing.T) {
 		WorkingDir:           "/test",
 		EnableBrowser:        false,
 		SubagentRunner:       &mockSubagentRunner{},
-		SubagentDB:           &mockSubagentDB{},
 		ParentConversationID: "parent-123",
 	}
 	noBrowserTS := NewToolSet(t.Context(), noBrowserCfg)
@@ -274,7 +265,6 @@ func TestToolDescriptions(t *testing.T) {
 // server. Regression test for issue #195.
 func TestNewToolSet_BuildAvailableModelsFreshOnEachCall(t *testing.T) {
 	provider := &mockLLMProvider{}
-	db := newMockSubagentDB()
 	runner := &mockSubagentRunner{response: "ok"}
 
 	models := []AvailableModel{{Name: "model-a", ID: "model-a"}}
@@ -284,7 +274,6 @@ func TestNewToolSet_BuildAvailableModelsFreshOnEachCall(t *testing.T) {
 		ModelID:              "test-model",
 		WorkingDir:           "/test",
 		SubagentRunner:       runner,
-		SubagentDB:           db,
 		ParentConversationID: "parent",
 		BuildAvailableModels: func(parentModelID string) []AvailableModel {
 			calls++
@@ -349,7 +338,6 @@ func TestNewToolSetUsesParentAwareModelChoices(t *testing.T) {
 		ModelID:              "parent-model",
 		WorkingDir:           "/test",
 		SubagentRunner:       &mockSubagentRunner{},
-		SubagentDB:           &mockSubagentDB{},
 		ParentConversationID: "parent",
 		BuildAvailableModels: func(parentModelID string) []AvailableModel {
 			if parentModelID != "parent-model" {

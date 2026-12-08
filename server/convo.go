@@ -2321,6 +2321,20 @@ func (cm *ConversationManager) renderSubagentSystemPrompt(ctx context.Context, o
 	if err != nil {
 		return renderedSystemPrompt{}, fmt.Errorf("failed to generate subagent system prompt: %w", err)
 	}
+	if opts.SubagentProfile != "" && opts.SystemPrompt != "" {
+		data, err := collectSystemData(discoveryDir, cm.integrationSkills.Skills(ctx),
+			WithTemplate(opts.SystemPrompt), WithProfile(opts.SubagentProfile),
+			WithUserEmail(cm.userEmail), WithMCPServers(mcpServers), WithExeDevIntegrations(exeDev),
+			func(d *SystemPromptData) { d.InitialWorkingDirectory = initialDir })
+		if err != nil {
+			return renderedSystemPrompt{}, fmt.Errorf("failed to collect profile prompt data: %w", err)
+		}
+		profilePrompt, err := renderSystemPrompt(data)
+		if err != nil {
+			return renderedSystemPrompt{}, fmt.Errorf("failed to render profile prompt: %w", err)
+		}
+		text += "\n\n" + profilePrompt
+	}
 	display, err := cm.systemPromptDisplayData(ctx, opts, promptSkills)
 	if err != nil {
 		return renderedSystemPrompt{}, err
