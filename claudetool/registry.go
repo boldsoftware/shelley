@@ -76,6 +76,15 @@ func IsToolEnabled(name string, overrides map[string]string, disableAll bool) bo
 	return true
 }
 
+// topLevelOnlyTool identifies tools unavailable to delegated children.
+func topLevelOnlyTool(name string) bool {
+	switch name {
+	case MessageUserName, SendToThreadName, SendToChannelName, AddReactionName:
+		return true
+	}
+	return false
+}
+
 // FilterTools returns only the tools that are enabled under the given overrides.
 func FilterTools(tools []*llm.Tool, overrides map[string]string, disableAll bool) []*llm.Tool {
 	out := make([]*llm.Tool, 0, len(tools))

@@ -15,12 +15,16 @@
      callback prop). This port replicates that behavior verbatim in onLinkClick;
      it does not introduce a new prop or emit. -->
 <template>
-  <ToolCard emoji="⚡" :complete="complete" :is-running="isRunning" :tool-invoked-at="toolInvokedAt">
+  <ToolCard emoji="⚡" summary-class="subagent-summary" :complete="complete" :is-running="isRunning" :tool-invoked-at="toolInvokedAt">
     <template #summary>
-      <span class="tool-command subagent-tool-slug">{{ slug }}</span>
-      <span v-if="profile" class="tool-tag">Profile: {{ profile }}</span>
-      <span v-if="model" class="tool-tag">{{ model }}</span>
-      <span class="tool-command">{{ firstLine }}</span>
+      <div class="subagent-body">
+        <div class="subagent-meta">
+          <span class="tool-command subagent-tool-slug">{{ slug }}</span>
+          <span v-if="!isDefault" class="msg-modelchange-chip msg-modelchange-to" :title="`Profile: ${profile}`">+{{ profile }}</span>
+          <span v-if="model" class="tool-tag">{{ model }}</span>
+        </div>
+        <span class="tool-command">{{ firstLine }}</span>
+      </div>
     </template>
 
     <template #always>
@@ -30,7 +34,7 @@
     <div class="tool-section">
       <div class="tool-label">
         Prompt to '{{ slug }}':
-        <span v-if="profile" class="tool-badge">Profile: {{ profile }}</span>
+        <span v-if="!isDefault" class="tool-badge subagent-profile-badge">Profile: {{ profile }}</span>
         <span v-if="model" class="tool-badge subagent-model-badge">{{ model }}</span>
       </div>
       <div class="tool-code">{{ prompt || "(no prompt)" }}</div>
@@ -72,7 +76,7 @@ interface SubagentInput {
 }
 
 const props = defineProps<
-  ToolProps & { displayData?: { slug?: string; conversation_id?: string; status?: string } }
+  ToolProps & { displayData?: { slug?: string; conversation_id?: string; status?: string; model?: string } }
 >();
 
 const input = computed<SubagentInput>(() =>
@@ -85,8 +89,6 @@ const input = computed<SubagentInput>(() =>
 // slug for uniqueness, and displayData carries the actual one.
 const slug = computed(() => props.displayData?.slug || input.value.slug || "subagent");
 const prompt = computed(() => input.value.prompt || "");
-const model = computed(() => input.value.model || "");
-const profile = computed(() => input.value.profile || "");
 
 // Live subagent state (working flag + current activity), joined from the
 // conversation list + messageStore via the injected app context.
@@ -94,6 +96,20 @@ const { conv, working, activity } = useSubagentLive(
   slug,
   computed(() => props.displayData?.conversation_id),
 );
+const profile = computed(() => {
+  if (input.value.profile) return input.value.profile;
+  if (!props.displayData?.conversation_id || !conv.value?.conversation_options) return "";
+  try {
+    return JSON.parse(conv.value.conversation_options)?.subagent_profile || "";
+  } catch {
+    return "";
+  }
+});
+const isDefault = computed(() => !profile.value || profile.value === "Default");
+const model = computed(() => {
+  if (!isDefault.value) return input.value.model || "";
+  return props.displayData?.model || input.value.model || conv.value?.model || "";
+});
 // The subagent keeps working after this tool call completes (the call only
 // acknowledges dispatch), so the strip keys off the conversation's working flag, not the tool-call state.
 const showLive = computed(() => working.value || (!!props.isRunning && !!conv.value));
@@ -121,8 +137,18 @@ function onLinkClick(e: MouseEvent) {
 </script>
 
 <style scoped>
-.subagent-tool-slug {
-  flex-shrink: 0;
-  max-width: 40%;
+.subagent-body, .subagent-meta {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
 }
+.subagent-body { flex: 1; flex-wrap: wrap; gap: .15rem .6rem; }
+.subagent-meta { max-width: 100%; gap: .45rem; }
+.subagent-meta > *, .subagent-body > .tool-command {
+  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.subagent-meta .subagent-tool-slug { flex: 0 2 auto; }
+.subagent-meta .msg-modelchange-chip { flex-shrink: 0; max-width: 50%; }
+.subagent-meta .tool-tag { flex: 0 1 auto; }
+.subagent-body > .tool-command { flex: 1 1 20rem; }
 </style>

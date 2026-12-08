@@ -26,7 +26,18 @@ type SubagentRunner interface {
 }
 
 type SubagentProfile struct {
-	Name, UseWhen string
+	Name, Snippet   string
+	ToolOverrides   map[string]string
+	ToolsDefaultOff bool
+}
+
+type subagentModelKey struct{}
+
+// SetSubagentDispatchModel records the model that accepted the task, for the tool result.
+func SetSubagentDispatchModel(ctx context.Context, modelID string) {
+	if model, ok := ctx.Value(subagentModelKey{}).(*string); ok {
+		*model = modelID
+	}
 }
 
 // subagentReasoningLevels are the user-facing reasoning/thinking levels a
@@ -74,6 +85,8 @@ type SubagentTool struct {
 	ParentReasoning string
 	ToolsDefaultOff bool
 	ToolOverrides   map[string]string
+	// childToolNames are this turn's tools a child could also register.
+	childToolNames []string
 	// DBPath is the Shelley database, named in the description's query
 	// for listing subagents.
 	DBPath    string
@@ -119,11 +132,20 @@ out shared material. Have subagents read primary sources directly.`
 	if s.Runner != nil {
 		profiles, err := s.Runner.SubagentProfiles(context.Background())
 		if err == nil && len(profiles) > 0 {
-			routing := "For each new request, check the configured delegation profiles first. If the requested work matches a Use when sentence, call subagent with that profile before answering. Pass the user's question and the evidence it needs inline. For ordinary delegation, omit profile.\n"
+			desc += "\n\nDelegate a self-contained task when a second perspective, a specialist’s instructions, or parallel work would help. Choose a profile whose instructions and tools fit the task.\n\nAvailable profiles (tools reflect this turn; model support may differ):"
 			for _, p := range profiles {
-				routing += "\n- " + p.Name + ": " + p.UseWhen
+				desc += "\n" + p.Name
+				if p.Snippet != "" {
+					desc += "\n  - Description: " + p.Snippet
+				}
+				var names []string
+				for _, name := range s.childToolNames {
+					if IsToolEnabled(name, s.ToolOverrides, s.ToolsDefaultOff) && IsToolEnabled(name, p.ToolOverrides, p.ToolsDefaultOff) {
+						names = append(names, name)
+					}
+				}
+				desc += "\n  - Tools available: " + strings.Join(append(names, "message_parent"), ", ")
 			}
-			desc = routing + "\n\n" + desc
 		}
 	}
 	return desc
@@ -244,7 +266,8 @@ func (s *SubagentTool) run(ctx context.Context, req subagentInput) llm.ToolOut {
 		reasoning = profileReasoning
 	}
 
-	ack, err := s.Runner.RunSubagent(ctx, conversationID, req.Prompt, modelID, reasoning)
+	var dispatchedModel string
+	ack, err := s.Runner.RunSubagent(context.WithValue(ctx, subagentModelKey{}, &dispatchedModel), conversationID, req.Prompt, modelID, reasoning)
 	if err != nil {
 		return llm.ErrorfToolOut("subagent error: %w", err)
 	}
@@ -260,6 +283,7 @@ func (s *SubagentTool) run(ctx context.Context, req subagentInput) llm.ToolOut {
 		Display: SubagentDisplayData{
 			Slug:           actualSlug,
 			ConversationID: conversationID,
+			Model:          dispatchedModel,
 		},
 	}
 }
@@ -268,6 +292,7 @@ func (s *SubagentTool) run(ctx context.Context, req subagentInput) llm.ToolOut {
 type SubagentDisplayData struct {
 	Slug           string `json:"slug"`
 	ConversationID string `json:"conversation_id"`
+	Model          string `json:"model,omitempty"`
 }
 
 func sanitizeSlug(slug string) string {

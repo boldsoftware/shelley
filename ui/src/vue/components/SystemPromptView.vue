@@ -3,16 +3,19 @@
   <div v-if="systemPromptText" class="system-prompt-view">
     <button
       type="button"
-      class="system-prompt-header generation-context-item"
+      class="system-prompt-header"
       :aria-expanded="isExpanded"
       @click="isExpanded = !isExpanded"
     >
+      <slot />
+      <span class="generation-context-item" data-testid="system-prompt-metadata">
       <span class="generation-context-icon" aria-hidden="true">📋</span>
       <span class="generation-context-copy">
         <span class="generation-context-label">System Prompt:</span>
         <span class="generation-context-value">
           {{ countLabel(tools.length, "tool") }}, {{ countLabel(skills.length, "skill") }}
         </span>
+      </span>
       </span>
       <span class="sr-only">{{ isExpanded ? "Collapse" : "Expand" }}</span>
       <span class="tool-toggle" aria-hidden="true">
@@ -134,6 +137,7 @@
       <pre class="system-prompt-text">{{ systemPromptText }}</pre>
     </div>
   </div>
+  <div v-else class="system-prompt-header-static"><slot /></div>
 </template>
 
 <script setup lang="ts">
@@ -160,7 +164,7 @@ interface SystemPromptDisplayData {
   skills?: SystemPromptSkill[];
 }
 
-const props = defineProps<{ message: Message }>();
+const props = defineProps<{ message?: Message }>();
 
 const isExpanded = ref(false);
 const expandedCards = reactive<Record<string, boolean>>({});
@@ -192,12 +196,12 @@ function metadataEntries(skill: SystemPromptSkill): [string, string][] {
 
 const systemPromptText = computed<string>(
   () =>
-    llmData(props.message)?.Content?.find((content: LLMContent) => content.Type === 2 && content.Text)
-      ?.Text ?? "",
+    (props.message && llmData(props.message)?.Content?.find((content: LLMContent) => content.Type === 2 && content.Text)
+      ?.Text) ?? "",
 );
 
 const displayData = computed<SystemPromptDisplayData>(() => {
-  if (!props.message.display_data) return {};
+  if (!props.message?.display_data) return {};
   try {
     return typeof props.message.display_data === "string"
       ? JSON.parse(props.message.display_data)

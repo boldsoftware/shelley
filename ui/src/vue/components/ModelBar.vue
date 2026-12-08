@@ -1,6 +1,6 @@
 <!-- Compact one-line generation metadata rendered inside the shared context card. -->
 <template>
-  <div v-if="model" class="model-bar generation-context-item">
+  <span v-if="model" class="model-bar generation-context-item">
     <span class="generation-context-icon" aria-hidden="true">🤖</span>
     <span class="generation-context-copy">
       <span class="generation-context-label">Model:</span>
@@ -15,7 +15,7 @@
         <span class="model-bar-reasoning">, {{ effectiveReasoning }}</span>
       </span>
     </span>
-  </div>
+  </span>
 </template>
 
 <script setup lang="ts">

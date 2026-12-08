@@ -1,0 +1,210 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "The model and system prompt share one expandable context card with vertically stacked metadata rows. The window starts 1000x800. \"The card\" is '[data-testid=\"generation-context\"]'; \"the model bar\" is the card's descendant '.model-bar', nested inside '.system-prompt-header'. window.__promptButton() is the card's button whose name contains \"System Prompt:\"; window.__promptRow() is its system-prompt metadata row, not the model row; window.__promptText() is the button's innerText with collapsed whitespace.\n1. Navigate to /c/{{SLUG}} and wait for data-testid \"message-input\" to be visible (allow 30s).\n2. The card, model bar and prompt button should be visible. There must be exactly one '[data-testid=\"generation-context\"] \u003e .system-prompt-view'.\n3. Eval /System Prompt:\\s*\\d+ tools?,\\s*\\d+ skills? Expand/.test(window.__promptText()) must return true. The button's accessible name must contain \"Expand\".\n4. The model bar should contain \"Model:\" and must not contain \"Reasoning\".\n5. Eval (() =\u003e { const cs = getComputedStyle(window.__promptButton()); return cs.boxShadow + ' ' + cs.borderLeftWidth; })(): exactly \"none 0px\".\n6. Make the model name very long in one eval: document.querySelector('[data-testid=\"generation-context\"] .model-bar-name').textContent = 'a-very-long-custom-model-name-'.repeat(12).\n7. Eval (() =\u003e { const card = window.__card().getBoundingClientRect(); const p = window.__promptButton().getBoundingClientRect(); return p.width \u003e 200 \u0026\u0026 p.right \u003c= card.right + 1; })(): true.\n8. The long name ellipsizes: eval (() =\u003e { const e = document.querySelector('[data-testid=\"generation-context\"] .model-bar-name'); return e.scrollWidth \u003e e.clientWidth; })(): true.\n9. The reasoning suffix stays fully visible: eval (() =\u003e { const el = document.querySelector('[data-testid=\"generation-context\"] .model-bar-reasoning'); const range = document.createRange(); range.selectNodeContents(el); const r = range.getBoundingClientRect(); const y = r.top + r.height / 2; return JSON.stringify([r.left + 1, r.right - 1].map((x) =\u003e document.elementFromPoint(x, y) === el)); })(): exactly \"[true,true]\".\n10. Model and prompt rows are stacked and left-aligned: eval (() =\u003e { const m = window.__card().querySelector('.model-bar').getBoundingClientRect(); const p = window.__promptRow().getBoundingClientRect(); return p.top \u003e= m.bottom - 1 \u0026\u0026 Math.abs(m.left - p.left) \u003c 1; })(): true.\n11. Set the viewport to 540x800. The prompt button should remain visible.\n12. Record in one eval: window.__skills = Number(window.__promptText().match(/(\\d+) skills?/)[1]); window.__tools = Number(window.__promptText().match(/(\\d+) tools?/)[1]). Eval window.__skills \u003e 0 \u0026\u0026 window.__tools \u003e 0: true.\n13. Click the prompt button. Eval /System Prompt:\\s*\\d+ tools?,\\s*\\d+ skills? Collapse/.test(window.__promptText()) until true, and check its accessible name contains \"Collapse\".\n14. The card's '.system-prompt-content' should be visible. Eval window.__card().querySelectorAll('.system-prompt-skill-item').length === window.__skills \u0026\u0026 window.__card().querySelectorAll('.system-prompt-tool-item').length === window.__tools: true.\n15. Find the '.system-prompt-skill-item' whose '.system-prompt-card-name' is exactly \"commit-highlights\". Click its '.system-prompt-card-summary'. Its '.system-prompt-card-detail' should be visible, contain \"Source\", and its first code element should contain \"SKILL.md\".\n16. Click the first '.system-prompt-tool-item' card's '.system-prompt-card-summary'. Its '.system-prompt-card-detail' should be visible, contain \"Source\", and its first code element should contain \"claudetool/\".\n17. The two metadata rows draw no surface: eval JSON.stringify([window.__card().querySelector('.model-bar'), window.__promptRow()].map((e) =\u003e { const s = getComputedStyle(e); return [s.backgroundColor, s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth].join(' '); })) must return exactly \"[\\\"rgba(0, 0, 0, 0) 0px 0px 0px 0px\\\",\\\"rgba(0, 0, 0, 0) 0px 0px 0px 0px\\\"]\".",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/c/{{SLUG}}"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid=\"message-input\"]",
+      "timeout": "30s"
+    },
+    {
+      "action": "eval",
+      "expression": "window.__card = () =\u003e document.querySelector('[data-testid=\"generation-context\"]'); window.__promptButton = () =\u003e document.querySelector('[data-testid=\"generation-context\"] .system-prompt-header'); window.__promptRow = () =\u003e document.querySelector('[data-testid=\"generation-context\"] [data-testid=\"system-prompt-metadata\"]'); window.__promptText = () =\u003e window.__promptButton().innerText.replace(/\\s+/g,' ').trim(); 'ok'",
+      "expect": "ok"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-testid=\"generation-context\"]"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-testid=\"generation-context\"] .model-bar"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-testid=\"generation-context\"] .system-prompt-header"
+    },
+    {
+      "action": "assert_count",
+      "selector": "[data-testid=\"generation-context\"] \u003e .system-prompt-view",
+      "count": 1
+    },
+    {
+      "action": "eval",
+      "expression": "/System Prompt:\\s*\\d+ tools?,\\s*\\d+ skills? Expand/.test(window.__promptText())",
+      "expect": "true"
+    },
+    {
+      "action": "eval",
+      "expression": "window.__promptButton().textContent.includes('Expand')",
+      "expect": "true"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": "[data-testid=\"generation-context\"] .model-bar",
+      "text": "Model:"
+    },
+    {
+      "action": "assert_text_not_contains",
+      "selector": "[data-testid=\"generation-context\"] .model-bar",
+      "text": "Reasoning"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const cs = getComputedStyle(window.__promptButton()); return cs.boxShadow + ' ' + cs.borderLeftWidth; })()",
+      "expect": "none 0px"
+    },
+    {
+      "action": "eval",
+      "expression": "document.querySelector('[data-testid=\"generation-context\"] .model-bar-name').textContent = 'a-very-long-custom-model-name-'.repeat(12); 'done'",
+      "expect": "done"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const card = window.__card().getBoundingClientRect(); const p = window.__promptButton().getBoundingClientRect(); return p.width \u003e 200 \u0026\u0026 p.right \u003c= card.right + 1; })()",
+      "expect": "true"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const e = document.querySelector('[data-testid=\"generation-context\"] .model-bar-name'); return e.scrollWidth \u003e e.clientWidth; })()",
+      "expect": "true"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const el = document.querySelector('[data-testid=\"generation-context\"] .model-bar-reasoning'); const range = document.createRange(); range.selectNodeContents(el); const r = range.getBoundingClientRect(); const y = r.top + r.height / 2; return JSON.stringify([r.left + 1, r.right - 1].map((x) =\u003e document.elementFromPoint(x, y) === el)); })()",
+      "expect": "[true,true]"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const m = window.__card().querySelector('.model-bar').getBoundingClientRect(); const p = window.__promptRow().getBoundingClientRect(); return p.top \u003e= m.bottom - 1 \u0026\u0026 Math.abs(m.left - p.left) \u003c 1; })()",
+      "expect": "true"
+    },
+    {
+      "action": "set_viewport",
+      "width": 540,
+      "height": 800
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-testid=\"generation-context\"] .system-prompt-header"
+    },
+    {
+      "action": "eval",
+      "expression": "window.__skills = Number(window.__promptText().match(/(\\d+) skills?/)[1]); window.__tools = Number(window.__promptText().match(/(\\d+) tools?/)[1]); 'done'",
+      "expect": "done"
+    },
+    {
+      "action": "eval",
+      "expression": "window.__skills \u003e 0 \u0026\u0026 window.__tools \u003e 0",
+      "expect": "true"
+    },
+    {
+      "action": "click",
+      "selector": "[data-testid=\"generation-context\"] .system-prompt-header"
+    },
+    {
+      "action": "retry",
+      "steps": [
+        {
+          "action": "eval",
+          "expression": "/System Prompt:\\s*\\d+ tools?,\\s*\\d+ skills? Collapse/.test(window.__promptText())",
+          "expect": "true"
+        }
+      ],
+      "timeout": "10s"
+    },
+    {
+      "action": "eval",
+      "expression": "window.__promptButton().textContent.includes('Collapse')",
+      "expect": "true"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-testid=\"generation-context\"] .system-prompt-content"
+    },
+    {
+      "action": "eval",
+      "expression": "window.__card().querySelectorAll('.system-prompt-skill-item').length === window.__skills \u0026\u0026 window.__card().querySelectorAll('.system-prompt-tool-item').length === window.__tools",
+      "expect": "true"
+    },
+    {
+      "action": "click",
+      "within": {
+        "selector": ".system-prompt-skill-item",
+        "has": {
+          "selector": ".system-prompt-card-name",
+          "has_text": "commit-highlights",
+          "exact": true
+        }
+      },
+      "selector": ".system-prompt-card-summary"
+    },
+    {
+      "action": "assert_visible",
+      "within": {
+        "selector": ".system-prompt-skill-item",
+        "has": {
+          "selector": ".system-prompt-card-name",
+          "has_text": "commit-highlights",
+          "exact": true
+        }
+      },
+      "selector": ".system-prompt-card-detail"
+    },
+    {
+      "action": "assert_text_contains",
+      "within": {
+        "selector": ".system-prompt-skill-item",
+        "has": {
+          "selector": ".system-prompt-card-name",
+          "has_text": "commit-highlights",
+          "exact": true
+        }
+      },
+      "selector": ".system-prompt-card-detail",
+      "text": "Source"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const skill = Array.from(document.querySelectorAll('.system-prompt-skill-item')).find(el =\u003e el.querySelector('.system-prompt-card-name')?.textContent === 'commit-highlights'); const detail = skill?.querySelector('.system-prompt-card-detail'); return detail?.querySelector('code')?.textContent?.includes('SKILL.md'); })()",
+      "expect": "true"
+    },
+    {
+      "action": "click",
+      "selector": ".system-prompt-tool-item:first-of-type .system-prompt-card-summary"
+    },
+    {
+      "action": "assert_visible",
+      "selector": ".system-prompt-tool-item .system-prompt-card-detail"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": ".system-prompt-tool-item .system-prompt-card-detail",
+      "text": "Source"
+    },
+    {
+      "action": "eval",
+      "expression": "document.querySelector('.system-prompt-tool-item .system-prompt-card-detail code').textContent.includes('claudetool/')",
+      "expect": "true"
+    },
+    {
+      "action": "eval",
+      "expression": "JSON.stringify([window.__card().querySelector('.model-bar'), window.__promptRow()].map((e) =\u003e { const s = getComputedStyle(e); return [s.backgroundColor, s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth].join(' '); }))",
+      "expect": "[\"rgba(0, 0, 0, 0) 0px 0px 0px 0px\",\"rgba(0, 0, 0, 0) 0px 0px 0px 0px\"]"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-08T05:01:56.311047319Z",
+    "hostname": "exedevwork",
+    "model": "anthropic/claude-sonnet-4.6",
+    "input_tokens": 358340,
+    "output_tokens": 10583,
+    "estimated_cost_usd": 0.33777465,
+    "mode": "generated"
+  }
+}

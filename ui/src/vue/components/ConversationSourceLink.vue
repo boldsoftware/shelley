@@ -10,7 +10,7 @@
     @click="open"
     >{{ slug }}</a
   >
-  <span v-if="profile" class="sender-profile msg-modelchange-chip msg-modelchange-to">+{{ profile }}</span>
+  <span v-if="profile && profile !== 'Default'" class="sender-profile msg-modelchange-chip msg-modelchange-to">+{{ profile }}</span>
 </template>
 
 <script setup lang="ts">

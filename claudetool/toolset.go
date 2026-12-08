@@ -318,9 +318,10 @@ func NewToolSet(ctx context.Context, cfg ToolSetConfig) *ToolSet {
 
 	// Add subagent tool if configured and depth limit not reached.
 	// MaxSubagentDepth of 0 means no limit; otherwise, only add if depth < max.
+	var subagentTool *SubagentTool
 	canSpawnSubagents := cfg.SubagentRunner != nil && cfg.ParentConversationID != ""
 	if canSpawnSubagents && (cfg.MaxSubagentDepth == 0 || cfg.SubagentDepth < cfg.MaxSubagentDepth) {
-		subagentTool := &SubagentTool{
+		subagentTool = &SubagentTool{
 			ParentConversationID: cfg.ParentConversationID,
 			WorkingDir:           wd,
 			Runner:               cfg.SubagentRunner,
@@ -330,7 +331,6 @@ func NewToolSet(ctx context.Context, cfg ToolSetConfig) *ToolSet {
 			ToolOverrides:        cfg.ToolOverrides,
 			DBPath:               cfg.DBPath,
 		}
-		tools = append(tools, subagentTool.Tool())
 	}
 
 	if cfg.InPlaceCompactor != nil {
@@ -393,6 +393,19 @@ func NewToolSet(ctx context.Context, cfg ToolSetConfig) *ToolSet {
 		if svc, err := cfg.LLMProvider.GetService(cfg.ModelID); err == nil {
 			tools = append(tools, serverSideTools(svc)...)
 		}
+	}
+
+	// The subagent description lists the tools a profile's child could get, so it comes last.
+	if subagentTool != nil {
+		for _, t := range tools {
+			if !topLevelOnlyTool(t.Name) {
+				subagentTool.childToolNames = append(subagentTool.childToolNames, t.Name)
+			}
+		}
+		if cfg.MaxSubagentDepth == 0 || cfg.SubagentDepth+1 < cfg.MaxSubagentDepth {
+			subagentTool.childToolNames = append(subagentTool.childToolNames, subagentName)
+		}
+		tools = append(tools, subagentTool.Tool())
 	}
 
 	tools = FilterTools(tools, cfg.ToolOverrides, cfg.DisableAllTools)

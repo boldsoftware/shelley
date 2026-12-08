@@ -111,12 +111,11 @@ const expandable = computed(
   max-width: 100%;
 }
 .conversation-message-card-line:has(.sender-profile) > .tool-tag { display: none; }
-.conversation-message-card-line:has(.sender-profile) > .conversation-message-card-headline { flex-basis: 100%; }
 .conversation-message-card-headline {
-  flex: 1 1 12rem;
+  flex: 1 1 17rem;
   min-width: 0;
 }
-@media (max-width: 640px) {
+@media (max-width: 700px) {
   .conversation-message-card-headline {
     flex-basis: 100%;
   }

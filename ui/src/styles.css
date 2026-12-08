@@ -11926,7 +11926,7 @@ kbd {
   color: var(--text-secondary);
 }
 
-/* Model and prompt metadata share one line; expanded details span the card below it. */
+/* Shared model, profile and system prompt banner. */
 .generation-context {
   display: grid;
   grid-template-columns: fit-content(45%) minmax(12rem, 1fr);
@@ -11959,7 +11959,7 @@ kbd {
 }
 
 .generation-context-icon {
-  display: var(--context-icon-display, grid);
+  display: grid;
   place-items: center;
   width: 2rem;
   height: 2rem;
@@ -12084,15 +12084,13 @@ kbd {
   }
 }
 
-.generation-context-profiled {
-  --context-icon-display: none;
+.generation-context {
   display: flex;
   flex-direction: column;
-  padding: 0.4rem 0.75rem;
   gap: 0;
 }
 
-.generation-context-profiled .generation-context-item {
+.generation-context .generation-context-item {
   width: 100%;
   max-width: none;
   min-height: 1.8rem;
@@ -12100,7 +12098,7 @@ kbd {
   gap: 0.5rem;
 }
 
-.generation-context-profiled .generation-context-copy {
+.generation-context .generation-context-copy {
   display: grid;
   grid-template-columns: 6.4rem minmax(0, 1fr);
   align-items: center;
@@ -12108,7 +12106,7 @@ kbd {
   flex: 1;
 }
 
-.generation-context-profiled .generation-context-label {
+.generation-context .generation-context-label {
   position: static;
   clip: auto;
   width: auto;
@@ -12119,12 +12117,12 @@ kbd {
   color: var(--text-secondary);
 }
 
-.generation-context-profiled .generation-context-value {
+.generation-context .generation-context-value {
   font-size: var(--font-size-13);
   line-height: 1.4;
 }
 
-.generation-context-profiled .msg-modelchange-chip {
+.generation-context .msg-modelchange-chip {
   justify-self: start;
   max-width: 100%;
   white-space: normal;
@@ -12146,8 +12144,17 @@ kbd {
   cursor: pointer;
 }
 
+.system-prompt-header,
+.system-prompt-header-static {
+  position: relative;
+  padding: 0.4rem 2.75rem 0.4rem 0.75rem;
+}
+
 .system-prompt-header .tool-toggle {
-  margin-left: auto;
+  position: absolute;
+  right: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
 }
 
 .system-prompt-header:hover {
@@ -14765,6 +14772,41 @@ kbd {
 }
 
 /* SubagentTool styles */
+.dark
+  :is(.generation-context, .subagent-summary, .conversation-message-card-summary)
+  .msg-modelchange-to,
+.dark .sender-profile.msg-modelchange-to,
+.dark .subagent-profile-badge {
+  background: transparent;
+  color: var(--link-color);
+  border-color: currentColor;
+}
+.subagent-body > .tool-command,
+.conversation-message-card-summary .conversation-message-card-headline {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-13);
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+:is(.subagent-summary, .conversation-message-card-summary) .msg-modelchange-chip {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-11);
+  font-weight: 500;
+  line-height: 1.25;
+  padding: 0.08em 0.5em;
+  white-space: nowrap;
+}
+@media (max-width: 700px) {
+  .tool-header:has(.subagent-summary, .conversation-message-card-summary) {
+    padding: 0.5rem 0.75rem;
+  }
+  :is(.subagent-summary, .conversation-message-card-summary)
+    :is(.subagent-tool-slug, .conversation-message-card-slug) {
+    font-size: var(--font-size-13);
+    line-height: 1.35;
+  }
+}
 .subagent-link {
   color: var(--link-color);
   text-decoration: underline;

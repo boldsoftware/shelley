@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,18 @@ import (
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/llm"
 )
+
+func TestProfileSnippet(t *testing.T) {
+	for _, cluster := range []string{"界", "e\u0301", "👩🏽‍💻", "🇯🇵"} {
+		full := strings.Repeat(cluster, 160)
+		if got := profileSnippet("\r\n　" + full + "\u2028second"); got != full {
+			t.Errorf("exact limit for %q: %q", cluster, got)
+		}
+		if got := profileSnippet(full + cluster); got != strings.Repeat(cluster, 159)+"…" {
+			t.Errorf("truncation for %q: %q", cluster, got)
+		}
+	}
+}
 
 // Exercise the actual advertised tool and inspect the child's first request,
 // not just the stored settings. Profile tool restrictions must never replace
@@ -38,13 +51,11 @@ func TestSubagentProfileSnapshotAndPermissions(t *testing.T) {
 			t.Cleanup(func() { stopActiveConversationLoops(e.srv) })
 			profile := "Audit"
 			instructions := "AUDIT SNAPSHOT MARKER"
-			useWhen := "inspect changes carefully"
 			if tc.limited {
 				profile = "ExperimentReviewer"
 				instructions = "Read the supplied report. State what was observed, what conclusion that supports, and the most important unanswered question. Tie each conclusion to a specific observation."
-				useWhen = "An experiment has finished and you need to decide what its results establish or what to test next."
 			}
-			profileBody := map[string]any{"name": profile, "use_when": useWhen, "system_prompt": instructions + "\ncwd={{.WorkingDirectory}}"}
+			profileBody := map[string]any{"name": profile, "system_prompt": instructions + "\ncwd={{.WorkingDirectory}}"}
 			if tc.limited {
 				profileBody["tools_default_off"] = true
 				profileBody["tool_overrides"] = map[string]string{"compact_in_place": "off"}
@@ -53,7 +64,7 @@ func TestSubagentProfileSnapshotAndPermissions(t *testing.T) {
 			}
 			profileJSON, _ := json.Marshal(profileBody)
 			e.want(201, "POST", "/api/profiles", string(profileJSON))
-			e.want(201, "POST", "/api/profiles", `{"name":"Restricted","use_when":"restrict tools","tools_default_off":true,"tool_overrides":{"subagent":"on"}}`)
+			e.want(201, "POST", "/api/profiles", `{"name":"Restricted","tools_default_off":true,"tool_overrides":{"subagent":"on"}}`)
 			message := "echo: parent turn"
 			if tc.restricted {
 				message = "+Restricted echo: parent turn"
@@ -79,9 +90,12 @@ func TestSubagentProfileSnapshotAndPermissions(t *testing.T) {
 			if tool == nil {
 				t.Fatal("parent turn lacks subagent tool")
 			}
-			if !strings.Contains(tool.Description, profile) || !strings.Contains(tool.Description, useWhen) || !strings.Contains(string(tool.InputSchema), `"profile"`) {
+			entry := "\n" + profile + "\n  - Description: " + profileSnippet(instructions) + "\n  - Tools available: "
+			_, listed, ok := strings.Cut(tool.Description, entry)
+			if !ok || !strings.Contains(string(tool.InputSchema), `"profile"`) {
 				t.Fatalf("profile not advertised: %s %s", tool.Description, tool.InputSchema)
 			}
+			listed, _, _ = strings.Cut(listed, "\n")
 			if out := tool.Run(t.Context(), json.RawMessage(`{"slug":"invalid","prompt":"work","profile":"missing"}`)); out.Error == nil {
 				t.Fatal("unknown profile accepted")
 			}
@@ -101,8 +115,9 @@ func TestSubagentProfileSnapshotAndPermissions(t *testing.T) {
 				params["model"], params["reasoning"] = "model-a", "low"
 			}
 			input, _ := json.Marshal(params)
-			if out := tool.Run(t.Context(), input); out.Error != nil {
-				t.Fatalf("delegate: %v", out.Error)
+			delegated := tool.Run(t.Context(), input)
+			if delegated.Error != nil {
+				t.Fatalf("delegate: %v", delegated.Error)
 			}
 			children, err := e.database.GetSubagents(t.Context(), parent.ConversationID)
 			if err != nil || len(children) != 1 {
@@ -125,11 +140,26 @@ func TestSubagentProfileSnapshotAndPermissions(t *testing.T) {
 			if tc.limited && len(call.request.Tools) != 1 {
 				t.Fatalf("restricted child tools = %v, want only message_parent", call.request.Tools)
 			}
+			if !tc.noProfile {
+				var got []string
+				for _, requested := range call.request.Tools {
+					got = append(got, requested.Name)
+				}
+				want := strings.Split(listed, ", ")
+				slices.Sort(got)
+				slices.Sort(want)
+				if !slices.Equal(got, want) {
+					t.Fatalf("advertised child tools %v, child got %v", want, got)
+				}
+			}
 			wantModel, wantThinking := "model-b", llm.ThinkingLevelHigh
 			if tc.limited || tc.noProfile {
 				wantModel, wantThinking = "model-a", llm.ThinkingLevelDefault
 			} else if tc.explicit {
 				wantModel, wantThinking = "model-a", llm.ThinkingLevelLow
+			}
+			if got := delegated.Display.(claudetool.SubagentDisplayData).Model; got != wantModel {
+				t.Fatalf("displayed model = %q, want %q", got, wantModel)
 			}
 			if call.request.ThinkingLevel != wantThinking {
 				t.Fatalf("thinking=%v", call.request.ThinkingLevel)
@@ -144,7 +174,7 @@ func TestSubagentProfileSnapshotAndPermissions(t *testing.T) {
 			if db.ParseConversationOptions(conv.ConversationOptions).Kind != "" {
 				t.Fatalf("profile changed child kind: %s", conv.ConversationOptions)
 			}
-			e.want(200, "PUT", "/api/profiles/"+profile, `{"model":"model-a","thinking_level":"low","use_when":"changed","system_prompt":"EDITED MARKER"}`)
+			e.want(200, "PUT", "/api/profiles/"+profile, `{"model":"model-a","thinking_level":"low","system_prompt":"EDITED MARKER"}`)
 			call.Release()
 			manager, err := e.srv.getOrCreateConversationManager(t.Context(), child.ConversationID, "")
 			if err != nil {

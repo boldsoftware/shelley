@@ -4,6 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
+
+	"github.com/rivo/uniseg"
 
 	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
@@ -35,11 +38,29 @@ func (r *SubagentRunner) SubagentProfiles(ctx context.Context) ([]claudetool.Sub
 		if err != nil {
 			return nil, err
 		}
-		if p.UseWhen != "" {
-			out = append(out, claudetool.SubagentProfile{Name: p.Name, UseWhen: p.UseWhen})
-		}
+		out = append(out, claudetool.SubagentProfile{Name: p.Name, Snippet: profileSnippet(p.SystemPrompt), ToolOverrides: p.ToolOverrides, ToolsDefaultOff: p.ToolsDefaultOff})
 	}
 	return out, nil
+}
+
+// profileSnippet is the first nonblank line of a profile's prompt, at most 160 graphemes.
+func profileSnippet(prompt string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(prompt), "\n")
+	if i := strings.IndexAny(line, "\r\u0085\u2028\u2029"); i >= 0 {
+		line = line[:i]
+	}
+	line = strings.TrimSpace(line)
+	g := uniseg.NewGraphemes(line)
+	for i := 1; g.Next(); i++ {
+		if i == 160 {
+			start, _ := g.Positions()
+			if g.Next() {
+				return line[:start] + "…"
+			}
+			break
+		}
+	}
+	return line
 }
 
 func (r *SubagentRunner) PrepareSubagent(ctx context.Context, slug, parentID, cwd, name string, toolsDefaultOff bool, overrides map[string]string) (string, string, string, string, bool, error) {
@@ -60,9 +81,6 @@ func (r *SubagentRunner) PrepareSubagent(ctx context.Context, slug, parentID, cw
 			profile, err = profileFromRow(row)
 			if err != nil {
 				return err
-			}
-			if profile.UseWhen == "" {
-				return fmt.Errorf("subagent profile %q has no use_when", name)
 			}
 			if problem := profile.Settings.validate(s.getModelList(), profile.Model != ""); problem != "" {
 				return fmt.Errorf("subagent profile %q: %s", name, problem)
@@ -222,6 +240,7 @@ func (r *SubagentRunner) RunSubagent(ctx context.Context, conversationID, prompt
 	if _, err := manager.AcceptUserMessage(ctx, llmService, modelID, userMessage); err != nil {
 		return "", fmt.Errorf("failed to accept user message: %w", err)
 	}
+	claudetool.SetSubagentDispatchModel(ctx, modelID)
 	return "message sent; a busy subagent takes it right after its current tool call. It works in the background and reports back with message_parent.", nil
 }
 
