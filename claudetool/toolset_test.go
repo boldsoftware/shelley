@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,6 +46,94 @@ func (m *mockLLMProvider) GetWorkhorseService(modelID string) (llm.Service, erro
 }
 
 func (m *mockService) SupportsImages() bool { return true }
+
+type specialistModelProvider struct{ mockLLMProvider }
+
+func (specialistModelProvider) GetService(modelID string) (llm.Service, error) {
+	if modelID == "codex" {
+		return &rawPatchService{}, nil
+	}
+	return &specialistModelService{capable: modelID == "specialist"}, nil
+}
+
+type specialistModelService struct {
+	mockService
+	capable bool
+}
+
+func (specialistModelService) Provider() string                    { return "openai" }
+func (s specialistModelService) SupportsImages() bool              { return s.capable }
+func (s specialistModelService) SupportsServerSideWebSearch() bool { return s.capable }
+
+func TestSubagentCatalogUsesChildModelCapabilities(t *testing.T) {
+	runner := &mockSubagentRunner{profiles: []SubagentProfile{
+		{Name: "Specialist", ModelID: "specialist"},
+		{Name: "Inherited", ModelID: "parent"},
+		{Name: "OptedOut", ModelID: "specialist", ToolOverrides: map[string]string{"web_search": "off", "read_image": "off"}},
+	}}
+	ts := NewToolSet(t.Context(), ToolSetConfig{
+		LLMProvider: &specialistModelProvider{}, ModelID: "parent", EnableBrowser: true,
+		ParentConversationID: "parent", SubagentRunner: runner, MaxSubagentDepth: 1,
+		DisableAllTools: true, ToolOverrides: map[string]string{"subagent": "on"},
+	})
+	t.Cleanup(ts.Cleanup)
+	tools := ts.ToolsForTurn(t.Context())
+	if len(tools) != 1 || tools[0].Name != "subagent" {
+		t.Fatalf("parent tools = %v, want only subagent", tools)
+	}
+	for _, profile := range runner.profiles {
+		_, entry, ok := strings.Cut(tools[0].Description, "\n"+profile.Name+"\n  - Tools available: ")
+		if !ok {
+			t.Fatalf("missing profile %s", profile.Name)
+		}
+		entry, _, _ = strings.Cut(entry, "\n")
+		for _, tool := range []string{"web_search", "read_image"} {
+			if got, want := strings.Contains(entry, tool), profile.Name == "Specialist"; got != want {
+				t.Errorf("%s: presence of %s = %v, want %v (%s)", profile.Name, tool, got, want, entry)
+			}
+		}
+		if !strings.Contains(entry, "message_parent") || strings.Contains(entry, "subagent") {
+			t.Errorf("%s: wrong child-only or nesting tools: %s", profile.Name, entry)
+		}
+	}
+}
+
+func TestSubagentCatalogUsesChildPatchName(t *testing.T) {
+	for _, tc := range []struct {
+		name, parent, child, want string
+		vm                        VM
+		patchOff                  bool
+	}{
+		{name: "native child", parent: "plain", child: "codex", want: ApplyPatchName},
+		{name: "structured child", parent: "codex", child: "plain", want: PatchName},
+		{name: "VM child", parent: "plain", child: "codex", want: PatchName, vm: localVM{}},
+		{name: "disabled", parent: "plain", child: "codex", patchOff: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			profile := SubagentProfile{Name: "Specialist", ModelID: tc.child}
+			if tc.patchOff {
+				profile.ToolOverrides = map[string]string{PatchName: "off"}
+			}
+			ts := NewToolSet(t.Context(), ToolSetConfig{
+				LLMProvider: &specialistModelProvider{}, ModelID: tc.parent, VM: tc.vm,
+				ParentConversationID: "parent", SubagentRunner: &mockSubagentRunner{profiles: []SubagentProfile{profile}},
+				DisableAllTools: true, ToolOverrides: map[string]string{subagentName: "on"},
+			})
+			t.Cleanup(ts.Cleanup)
+			desc := ts.ToolsForTurn(t.Context())[0].Description
+			_, entry, ok := strings.Cut(desc, "\nSpecialist\n  - Tools available: ")
+			if !ok {
+				t.Fatal("missing specialist entry")
+			}
+			names := strings.Split(entry, ", ")
+			for _, name := range []string{PatchName, ApplyPatchName} {
+				if slices.Contains(names, name) != (name == tc.want) {
+					t.Fatalf("catalog tools = %v, want patch tool %q", names, tc.want)
+				}
+			}
+		})
+	}
+}
 
 func TestNewToolSet_DefaultWorkingDir(t *testing.T) {
 	provider := &mockLLMProvider{}

@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -95,25 +94,24 @@ func TestSubagentReuseRequiresSameParentToolPolicy(t *testing.T) {
 }
 
 // Exercise the actual advertised tool and inspect the child's first request,
-// not just the stored settings. Profile tool restrictions must never replace
-// those of the parent turn that delegated the work.
+// not just the stored settings. Named children use the profile's tool policy.
 func TestSubagentProfileSnapshotAndPermissions(t *testing.T) {
 	for _, tc := range []struct {
-		name        string
-		restricted  bool
-		explicit    bool
-		limited     bool
-		defaultOff  bool
-		parentOff   bool
-		denyCompact bool
-		noProfile   bool
+		name                string
+		restricted          bool
+		explicit            bool
+		limited             bool
+		defaultOff          bool
+		parentOff           bool
+		parentDeniesCompact bool
+		noProfile           bool
 	}{
 		{name: "ordinary"},
 		{name: "restricted profile turn", restricted: true},
 		{name: "explicit overrides", explicit: true},
 		{name: "restricted child profile", limited: true},
 		{name: "default-off profile keeps compaction", defaultOff: true, parentOff: true},
-		{name: "parent can deny compaction", defaultOff: true, parentOff: true, denyCompact: true},
+		{name: "named compaction ignores parent opt-out", defaultOff: true, parentOff: true, parentDeniesCompact: true},
 		{name: "ordinary delegation without profile", noProfile: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -149,7 +147,7 @@ func TestSubagentProfileSnapshotAndPermissions(t *testing.T) {
 			bodyValues := map[string]any{"message": message, "cwd": t.TempDir()}
 			if tc.parentOff {
 				parentTools := map[string]string{"subagent": "on"}
-				if tc.denyCompact {
+				if tc.parentDeniesCompact {
 					parentTools[claudetool.CompactInPlaceName] = "off"
 				}
 				bodyValues["conversation_options"] = map[string]any{
@@ -222,14 +220,14 @@ func TestSubagentProfileSnapshotAndPermissions(t *testing.T) {
 			if !messagesMention(call.request.Messages, reportText) {
 				t.Fatal("child first request lacks supplied evidence")
 			}
-			if got, want := requestHasTool(call.request, "bash"), !tc.restricted && !tc.limited && !tc.defaultOff; got != want {
+			if got, want := requestHasTool(call.request, "bash"), !tc.limited && !tc.defaultOff; got != want {
 				t.Fatalf("child bash=%v, want %v", got, want)
 			}
 			if tc.limited && len(call.request.Tools) != 1 {
 				t.Fatalf("restricted child tools = %v, want only message_parent", call.request.Tools)
 			}
-			if tc.defaultOff && requestHasTool(call.request, claudetool.CompactInPlaceName) == tc.denyCompact {
-				t.Fatalf("default-off profile: compaction should be enabled = %v", !tc.denyCompact)
+			if tc.defaultOff && !requestHasTool(call.request, claudetool.CompactInPlaceName) {
+				t.Fatal("default-off profile should keep compaction")
 			}
 			if !tc.noProfile {
 				var got []string
@@ -292,16 +290,7 @@ func TestSubagentProfileSnapshotAndPermissions(t *testing.T) {
 				return
 			}
 			e.want(204, "DELETE", "/api/profiles/"+profile, "")
-			if tc.limited {
-				saved := db.ParseConversationOptions(conv.ConversationOptions).SubagentParentToolPolicy
-				overrides := map[string]string{}
-				maps.Copy(overrides, saved.Overrides)
-				overrides["bash"] = "off"
-				id, _, _, _, _, err := NewSubagentRunner(e.srv).PrepareSubagent(t.Context(), "review", parent.ConversationID, *parent.Cwd, "", saved.DefaultOff, overrides)
-				if err != nil || id != child.ConversationID {
-					t.Fatalf("revoking a tool the child already cannot use should reuse %s, got %s: %v", child.ConversationID, id, err)
-				}
-			}
+
 			switched, _ := json.Marshal(map[string]string{"slug": "review", "prompt": "switch", "profile": "Restricted"})
 			if out := tool.Run(t.Context(), switched); out.Error == nil || !strings.Contains(out.Error.Error(), "profile") {
 				t.Fatalf("existing child profile switch: %v", out.Error)

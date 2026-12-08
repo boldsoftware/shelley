@@ -33,7 +33,7 @@ func profileToolConfig(p Profile) claudetool.ToolSetConfig {
 	return cfg
 }
 
-func (r *SubagentRunner) SubagentProfiles(ctx context.Context) ([]claudetool.SubagentProfile, error) {
+func (r *SubagentRunner) SubagentProfiles(ctx context.Context, parentID string) ([]claudetool.SubagentProfile, error) {
 	var rows []generated.Profile
 	if err := r.server.db.Queries(ctx, func(q *generated.Queries) (err error) {
 		rows, err = q.ListProfiles(ctx)
@@ -42,13 +42,24 @@ func (r *SubagentRunner) SubagentProfiles(ctx context.Context) ([]claudetool.Sub
 		return nil, err
 	}
 	var out []claudetool.SubagentProfile
+	var inheritedModel string
 	for _, row := range rows {
 		p, err := profileFromRow(row)
 		if err != nil {
 			return nil, err
 		}
 		cfg := profileToolConfig(p)
-		out = append(out, claudetool.SubagentProfile{Name: p.Name, Snippet: profileSnippet(p.SystemPrompt), ToolOverrides: cfg.ToolOverrides, ToolsDefaultOff: cfg.DisableAllTools})
+		model := p.Model
+		if model == "" {
+			if inheritedModel == "" {
+				inheritedModel, err = r.server.newSubagentModel(ctx, &parentID)
+				if err != nil {
+					return nil, err
+				}
+			}
+			model = inheritedModel
+		}
+		out = append(out, claudetool.SubagentProfile{Name: p.Name, Snippet: profileSnippet(p.SystemPrompt), ModelID: model, ToolOverrides: cfg.ToolOverrides, ToolsDefaultOff: cfg.DisableAllTools})
 	}
 	return out, nil
 }
@@ -81,7 +92,7 @@ func (r *SubagentRunner) PrepareSubagent(ctx context.Context, slug, parentID, cw
 			if name != "" && name != opts.SubagentProfile {
 				return fmt.Errorf("cannot change an existing subagent's profile")
 			}
-			if opts.Kind == "" {
+			if opts.Kind == "" && opts.SubagentProfile == "" {
 				var child claudetool.ToolSetConfig
 				applyToolOptions(&child, *opts)
 				saved := opts.SubagentParentToolPolicy
@@ -95,7 +106,6 @@ func (r *SubagentRunner) PrepareSubagent(ctx context.Context, slug, parentID, cw
 			}
 			return nil
 		}
-		opts.SubagentParentToolPolicy = &db.SubagentParentToolPolicy{DefaultOff: toolsDefaultOff, Overrides: overrides}
 		if name != "" {
 			row, err := q.GetProfile(ctx, name)
 			if err != nil {
@@ -109,29 +119,15 @@ func (r *SubagentRunner) PrepareSubagent(ctx context.Context, slug, parentID, cw
 				return fmt.Errorf("subagent profile %q: %s", name, problem)
 			}
 			profileCfg := profileToolConfig(profile)
-			combined := map[string]string{claudetool.CompactInPlaceName: ""}
-			for key := range overrides {
-				combined[key] = ""
-			}
-			for key := range profileCfg.ToolOverrides {
-				combined[key] = ""
-			}
-			for key := range combined {
-				if claudetool.IsToolEnabled(key, overrides, toolsDefaultOff) && claudetool.IsToolEnabled(key, profileCfg.ToolOverrides, profileCfg.DisableAllTools) {
-					combined[key] = "on"
-				} else {
-					combined[key] = "off"
-				}
-			}
-			overrides = combined
-			toolsDefaultOff = toolsDefaultOff || profileCfg.DisableAllTools
-		}
-		opts.ToolOverrides = overrides
-		opts.ToolsDefaultOff = toolsDefaultOff
-		opts.SubagentProfile = name
-		if name != "" {
+			opts.ToolOverrides = profileCfg.ToolOverrides
+			opts.ToolsDefaultOff = profileCfg.DisableAllTools
+			opts.SubagentProfile = name
 			opts.SystemPrompt = profile.SystemPrompt
 			opts.ThinkingLevel = profile.ThinkingLevel
+		} else {
+			opts.SubagentParentToolPolicy = &db.SubagentParentToolPolicy{DefaultOff: toolsDefaultOff, Overrides: overrides}
+			opts.ToolOverrides = overrides
+			opts.ToolsDefaultOff = toolsDefaultOff
 		}
 		return nil
 	})
@@ -282,8 +278,12 @@ func (s *Server) inheritedSubagentModel(ctx context.Context, conversationID stri
 	if conv.Model != nil && *conv.Model != "" {
 		return *conv.Model, nil
 	}
-	if conv.ParentConversationID != nil {
-		parent, err := s.db.GetConversationByID(ctx, *conv.ParentConversationID)
+	return s.newSubagentModel(ctx, conv.ParentConversationID)
+}
+
+func (s *Server) newSubagentModel(ctx context.Context, parentID *string) (string, error) {
+	if parentID != nil {
+		parent, err := s.db.GetConversationByID(ctx, *parentID)
 		if err != nil {
 			return "", err
 		}

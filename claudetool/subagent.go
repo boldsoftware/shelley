@@ -21,14 +21,14 @@ type SubagentRunner interface {
 	// (one of "off", "minimal", "low", "medium", "high", "xhigh", "max");
 	// an empty string means "use the service/conversation default".
 	RunSubagent(ctx context.Context, conversationID, prompt, modelID, reasoning string) (string, error)
-	SubagentProfiles(context.Context) ([]SubagentProfile, error)
+	SubagentProfiles(context.Context, string) ([]SubagentProfile, error)
 	PrepareSubagent(context.Context, string, string, string, string, bool, map[string]string) (string, string, string, string, bool, error)
 }
 
 type SubagentProfile struct {
-	Name, Snippet   string
-	ToolOverrides   map[string]string
-	ToolsDefaultOff bool
+	Name, Snippet, ModelID string
+	ToolOverrides          map[string]string
+	ToolsDefaultOff        bool
 }
 
 type subagentDispatchKey struct{}
@@ -86,8 +86,11 @@ type SubagentTool struct {
 	ParentReasoning string
 	ToolsDefaultOff bool
 	ToolOverrides   map[string]string
-	// childToolNames are this turn's tools a child could also register.
+	// childToolNames are tools a child could register, before profile filtering.
 	childToolNames []string
+	llmProvider    LLMServiceProvider
+	enableBrowser  bool
+	hasVM          bool
 	// DBPath is the Shelley database, named in the description's query
 	// for listing subagents.
 	DBPath    string
@@ -114,6 +117,9 @@ output-heavy work whose details should not fill your context.
 
 Use a new slug to start a subagent; reuse its slug to continue that conversation.
 A busy subagent receives the message during its current turn.
+A new subagent with a profile uses that profile's tools, which may include tools you lack.
+A new subagent without a profile inherits your tool settings.
+To continue a subagent with a profile, reuse its slug; it keeps its saved tools.
 
 The tool returns immediately; the subagent works in the background and reports
 back with messages. Its messages will wake you, so end your turn rather than
@@ -131,17 +137,17 @@ Give subagents enough context and autonomy to make good decisions and adapt as t
 Keep short context inline; put substantial context in reusable files, splitting
 out shared material. Have subagents read primary sources directly.`
 	if s.Runner != nil {
-		profiles, err := s.Runner.SubagentProfiles(ctx)
+		profiles, err := s.Runner.SubagentProfiles(ctx, s.ParentConversationID)
 		if err == nil && len(profiles) > 0 {
-			desc += "\n\nDelegate a self-contained task when a second perspective, a specialist’s instructions, or parallel work would help. Choose a profile whose instructions and tools fit the task.\n\nAvailable profiles (tools reflect this turn; model support may differ):"
+			desc += "\n\nDelegate a self-contained task when a second perspective, a specialist’s instructions, or parallel work would help. Choose a profile whose instructions and tools fit the task.\n\nAvailable profiles (tools shown for the expected model; a model override can change them):"
 			for _, p := range profiles {
 				desc += "\n" + p.Name
 				if p.Snippet != "" {
 					desc += "\n  - Description: " + p.Snippet
 				}
 				var names []string
-				for _, name := range s.childToolNames {
-					if IsToolEnabled(name, s.ToolOverrides, s.ToolsDefaultOff) && IsToolEnabled(name, p.ToolOverrides, p.ToolsDefaultOff) {
+				for _, name := range s.profileToolNames(p.ModelID) {
+					if IsToolEnabled(name, p.ToolOverrides, p.ToolsDefaultOff) {
 						names = append(names, name)
 					}
 				}
@@ -150,6 +156,31 @@ out shared material. Have subagents read primary sources directly.`
 		}
 	}
 	return desc
+}
+
+func (s *SubagentTool) profileToolNames(modelID string) []string {
+	names := append([]string(nil), s.childToolNames...)
+	var service llm.Service
+	if s.llmProvider != nil {
+		service, _ = s.llmProvider.GetService(modelID)
+	}
+	for i, name := range names {
+		if registeredToolName(name) == PatchName {
+			names[i] = patchToolName(llm.PatchProfile(service), s.hasVM)
+		}
+	}
+	if s.enableBrowser {
+		names = append(names, "browser")
+		if s.llmProvider == nil || (service != nil && service.SupportsImages()) {
+			names = append(names, "read_image")
+		}
+	}
+	if service != nil {
+		for _, tool := range serverSideTools(service) {
+			names = append(names, tool.Name)
+		}
+	}
+	return names
 }
 
 // subagentInputSchema builds the JSON schema, including model enum when models are available.

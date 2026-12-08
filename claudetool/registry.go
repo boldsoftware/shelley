@@ -22,7 +22,7 @@ var ToolRegistry = []ToolInfo{
 	{Name: "change_dir", Summary: "Change the working directory.", DefaultOn: true, SourcePath: "claudetool/changedir.go"},
 	{Name: "output_html", Summary: "Show interactive HTML/visualizations to the user.", DefaultOn: true, SourcePath: "claudetool/output_iframe.go"},
 	{Name: "output_iframe", Summary: "Show HTML/visualizations to the user (succeeded by output_html).", DefaultOn: false, SourcePath: "claudetool/output_iframe.go"},
-	{Name: "subagent", Summary: "Spawn a subagent conversation.", DefaultOn: true, SourcePath: "claudetool/subagent.go"},
+	{Name: "subagent", Summary: "Delegate work to subagents. Named subagents can use tools their parent lacks.", DefaultOn: true, SourcePath: "claudetool/subagent.go"},
 	{Name: "llm_one_shot", Summary: "One-shot prompt to another LLM.", DefaultOn: true, SourcePath: "claudetool/llm_one_shot.go"},
 	{Name: "web_search", Summary: "Search the web on supported models.", DefaultOn: true, SourcePath: "claudetool/toolset.go"},
 	{Name: "browser", Summary: "Browser automation (navigate, eval, screenshot, emulate, network, accessibility, profile).", DefaultOn: true, SourcePath: "claudetool/browse/browse.go"},

@@ -49,14 +49,15 @@ func TestSubagentToolRunHoldsSlugLock(t *testing.T) {
 
 // mockSubagentRunner implements SubagentRunner for testing.
 type mockSubagentRunner struct {
+	profiles      []SubagentProfile
 	response      string
 	err           error
 	lastModelID   string // Capture for assertions
 	lastReasoning string // Capture for assertions
 }
 
-func (m *mockSubagentRunner) SubagentProfiles(context.Context) ([]SubagentProfile, error) {
-	return nil, nil
+func (m *mockSubagentRunner) SubagentProfiles(context.Context, string) ([]SubagentProfile, error) {
+	return m.profiles, nil
 }
 
 func (m *mockSubagentRunner) PrepareSubagent(_ context.Context, slug, parent, cwd, profile string, off bool, overrides map[string]string) (string, string, string, string, bool, error) {

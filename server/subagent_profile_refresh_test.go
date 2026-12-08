@@ -4,7 +4,32 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"shelley.exe.dev/db"
 )
+
+func TestSubagentCatalogResolvesProfileModels(t *testing.T) {
+	e := newProfileEnv(t)
+	e.want(201, "POST", "/api/profiles", `{"name":"Search","model":"model-a"}`)
+	e.want(201, "POST", "/api/profiles", `{"name":"Inherit"}`)
+	ctx := t.Context()
+	model := "model-b"
+	parent, err := e.database.CreateConversation(ctx, nil, true, nil, &model, db.ConversationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles, err := NewSubagentRunner(e.srv).SubagentProfiles(ctx, parent.ConversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, profile := range profiles {
+		got[profile.Name] = profile.ModelID
+	}
+	if got["Search"] != "model-a" || got["Inherit"] != "model-b" {
+		t.Fatalf("catalog models = %v, want Search=model-a, Inherit=model-b", got)
+	}
+}
 
 func TestSubagentProfileCatalogRefreshesBetweenTurns(t *testing.T) {
 	e := newProfileEnv(t)

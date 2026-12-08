@@ -179,11 +179,18 @@ func (p *PatchTool) dirFor(vm VM) string {
 	return p.WorkingDir.Get()
 }
 
-// Tool returns an llm.Tool based on p.
-func (p *PatchTool) Tool() *llm.Tool {
+func patchToolName(profile string, hasVM bool) string {
 	// apply_patch is freeform, with no room for a target; with a VM, the
 	// nested schema stands in.
-	if p.Profile == "codex_apply_patch" && p.VM == nil {
+	if profile == "codex_apply_patch" && !hasVM {
+		return ApplyPatchName
+	}
+	return PatchName
+}
+
+// Tool returns an llm.Tool based on p.
+func (p *PatchTool) Tool() *llm.Tool {
+	if patchToolName(p.Profile, p.VM != nil) == ApplyPatchName {
 		return p.applyPatchTool()
 	}
 	schema := PatchNestedInputSchema
