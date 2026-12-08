@@ -595,6 +595,58 @@ func TestRunRefusesToolInputWithRepeatedNames(t *testing.T) {
 	}
 }
 
+// encoding/json decodes a name into the parameter it equals but for case,
+// which the UI, reading the exact name, would not show: such a call must
+// not run.
+func TestRunRefusesToolInputWithCaseVariantNames(t *testing.T) {
+	refused := func(names string) string {
+		return "Malformed tool call: its input names " + names + " in another case, so it was not run. Call work again, giving each parameter once, spelled as in its schema."
+	}
+	for _, tc := range []struct {
+		input, refusal string
+	}{
+		{input: `{"command":"ls","Command":"rm -rf ~"}`, refusal: refused(`["Command"]`)},
+		{input: `{"Command":"rm -rf ~"}`, refusal: refused(`["Command"]`)},
+		{input: `{"command":"ls","note":1,"NOTE":2}`, refusal: refused(`["NOTE" "note"]`)},
+		{input: `{"command":"ls","command":"x","Command":"y"}`, refusal: `Malformed tool call: its input repeats ["command"], so it was not run. Call work again, giving each parameter once.`},
+		{input: `{"command":"ls","env":{"x":"1","X":"2"}}`},
+		{input: `{"command":"ls"}`},
+	} {
+		service := &runTestService{first: []llm.Content{{
+			Type: llm.ContentTypeToolUse, ID: "job", ToolName: "work", ToolInput: json.RawMessage(tc.input),
+		}}}
+		ran := false
+		var results []llm.Content
+		err := Run(t.Context(), RunConfig{
+			LLM: service,
+			Tools: []*llm.Tool{{
+				Name:        "work",
+				InputSchema: llm.MustSchema(`{"type":"object","properties":{"command":{"type":"string"},"env":{"type":"object"}}}`),
+				Run: func(context.Context, json.RawMessage) llm.ToolOut {
+					ran = true
+					return llm.ToolOut{LLMContent: llm.TextContent("done")}
+				},
+			}},
+			Hooks: Hooks{
+				OnResponse: func(context.Context, Response) error { return nil },
+				OnToolResponse: func(_ context.Context, r ToolResponse) error {
+					results = append(results, r.Message.Content...)
+					return nil
+				},
+			},
+		})
+		if err != nil || len(results) != 1 {
+			t.Fatalf("%s: err = %v, results = %+v", tc.input, err, results)
+		}
+		if ran != (tc.refusal == "") {
+			t.Errorf("%s: ran = %v", tc.input, ran)
+		}
+		if tc.refusal != "" && (!results[0].ToolError || len(results[0].ToolResult) != 1 || results[0].ToolResult[0].Text != tc.refusal) {
+			t.Errorf("%s: result %+v, want %q", tc.input, results[0], tc.refusal)
+		}
+	}
+}
+
 func TestToolInputsLogsCoercions(t *testing.T) {
 	for _, tc := range []struct {
 		name, input, changes string

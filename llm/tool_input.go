@@ -44,6 +44,38 @@ func CanonicalToolInput(input json.RawMessage) (json.RawMessage, []string) {
 	return canonical, repeated
 }
 
+// CaseVariantNames lists, sorted, the top-level member names of input
+// that encoding/json would decode into a parameter of another spelling:
+// names that are not the schema's own but equal one of its properties, or
+// another member, but for case, like "Command" beside or instead of
+// "command".
+func CaseVariantNames(input, schema json.RawMessage) []string {
+	var members map[string]json.RawMessage
+	if json.Unmarshal(input, &members) != nil {
+		return nil
+	}
+	var s struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	json.Unmarshal(schema, &s) // no properties: only members are compared
+	var variants []string
+	for name := range members {
+		folds := func(names map[string]json.RawMessage) bool {
+			for other := range names {
+				if other != name && strings.EqualFold(other, name) {
+					return true
+				}
+			}
+			return false
+		}
+		if _, ok := s.Properties[name]; !ok && (folds(s.Properties) || folds(members)) {
+			variants = append(variants, name)
+		}
+	}
+	slices.Sort(variants)
+	return variants
+}
+
 type ToolInputCoercion struct {
 	Member string
 	Type   string

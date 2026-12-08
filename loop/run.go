@@ -848,16 +848,22 @@ func (l *RunConfig) executeToolCall(ctx context.Context, call llm.Content, tool 
 		}}
 	}
 
+	// encoding/json decodes a name into the parameter it equals but for
+	// case, which the UI, reading the exact name, would not show.
+	malformed := ""
 	if _, repeated := llm.CanonicalToolInput(call.ToolInput); len(repeated) > 0 {
 		l.Logger.Warn("tool input repeats names", "name", call.ToolName, "repeated", repeated)
+		malformed = fmt.Sprintf("its input repeats %q, so it was not run. Call %s again, giving each parameter once.", repeated, call.ToolName)
+	} else if variants := llm.CaseVariantNames(call.ToolInput, tool.InputSchema); len(variants) > 0 {
+		l.Logger.Warn("tool input names parameters in another case", "name", call.ToolName, "names", variants)
+		malformed = fmt.Sprintf("its input names %q in another case, so it was not run. Call %s again, giving each parameter once, spelled as in its schema.", variants, call.ToolName)
+	}
+	if malformed != "" {
 		return toolCallExecution{content: llm.Content{
-			Type:      llm.ContentTypeToolResult,
-			ToolUseID: call.ID,
-			ToolError: true,
-			ToolResult: []llm.Content{{Type: llm.ContentTypeText, Text: fmt.Sprintf(
-				"Malformed tool call: its input repeats %q, so it was not run. Call %s again, giving each parameter once.",
-				repeated, call.ToolName,
-			)}},
+			Type:       llm.ContentTypeToolResult,
+			ToolUseID:  call.ID,
+			ToolError:  true,
+			ToolResult: []llm.Content{{Type: llm.ContentTypeText, Text: "Malformed tool call: " + malformed}},
 		}}
 	}
 

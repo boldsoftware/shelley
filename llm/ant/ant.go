@@ -515,6 +515,20 @@ func nonNullRawMessage(m json.RawMessage) json.RawMessage {
 	return m
 }
 
+// base64ImageSource is the source of an image block holding data, base64
+// image bytes of mediaType.
+func base64ImageSource(mediaType, data string) json.RawMessage {
+	source, err := json.Marshal(struct {
+		Type      string `json:"type"`
+		MediaType string `json:"media_type"`
+		Data      string `json:"data"`
+	}{Type: "base64", MediaType: mediaType, Data: data})
+	if err != nil {
+		panic(err) // strings only
+	}
+	return source
+}
+
 func fromLLMContent(c llm.Content) content {
 	var toolResult []content
 	if len(c.ToolResult) > 0 {
@@ -524,9 +538,8 @@ func fromLLMContent(c llm.Content) content {
 			if tr.MediaType != "" && tr.MediaType == "image/jpeg" || tr.MediaType == "image/png" {
 				// Format as an image for Claude
 				toolResult[i] = content{
-					Type: "image",
-					Source: json.RawMessage(fmt.Sprintf(`{"type":"base64","media_type":"%s","data":"%s"}`,
-						tr.MediaType, tr.Data)),
+					Type:   "image",
+					Source: base64ImageSource(tr.MediaType, tr.Data),
 				}
 			} else {
 				toolResult[i] = fromLLMContent(tr)
@@ -545,8 +558,7 @@ func fromLLMContent(c llm.Content) content {
 		// Images are represented as text with MediaType and Data
 		if c.MediaType != "" {
 			d.Type = "image"
-			d.Source = json.RawMessage(fmt.Sprintf(`{"type":"base64","media_type":"%s","data":"%s"}`,
-				c.MediaType, c.Data))
+			d.Source = base64ImageSource(c.MediaType, c.Data)
 		} else {
 			d.Text = &c.Text
 		}

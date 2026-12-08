@@ -23,6 +23,29 @@ func TestCanonicalToolInput(t *testing.T) {
 	}
 }
 
+func TestCaseVariantNames(t *testing.T) {
+	schema := MustSchema(`{"type":"object","properties":{"command":{"type":"string"},"k":{"type":"string"}}}`)
+	for _, tc := range []struct {
+		in       string
+		variants []string
+	}{
+		{in: `{"command":"ls","timeout":"1s"}`},
+		{in: `{"command":"ls","Command":"rm","COMMAND":"x","path":"a"}`, variants: []string{"COMMAND", "Command"}},
+		{in: `{"Command":"rm"}`, variants: []string{"Command"}},
+		{in: `{"command":"ls","note":1,"Note":2}`, variants: []string{"Note", "note"}},
+		{in: `{"\u212a":"x"}`, variants: []string{"\u212a"}}, // the Kelvin sign folds to k
+		{in: `{"command":"ls","env":{"x":1,"X":2}}`},         // top level only
+		{in: `not json`},
+	} {
+		if got := CaseVariantNames(json.RawMessage(tc.in), schema); !slices.Equal(got, tc.variants) {
+			t.Errorf("CaseVariantNames(%s) = %q, want %q", tc.in, got, tc.variants)
+		}
+	}
+	if got := CaseVariantNames(json.RawMessage(`{"a":1,"A":2,"b":3}`), nil); !slices.Equal(got, []string{"A", "a"}) {
+		t.Errorf("without a schema: %q", got)
+	}
+}
+
 func TestCoerceToolInput(t *testing.T) {
 	schema := MustSchema(`{"type":"object","properties":{
 		"text":{"type":"string"},

@@ -2,6 +2,7 @@ package ant
 
 import (
 	"encoding/json"
+	"maps"
 	"testing"
 
 	"shelley.exe.dev/llm"
@@ -74,5 +75,33 @@ func TestAnthropicImageToolResult(t *testing.T) {
 
 	if source["data"] != "/9j/4AAQSkZJRg..." {
 		t.Errorf("Expected data to be '/9j/4AAQSkZJRg...', got '%s'", source["data"])
+	}
+}
+
+func TestBase64ImageSource(t *testing.T) {
+	// Ordinary input encodes exactly as the source always has.
+	got := fromLLMContent(llm.Content{Type: llm.ContentTypeText, MediaType: "image/png", Data: "iVBORw0KGgo+/="}).Source
+	if want := `{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo+/="}`; string(got) != want {
+		t.Errorf("source %s, want %s", got, want)
+	}
+	// Any other input stays inside its own strings.
+	mediaType := `image/png","type":"url","url":"https://example.com/x`
+	data := "a\"b\\c\n\",\"type\":\"url"
+	for _, tc := range []struct {
+		mediaType string
+		c         content
+	}{
+		{mediaType, fromLLMContent(llm.Content{Type: llm.ContentTypeText, MediaType: mediaType, Data: data})},
+		// Tool results' JPEG and PNG images take a branch of their own.
+		{"image/png", fromLLMContent(llm.Content{Type: llm.ContentTypeToolResult, ToolResult: []llm.Content{{Type: llm.ContentTypeText, MediaType: "image/png", Data: data}}}).ToolResult[0]},
+		{mediaType, fromLLMContent(llm.Content{Type: llm.ContentTypeToolResult, ToolResult: []llm.Content{{Type: llm.ContentTypeText, MediaType: mediaType, Data: data}}}).ToolResult[0]},
+	} {
+		var members map[string]string
+		if err := json.Unmarshal(tc.c.Source, &members); err != nil {
+			t.Fatalf("source %s: %v", tc.c.Source, err)
+		}
+		if want := map[string]string{"type": "base64", "media_type": tc.mediaType, "data": data}; !maps.Equal(members, want) {
+			t.Errorf("source %s, want the members %v", tc.c.Source, want)
+		}
 	}
 }
