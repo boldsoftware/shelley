@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -77,7 +78,8 @@ func (s *Server) skillCatalog(ctx context.Context, cwd, conversationID, profile 
 			if err != nil {
 				return err
 			}
-			profile = db.ParseConversationOptions(conversation.ConversationOptions).Profile
+			opts := db.ParseConversationOptions(conversation.ConversationOptions)
+			profile = cmp.Or(opts.SubagentProfile, opts.Profile)
 			if conversation.IsDraft {
 				return nil
 			}

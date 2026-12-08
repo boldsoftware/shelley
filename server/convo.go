@@ -2317,7 +2317,7 @@ func (cm *ConversationManager) renderSubagentSystemPrompt(ctx context.Context, o
 	if cm.role == roleSubagent {
 		mcpServers, exeDev = cm.promptIntegrations(ctx)
 	}
-	text, promptSkills, err := generateSubagentSystemPromptWithIntegrationSkills(discoveryDir, cm.role == roleSubagent, cm.integrationSkills.Skills(ctx), mcpServers, exeDev, opts.Profile, &initialDir)
+	text, promptSkills, err := generateSubagentSystemPromptWithIntegrationSkills(discoveryDir, cm.role == roleSubagent, cm.integrationSkills.Skills(ctx), mcpServers, exeDev, cmp.Or(opts.SubagentProfile, opts.Profile), &initialDir)
 	if err != nil {
 		return renderedSystemPrompt{}, fmt.Errorf("failed to generate subagent system prompt: %w", err)
 	}

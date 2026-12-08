@@ -640,6 +640,46 @@ func TestProfilePinnedSkill(t *testing.T) {
 	}
 }
 
+func TestSubagentProfilePinnedSkill(t *testing.T) {
+	t.Parallel()
+	e := newProfileEnv(t)
+	ctx := t.Context()
+	cwd := t.TempDir()
+	path := filepath.Join(cwd, ".skills", "child-skill", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("---\nname: child-skill\ndescription: Test skill.\nprofiles: [Child]\n---\nbody\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.want(201, "POST", "/api/profiles", `{"name":"Child"}`)
+	parent, err := e.database.CreateConversation(ctx, nil, true, &cwd, nil, db.ConversationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _, _, _, _, err := NewSubagentRunner(e.srv).PrepareSubagent(ctx, "child", parent.ConversationID, cwd, "Child", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkCatalog := func(stage string) {
+		t.Helper()
+		catalog, _, err := e.srv.skillCatalog(ctx, cwd, id, "")
+		if err != nil || !slices.ContainsFunc(catalog, func(s SkillCatalogEntry) bool { return s.Name == "child-skill" }) {
+			t.Errorf("%s: child skill missing from catalog %+v (err: %v)", stage, catalog, err)
+		}
+	}
+	checkCatalog("before prompt")
+	if _, err := e.srv.getOrCreateConversationManager(ctx, id, ""); err != nil {
+		t.Fatal(err)
+	}
+	msgs := listMessages(t, e.database, id)
+	if len(msgs) == 0 || msgs[0].Type != string(db.MessageTypeSystem) {
+		t.Fatal("child has no system prompt")
+	}
+	// Once the prompt exists, the catalog reads the skills from that snapshot.
+	checkCatalog("after prompt")
+}
+
 // TestProfileSwitchWithoutIntegrationListing verifies that a label-only
 // switch renders a new prompt, when it can't list the integrations, only if
 // that might change the skills listed.
