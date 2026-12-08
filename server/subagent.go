@@ -24,6 +24,15 @@ func NewSubagentRunner(s *Server) *SubagentRunner {
 	return &SubagentRunner{server: s}
 }
 
+func profileToolConfig(p Profile) claudetool.ToolSetConfig {
+	var cfg claudetool.ToolSetConfig
+	applyToolOptions(&cfg, db.ConversationOptions{
+		ToolOverrides:   p.ToolOverrides,
+		ToolsDefaultOff: p.ToolsDefaultOff,
+	})
+	return cfg
+}
+
 func (r *SubagentRunner) SubagentProfiles(ctx context.Context) ([]claudetool.SubagentProfile, error) {
 	var rows []generated.Profile
 	if err := r.server.db.Queries(ctx, func(q *generated.Queries) (err error) {
@@ -38,7 +47,8 @@ func (r *SubagentRunner) SubagentProfiles(ctx context.Context) ([]claudetool.Sub
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, claudetool.SubagentProfile{Name: p.Name, Snippet: profileSnippet(p.SystemPrompt), ToolOverrides: p.ToolOverrides, ToolsDefaultOff: p.ToolsDefaultOff})
+		cfg := profileToolConfig(p)
+		out = append(out, claudetool.SubagentProfile{Name: p.Name, Snippet: profileSnippet(p.SystemPrompt), ToolOverrides: cfg.ToolOverrides, ToolsDefaultOff: cfg.DisableAllTools})
 	}
 	return out, nil
 }
@@ -98,22 +108,23 @@ func (r *SubagentRunner) PrepareSubagent(ctx context.Context, slug, parentID, cw
 			if problem := profile.Settings.validate(s.getModelList(), profile.Model != ""); problem != "" {
 				return fmt.Errorf("subagent profile %q: %s", name, problem)
 			}
+			profileCfg := profileToolConfig(profile)
 			combined := map[string]string{claudetool.CompactInPlaceName: ""}
 			for key := range overrides {
 				combined[key] = ""
 			}
-			for key := range profile.ToolOverrides {
+			for key := range profileCfg.ToolOverrides {
 				combined[key] = ""
 			}
 			for key := range combined {
-				if claudetool.IsToolEnabled(key, overrides, toolsDefaultOff) && claudetool.IsToolEnabled(key, profile.ToolOverrides, profile.ToolsDefaultOff) {
+				if claudetool.IsToolEnabled(key, overrides, toolsDefaultOff) && claudetool.IsToolEnabled(key, profileCfg.ToolOverrides, profileCfg.DisableAllTools) {
 					combined[key] = "on"
 				} else {
 					combined[key] = "off"
 				}
 			}
 			overrides = combined
-			toolsDefaultOff = toolsDefaultOff || profile.ToolsDefaultOff
+			toolsDefaultOff = toolsDefaultOff || profileCfg.DisableAllTools
 		}
 		opts.ToolOverrides = overrides
 		opts.ToolsDefaultOff = toolsDefaultOff

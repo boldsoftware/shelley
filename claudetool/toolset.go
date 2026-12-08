@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -164,6 +165,7 @@ type ToolSetConfig struct {
 // Each conversation should have its own ToolSet.
 type ToolSet struct {
 	tools      []*llm.Tool
+	subagent   *SubagentTool
 	cleanup    func()
 	wd         *MutableWorkingDir
 	gitTracker *gitstate.Tracker
@@ -171,6 +173,22 @@ type ToolSet struct {
 
 // Tools returns the tools in this set.
 func (ts *ToolSet) Tools() []*llm.Tool {
+	return ts.tools
+}
+
+// ToolsForTurn refreshes the delegation catalog without replacing tool handlers.
+func (ts *ToolSet) ToolsForTurn(ctx context.Context) []*llm.Tool {
+	if ts.subagent != nil {
+		for i, tool := range ts.tools {
+			if tool.Name == subagentName {
+				tools := slices.Clone(ts.tools)
+				refreshed := *tool
+				refreshed.Description = ts.subagent.description(ctx)
+				tools[i] = &refreshed
+				return tools
+			}
+		}
+	}
 	return ts.tools
 }
 
@@ -418,6 +436,7 @@ func NewToolSet(ctx context.Context, cfg ToolSetConfig) *ToolSet {
 	}
 	return &ToolSet{
 		tools:      tools,
+		subagent:   subagentTool,
 		cleanup:    cleanup,
 		wd:         wd,
 		gitTracker: gitTracker,

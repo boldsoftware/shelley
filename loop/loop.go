@@ -55,10 +55,12 @@ type GitStateChangeFunc func(ctx context.Context, state *gitstate.GitState)
 
 // Config contains all configuration needed to create a Loop.
 type Config struct {
-	LLM           llm.Service
-	ModelID       string
-	History       []llm.Message
-	Tools         []*llm.Tool
+	LLM     llm.Service
+	ModelID string
+	History []llm.Message
+	Tools   []*llm.Tool
+	// ToolsForTurn, if set, supplies a fresh tool list once per turn.
+	ToolsForTurn  func(context.Context) []*llm.Tool
 	RecordMessage MessageRecordFunc
 	RecordWarning WarningRecordFunc
 	Logger        *slog.Logger
@@ -124,6 +126,7 @@ type Loop struct {
 	llm              llm.Service
 	modelID          string
 	tools            []*llm.Tool
+	toolsForTurn     func(context.Context) []*llm.Tool
 	recordMessage    MessageRecordFunc
 	recordWarning    WarningRecordFunc
 	history          []llm.Message
@@ -166,6 +169,7 @@ func NewLoop(config Config) *Loop {
 		modelID:          config.ModelID,
 		history:          config.History,
 		tools:            config.Tools,
+		toolsForTurn:     config.ToolsForTurn,
 		recordMessage:    config.RecordMessage,
 		recordWarning:    config.RecordWarning,
 		messageQueue:     make([]queuedMessage, 0),
@@ -399,11 +403,15 @@ func (l *Loop) processLLMRequest(ctx context.Context) error {
 	if run == nil {
 		run = Run
 	}
+	tools := l.tools
+	if l.toolsForTurn != nil {
+		tools = l.toolsForTurn(ctx)
+	}
 	err := run(ctx, RunConfig{
 		LLM:            l.llm,
 		ModelID:        l.modelID,
 		Messages:       history,
-		Tools:          l.tools,
+		Tools:          tools,
 		CurrentSystem:  l.currentSystem,
 		ThinkingLevel:  thinkingLevel,
 		PromptCacheKey: l.promptCacheKey,

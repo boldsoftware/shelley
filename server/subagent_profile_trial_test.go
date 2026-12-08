@@ -99,16 +99,21 @@ func TestSubagentReuseRequiresSameParentToolPolicy(t *testing.T) {
 // those of the parent turn that delegated the work.
 func TestSubagentProfileSnapshotAndPermissions(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		restricted bool
-		explicit   bool
-		limited    bool
-		noProfile  bool
+		name        string
+		restricted  bool
+		explicit    bool
+		limited     bool
+		defaultOff  bool
+		parentOff   bool
+		denyCompact bool
+		noProfile   bool
 	}{
 		{name: "ordinary"},
 		{name: "restricted profile turn", restricted: true},
 		{name: "explicit overrides", explicit: true},
 		{name: "restricted child profile", limited: true},
+		{name: "default-off profile keeps compaction", defaultOff: true, parentOff: true},
+		{name: "parent can deny compaction", defaultOff: true, parentOff: true, denyCompact: true},
 		{name: "ordinary delegation without profile", noProfile: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -126,9 +131,11 @@ func TestSubagentProfileSnapshotAndPermissions(t *testing.T) {
 				instructions = "Read the supplied report. State what was observed, what conclusion that supports, and the most important unanswered question. Tie each conclusion to a specific observation."
 			}
 			profileBody := map[string]any{"name": profile, "system_prompt": instructions + "\ncwd={{.WorkingDirectory}}"}
-			if tc.limited {
+			if tc.limited || tc.defaultOff {
 				profileBody["tools_default_off"] = true
-				profileBody["tool_overrides"] = map[string]string{"compact_in_place": "off"}
+				if tc.limited {
+					profileBody["tool_overrides"] = map[string]string{"compact_in_place": "off"}
+				}
 			} else {
 				profileBody["model"], profileBody["thinking_level"] = "model-b", "high"
 			}
@@ -139,7 +146,18 @@ func TestSubagentProfileSnapshotAndPermissions(t *testing.T) {
 			if tc.restricted {
 				message = "+Restricted echo: parent turn"
 			}
-			body, _ := json.Marshal(map[string]string{"message": message, "cwd": t.TempDir()})
+			bodyValues := map[string]any{"message": message, "cwd": t.TempDir()}
+			if tc.parentOff {
+				parentTools := map[string]string{"subagent": "on"}
+				if tc.denyCompact {
+					parentTools[claudetool.CompactInPlaceName] = "off"
+				}
+				bodyValues["conversation_options"] = map[string]any{
+					"tools_default_off": true,
+					"tool_overrides":    parentTools,
+				}
+			}
+			body, _ := json.Marshal(bodyValues)
 			var created struct {
 				ConversationID string `json:"conversation_id"`
 			}
@@ -204,11 +222,14 @@ func TestSubagentProfileSnapshotAndPermissions(t *testing.T) {
 			if !messagesMention(call.request.Messages, reportText) {
 				t.Fatal("child first request lacks supplied evidence")
 			}
-			if got, want := requestHasTool(call.request, "bash"), !tc.restricted && !tc.limited; got != want {
+			if got, want := requestHasTool(call.request, "bash"), !tc.restricted && !tc.limited && !tc.defaultOff; got != want {
 				t.Fatalf("child bash=%v, want %v", got, want)
 			}
 			if tc.limited && len(call.request.Tools) != 1 {
 				t.Fatalf("restricted child tools = %v, want only message_parent", call.request.Tools)
+			}
+			if tc.defaultOff && requestHasTool(call.request, claudetool.CompactInPlaceName) == tc.denyCompact {
+				t.Fatalf("default-off profile: compaction should be enabled = %v", !tc.denyCompact)
 			}
 			if !tc.noProfile {
 				var got []string
@@ -223,7 +244,7 @@ func TestSubagentProfileSnapshotAndPermissions(t *testing.T) {
 				}
 			}
 			wantModel, wantThinking := "model-b", llm.ThinkingLevelHigh
-			if tc.limited || tc.noProfile {
+			if tc.limited || tc.defaultOff || tc.noProfile {
 				wantModel, wantThinking = "model-a", llm.ThinkingLevelDefault
 			} else if tc.explicit {
 				wantModel, wantThinking = "model-a", llm.ThinkingLevelLow

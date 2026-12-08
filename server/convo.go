@@ -2737,6 +2737,7 @@ func (cm *ConversationManager) ensureLoopLocked(service llm.Service, modelID str
 		ModelID:        modelID,
 		History:        history,
 		Tools:          toolSet.Tools(),
+		ToolsForTurn:   toolSet.ToolsForTurn,
 		ThinkingLevel:  llm.ParseThinkingLevel(conversationOpts.ThinkingLevel),
 		PromptCacheKey: promptCacheKey,
 		RecordMessage: func(ctx context.Context, message llm.Message, messageID string, usage llm.Usage, otherUsage []llm.PurposedUsage) error {

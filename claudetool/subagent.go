@@ -108,7 +108,7 @@ const subagentName = "subagent"
 // distilled conversation's source is a user-initiated child.
 const subagentListQuery = `SELECT slug, agent_working, (SELECT json_extract(c.value, '$.Text') FROM messages m, json_each(m.llm_data, '$.Content') c WHERE m.conversation_id = s.conversation_id AND m.type = 'agent' AND json_extract(c.value, '$.Type') = 2 ORDER BY m.sequence_id DESC, c.key DESC LIMIT 1) AS last_reply FROM conversations s WHERE parent_conversation_id = '$SHELLEY_CONVERSATION_ID' AND NOT user_initiated AND json_extract(conversation_options, '$.kind') IS NULL`
 
-func (s *SubagentTool) description() string {
+func (s *SubagentTool) description(ctx context.Context) string {
 	desc := `Delegate tasks to independent conversations, including parallel or
 output-heavy work whose details should not fill your context.
 
@@ -131,7 +131,7 @@ Give subagents enough context and autonomy to make good decisions and adapt as t
 Keep short context inline; put substantial context in reusable files, splitting
 out shared material. Have subagents read primary sources directly.`
 	if s.Runner != nil {
-		profiles, err := s.Runner.SubagentProfiles(context.Background())
+		profiles, err := s.Runner.SubagentProfiles(ctx)
 		if err == nil && len(profiles) > 0 {
 			desc += "\n\nDelegate a self-contained task when a second perspective, a specialist’s instructions, or parallel work would help. Choose a profile whose instructions and tools fit the task.\n\nAvailable profiles (tools reflect this turn; model support may differ):"
 			for _, p := range profiles {
@@ -213,7 +213,7 @@ type subagentInput struct {
 func (s *SubagentTool) Tool() *llm.Tool {
 	return &llm.Tool{
 		Name:        subagentName,
-		Description: s.description(),
+		Description: s.description(context.Background()),
 		InputSchema: llm.MustSchema(s.subagentInputSchema()),
 		Run:         llm.RunJSON(s.run),
 	}
