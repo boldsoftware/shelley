@@ -31,12 +31,13 @@ type SubagentProfile struct {
 	ToolsDefaultOff bool
 }
 
-type subagentModelKey struct{}
+type subagentDispatchKey struct{}
 
-// SetSubagentDispatchModel records the model that accepted the task, for the tool result.
-func SetSubagentDispatchModel(ctx context.Context, modelID string) {
-	if model, ok := ctx.Value(subagentModelKey{}).(*string); ok {
-		*model = modelID
+// SetSubagentDispatch records the model and profile used at dispatch.
+func SetSubagentDispatch(ctx context.Context, modelID, profile string) {
+	if result, ok := ctx.Value(subagentDispatchKey{}).(*SubagentDisplayData); ok {
+		result.Model = modelID
+		result.Profile = profile
 	}
 }
 
@@ -266,8 +267,8 @@ func (s *SubagentTool) run(ctx context.Context, req subagentInput) llm.ToolOut {
 		reasoning = profileReasoning
 	}
 
-	var dispatchedModel string
-	ack, err := s.Runner.RunSubagent(context.WithValue(ctx, subagentModelKey{}, &dispatchedModel), conversationID, req.Prompt, modelID, reasoning)
+	display := SubagentDisplayData{Slug: actualSlug, ConversationID: conversationID}
+	ack, err := s.Runner.RunSubagent(context.WithValue(ctx, subagentDispatchKey{}, &display), conversationID, req.Prompt, modelID, reasoning)
 	if err != nil {
 		return llm.ErrorfToolOut("subagent error: %w", err)
 	}
@@ -280,11 +281,7 @@ func (s *SubagentTool) run(ctx context.Context, req subagentInput) llm.ToolOut {
 
 	return llm.ToolOut{
 		LLMContent: llm.TextContent(fmt.Sprintf("Subagent '%s':%s %s", actualSlug, slugNote, ack)),
-		Display: SubagentDisplayData{
-			Slug:           actualSlug,
-			ConversationID: conversationID,
-			Model:          dispatchedModel,
-		},
+		Display:    display,
 	}
 }
 
@@ -293,6 +290,7 @@ type SubagentDisplayData struct {
 	Slug           string `json:"slug"`
 	ConversationID string `json:"conversation_id"`
 	Model          string `json:"model,omitempty"`
+	Profile        string `json:"profile"`
 }
 
 func sanitizeSlug(slug string) string {

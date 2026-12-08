@@ -71,8 +71,21 @@ func (r *SubagentRunner) PrepareSubagent(ctx context.Context, slug, parentID, cw
 			if name != "" && name != opts.SubagentProfile {
 				return fmt.Errorf("cannot change an existing subagent's profile")
 			}
+			if opts.Kind == "" {
+				var child claudetool.ToolSetConfig
+				applyToolOptions(&child, *opts)
+				saved := opts.SubagentParentToolPolicy
+				if saved == nil {
+					if tool := claudetool.SubagentToolPolicyConflict(child.ToolOverrides, child.DisableAllTools, overrides, toolsDefaultOff); tool != "" {
+						return fmt.Errorf("subagent %q can use %s, which the parent does not allow; use a new slug", slug, tool)
+					}
+				} else if claudetool.SubagentToolPolicyChanged(saved.Overrides, saved.DefaultOff, overrides, toolsDefaultOff, child) {
+					return fmt.Errorf("parent tool settings changed since subagent %q was created; use a new slug", slug)
+				}
+			}
 			return nil
 		}
+		opts.SubagentParentToolPolicy = &db.SubagentParentToolPolicy{DefaultOff: toolsDefaultOff, Overrides: overrides}
 		if name != "" {
 			row, err := q.GetProfile(ctx, name)
 			if err != nil {
@@ -240,7 +253,11 @@ func (r *SubagentRunner) RunSubagent(ctx context.Context, conversationID, prompt
 	if _, err := manager.AcceptUserMessage(ctx, llmService, modelID, userMessage); err != nil {
 		return "", fmt.Errorf("failed to accept user message: %w", err)
 	}
-	claudetool.SetSubagentDispatchModel(ctx, modelID)
+	profile := ""
+	if convErr == nil {
+		profile = db.ParseConversationOptions(conv.ConversationOptions).SubagentProfile
+	}
+	claudetool.SetSubagentDispatch(ctx, modelID, profile)
 	return "message sent; a busy subagent takes it right after its current tool call. It works in the background and reports back with message_parent.", nil
 }
 

@@ -85,6 +85,31 @@ func topLevelOnlyTool(name string) bool {
 	return false
 }
 
+// SubagentToolPolicyChanged ignores a parent revocation if the child already
+// has that tool off. New grants still need a new child to take effect.
+func SubagentToolPolicyChanged(before map[string]string, beforeDefaultOff bool, after map[string]string, afterDefaultOff bool, child ToolSetConfig) bool {
+	for _, t := range ToolRegistry {
+		if topLevelOnlyTool(t.Name) {
+			continue
+		}
+		now := IsToolEnabled(t.Name, after, afterDefaultOff)
+		if IsToolEnabled(t.Name, before, beforeDefaultOff) != now && (now || IsToolEnabled(t.Name, child.ToolOverrides, child.DisableAllTools)) {
+			return true
+		}
+	}
+	return false
+}
+
+// SubagentToolPolicyConflict returns a tool allowed for the child but not the parent.
+func SubagentToolPolicyConflict(child map[string]string, childDefaultOff bool, parent map[string]string, parentDefaultOff bool) string {
+	for _, t := range ToolRegistry {
+		if !topLevelOnlyTool(t.Name) && IsToolEnabled(t.Name, child, childDefaultOff) && !IsToolEnabled(t.Name, parent, parentDefaultOff) {
+			return t.Name
+		}
+	}
+	return ""
+}
+
 // FilterTools returns only the tools that are enabled under the given overrides.
 func FilterTools(tools []*llm.Tool, overrides map[string]string, disableAll bool) []*llm.Tool {
 	out := make([]*llm.Tool, 0, len(tools))

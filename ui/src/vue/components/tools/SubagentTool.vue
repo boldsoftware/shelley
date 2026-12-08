@@ -35,18 +35,18 @@
       <div class="tool-label">
         Prompt to '{{ slug }}':
         <span v-if="!isDefault" class="tool-badge subagent-profile-badge">Profile: {{ profile }}</span>
-        <span v-if="model" class="tool-badge subagent-model-badge">{{ model }}</span>
+        <span v-if="dispatchedModel" class="tool-badge subagent-model-badge">{{ dispatchedModel }}</span>
       </div>
       <div class="tool-code">{{ prompt || "(no prompt)" }}</div>
     </div>
 
     <div v-if="complete" class="tool-section">
       <div class="tool-label">
-        Response{{ hasError ? " (Error)" : "" }}:
+        {{ hasError ? "Assignment failed" : "Assignment accepted" }}:
         <span v-if="executionTime" class="tool-time">{{ executionTime }}</span>
       </div>
       <div :class="`tool-code ${hasError ? 'error' : ''}`">
-        {{ resultText || "(no response)" }}
+        {{ resultText }}
       </div>
     </div>
 
@@ -76,7 +76,7 @@ interface SubagentInput {
 }
 
 const props = defineProps<
-  ToolProps & { displayData?: { slug?: string; conversation_id?: string; status?: string; model?: string } }
+  ToolProps & { displayData?: { slug?: string; conversation_id?: string; model?: string; profile?: string } }
 >();
 
 const input = computed<SubagentInput>(() =>
@@ -97,6 +97,7 @@ const { conv, working, activity } = useSubagentLive(
   computed(() => props.displayData?.conversation_id),
 );
 const profile = computed(() => {
+  if (props.displayData?.profile !== undefined) return props.displayData.profile;
   if (input.value.profile) return input.value.profile;
   if (!props.displayData?.conversation_id || !conv.value?.conversation_options) return "";
   try {
@@ -110,6 +111,7 @@ const model = computed(() => {
   if (!isDefault.value) return input.value.model || "";
   return props.displayData?.model || input.value.model || conv.value?.model || "";
 });
+const dispatchedModel = computed(() => props.displayData?.model || model.value);
 // The subagent keeps working after this tool call completes (the call only
 // acknowledges dispatch), so the strip keys off the conversation's working flag, not the tool-call state.
 const showLive = computed(() => working.value || (!!props.isRunning && !!conv.value));

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -21,6 +22,75 @@ func TestProfileSnippet(t *testing.T) {
 		if got := profileSnippet(full + cluster); got != strings.Repeat(cluster, 159)+"…" {
 			t.Errorf("truncation for %q: %q", cluster, got)
 		}
+	}
+}
+
+func TestSubagentReuseRequiresSameParentToolPolicy(t *testing.T) {
+	e := newProfileEnv(t)
+	held := newHeldLLMService()
+	e.srv.llmManager.(*twoModelLLMManager).use(held)
+	t.Cleanup(func() { stopActiveConversationLoops(e.srv) })
+	ctx := t.Context()
+	cwd := t.TempDir()
+	parent, err := e.database.CreateConversation(ctx, nil, true, &cwd, nil, db.ConversationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := NewSubagentRunner(e.srv)
+	tool := &claudetool.SubagentTool{
+		ParentConversationID: parent.ConversationID,
+		WorkingDir:           claudetool.NewMutableWorkingDir(cwd),
+		Runner:               runner,
+	}
+	run := tool.Tool().Run
+	if out := run(ctx, json.RawMessage(`{"slug":"review","prompt":"first assignment"}`)); out.Error != nil {
+		t.Fatal(out.Error)
+	}
+	held.waitCall(t, parentMessage(parent, "first assignment"))
+	children, err := e.database.GetSubagents(ctx, parent.ConversationID)
+	if err != nil || len(children) != 1 {
+		t.Fatalf("children = %v, err = %v", children, err)
+	}
+	child := children[0]
+	for _, overrides := range []map[string]string{nil, {"message_user": "on"}, {"bash": "on"}} {
+		if id, _, _, _, _, err := runner.PrepareSubagent(ctx, "review", parent.ConversationID, cwd, "", false, overrides); err != nil || id != child.ConversationID {
+			t.Fatalf("equivalent policy %v should reuse %s, got %s: %v", overrides, child.ConversationID, id, err)
+		}
+	}
+	tool.ToolOverrides = map[string]string{"bash": "off"}
+	before := len(listMessages(t, e.database, child.ConversationID))
+	if out := run(ctx, json.RawMessage(`{"slug":"review","prompt":"blocked assignment"}`)); out.Error == nil || !strings.Contains(out.Error.Error(), "use a new slug") {
+		t.Fatalf("changed policy: got %v, want new-slug error", out.Error)
+	}
+	if queued, err := e.database.GetQueuedMessages(ctx, child.ConversationID); err != nil || len(queued) != 0 {
+		t.Fatalf("rejected assignment changed queue: %v, %v", queued, err)
+	}
+	if got := len(listMessages(t, e.database, child.ConversationID)); got != before {
+		t.Fatalf("rejected assignment changed message count: %d -> %d", before, got)
+	}
+	if out := run(ctx, json.RawMessage(`{"slug":"review-new","prompt":"new assignment"}`)); out.Error != nil {
+		t.Fatal(out.Error)
+	}
+	if newCall := held.waitCall(t, parentMessage(parent, "new assignment")); requestHasTool(newCall.request, "bash") {
+		t.Fatal("new child did not inherit changed policy")
+	}
+	legacy, err := e.database.CreateSubagentConversation(ctx, "older-child", parent.ConversationID, &cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := run(ctx, json.RawMessage(`{"slug":"older-child","prompt":"blocked legacy assignment"}`)); out.Error == nil || !strings.Contains(out.Error.Error(), "can use bash, which the parent does not allow; use a new slug") {
+		t.Fatalf("legacy child with conflicting policy: got %v, want new-slug error", out.Error)
+	}
+	tool.ToolOverrides = map[string]string{"read_code": "on"}
+	out := run(ctx, json.RawMessage(`{"slug":"older-child","prompt":"allowed legacy assignment"}`))
+	if out.Error != nil {
+		t.Fatal(out.Error)
+	}
+	if got := out.Display.(claudetool.SubagentDisplayData).ConversationID; got != legacy.ConversationID {
+		t.Fatalf("legacy child was replaced: got %s, want %s", got, legacy.ConversationID)
+	}
+	if call := held.waitCall(t, parentMessage(parent, "allowed legacy assignment")); requestHasTool(call.request, "read_code") {
+		t.Fatal("reusing legacy child granted the parent's extra tool")
 	}
 }
 
@@ -201,14 +271,28 @@ func TestSubagentProfileSnapshotAndPermissions(t *testing.T) {
 				return
 			}
 			e.want(204, "DELETE", "/api/profiles/"+profile, "")
+			if tc.limited {
+				saved := db.ParseConversationOptions(conv.ConversationOptions).SubagentParentToolPolicy
+				overrides := map[string]string{}
+				maps.Copy(overrides, saved.Overrides)
+				overrides["bash"] = "off"
+				id, _, _, _, _, err := NewSubagentRunner(e.srv).PrepareSubagent(t.Context(), "review", parent.ConversationID, *parent.Cwd, "", saved.DefaultOff, overrides)
+				if err != nil || id != child.ConversationID {
+					t.Fatalf("revoking a tool the child already cannot use should reuse %s, got %s: %v", child.ConversationID, id, err)
+				}
+			}
 			switched, _ := json.Marshal(map[string]string{"slug": "review", "prompt": "switch", "profile": "Restricted"})
 			if out := tool.Run(t.Context(), switched); out.Error == nil || !strings.Contains(out.Error.Error(), "profile") {
 				t.Fatalf("existing child profile switch: %v", out.Error)
 			}
 			resume := "message_parent_final: resumed"
 			input, _ = json.Marshal(map[string]string{"slug": "review", "prompt": resume})
-			if out := tool.Run(t.Context(), input); out.Error != nil {
-				t.Fatalf("resume: %v", out.Error)
+			reused := tool.Run(t.Context(), input)
+			if reused.Error != nil {
+				t.Fatalf("resume: %v", reused.Error)
+			}
+			if display := reused.Display.(claudetool.SubagentDisplayData); display.Profile != profile || display.Model != wantModel {
+				t.Fatalf("resumed dispatch metadata = %+v, want profile %q and model %q", display, profile, wantModel)
 			}
 			resumed := held.waitCall(t, parentMessage(parent, resume))
 			if !strings.Contains(systemText(resumed.request), instructions) || resumed.request.ThinkingLevel != wantThinking {

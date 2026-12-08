@@ -310,11 +310,18 @@ type BtwParentPointer struct {
 	SequenceID int64 `json:"sequence_id"`
 }
 
+type SubagentParentToolPolicy struct {
+	DefaultOff bool              `json:"default_off,omitempty"`
+	Overrides  map[string]string `json:"overrides,omitempty"`
+}
+
 type ConversationOptions struct {
 	// Kind identifies specialized child conversations. Empty is a normal chat.
 	Kind            string            `json:"kind,omitempty"`
 	SubagentProfile string            `json:"subagent_profile,omitempty"`
 	ParentPointer   *BtwParentPointer `json:"parent_pointer,omitempty"`
+	// Nil means the parent's tool settings at creation are unknown.
+	SubagentParentToolPolicy *SubagentParentToolPolicy `json:"subagent_parent_tool_policy,omitempty"`
 	// ToolOverrides maps tool name to "on" or "off". Tools not listed use their default.
 	ToolOverrides   map[string]string `json:"tool_overrides,omitempty"`
 	ToolsDefaultOff bool              `json:"tools_default_off,omitempty"`
