@@ -255,7 +255,7 @@ func (s *SubagentTool) run(ctx context.Context, req subagentInput) llm.ToolOut {
 	if req.Slug == "" {
 		return llm.ErrorfToolOut("slug is required")
 	}
-	req.Slug = sanitizeSlug(req.Slug)
+	req.Slug = SanitizeSlug(req.Slug)
 	if req.Slug == "" {
 		return llm.ErrorfToolOut("slug must contain alphanumeric characters")
 	}
@@ -324,7 +324,9 @@ type SubagentDisplayData struct {
 	Profile        string `json:"profile"`
 }
 
-func sanitizeSlug(slug string) string {
+// SanitizeSlug makes slug a subagent slug: lowercase letters, digits and
+// single hyphens. It is "" if nothing usable is left.
+func SanitizeSlug(slug string) string {
 	// Lowercase, keep alphanumeric and hyphens
 	var result strings.Builder
 	for _, r := range strings.ToLower(slug) {

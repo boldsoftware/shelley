@@ -188,6 +188,7 @@ func Run(args []string) {
 		fs.PrintDefaults()
 		fmt.Fprintf(fs.Output(), "\nSubcommands:\n")
 		fmt.Fprintf(fs.Output(), "  chat     Send a message (new or existing conversation)\n")
+		fmt.Fprintf(fs.Output(), "  subagent Start a subagent that reports to a conversation\n")
 		fmt.Fprintf(fs.Output(), "  read     Read conversation messages\n")
 		fmt.Fprintf(fs.Output(), "  list     List conversations\n")
 		fmt.Fprintf(fs.Output(), "  search   Search conversations by content\n")
@@ -220,6 +221,8 @@ func Run(args []string) {
 	switch subArgs[0] {
 	case "chat":
 		cmdChat(cc, subArgs[1:])
+	case "subagent":
+		cmdSubagent(cc, subArgs[1:])
 	case "read":
 		cmdRead(cc, subArgs[1:])
 	case "list":
@@ -389,6 +392,53 @@ func cmdChat(cc *clientConfig, args []string) {
 		waitForEndOfTurn(cc, client, baseURL, cidStr)
 		archiveConversation(cc, client, baseURL, cidStr)
 	}
+}
+
+// subagentRequestWire is the body of a subagent request
+// (server.StartSubagentRequest).
+type subagentRequestWire struct {
+	Prompt  string `json:"prompt"`
+	Slug    string `json:"slug"`
+	Source  string `json:"source"`
+	Model   string `json:"model,omitempty"`
+	Profile string `json:"profile,omitempty"`
+	Cwd     string `json:"cwd,omitempty"`
+}
+
+func cmdSubagent(cc *clientConfig, args []string) {
+	fs := flag.NewFlagSet("client subagent", flag.ExitOnError)
+	convID := fs.String("c", "", "Parent conversation ID (required)")
+	prompt := fs.String("p", "", "Task for the subagent (required)")
+	slug := fs.String("slug", "", "Subagent slug (required); a slug the parent already has continues that subagent")
+	from := fs.String("from", "", "Name of the program starting the subagent (required)")
+	model := fs.String("model", "", "Model ID for a new subagent (default: the parent's)")
+	profile := fs.String("profile", "", "Profile for a new subagent")
+	cwd := fs.String("cwd", "", "Absolute working directory for a new subagent (default: the parent's)")
+	fs.Parse(args)
+	if *convID == "" || *prompt == "" || *slug == "" || *from == "" {
+		fatalf("Error: -c, -p, -slug and -from are required")
+	}
+	client, baseURL, err := cc.newHTTPClient()
+	if err != nil {
+		fatalf("Error: %v", err)
+	}
+	resp, err := startSubagent(cc, client, baseURL, *convID, subagentRequestWire{
+		Prompt: *prompt, Slug: *slug, Source: *from, Model: *model, Profile: *profile, Cwd: *cwd,
+	})
+	if err != nil {
+		fatalf("Error: %v", err)
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(resp); err != nil {
+		fatalf("Error writing response: %v", err)
+	}
+}
+
+// startSubagent starts a subagent of parentID and returns its
+// conversation_id and slug.
+func startSubagent(cc *clientConfig, client *http.Client, baseURL, parentID string, req subagentRequestWire) (map[string]string, error) {
+	var resp map[string]string
+	err := cc.doJSON(client, http.MethodPost, baseURL+"/api/conversation/"+url.PathEscape(parentID)+"/subagent", req, &resp)
+	return resp, err
 }
 
 // waitForEndOfTurn streams the conversation until the agent's turn ends.
@@ -766,6 +816,19 @@ Subcommands:
       a script). The message is recorded and shown as automated rather than
       as typed by the user, and the model is told who sent it.
 
+  subagent -c CONVERSATION_ID -p PROMPT -slug SLUG -from NAME
+           [-model MODEL] [-profile PROFILE] [-cwd DIR]
+      Start a subagent of a top-level conversation, as its subagent tool
+      would, without a turn in the conversation. The subagent sees the
+      prompt as its parent's, sent via NAME (a timer, a watcher, CI), and
+      reports with message_parent: its report wakes an idle parent, which
+      decides what to tell the user. If it fails to start, or its turn ends
+      in an error first, Shelley tells the parent instead. A SLUG the parent
+      already has continues that subagent; a new one starts another, whose
+      printed slug may differ. A new subagent's model, reasoning, tools and
+      directory are the parent's unless -model, -profile or -cwd say
+      otherwise. Prints JSON with conversation_id and slug.
+
   read [-wait] [-full | -usage] CONVERSATION_ID
       Read all messages in a conversation as JSON lines.
       With -wait, streams via SSE until the agent turn ends.
@@ -825,6 +888,10 @@ Examples:
 
   # Continue a conversation
   shelley client chat -c "$ID" -p "now count them"
+
+  # From a timer: gather in a subagent; only its report reaches $ID
+  shelley client subagent -c "$ID" -slug agenda-$(date +%%F) \
+    -from agenda-timer -p "Build today's agenda and report it"
 
   # Read current state
   shelley client read "$ID"

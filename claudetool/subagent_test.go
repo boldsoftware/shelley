@@ -90,9 +90,9 @@ func TestSubagentTool_SanitizeSlug(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
-			result := sanitizeSlug(tt.input)
+			result := SanitizeSlug(tt.input)
 			if result != tt.expected {
-				t.Errorf("sanitizeSlug(%q) = %q, want %q", tt.input, result, tt.expected)
+				t.Errorf("SanitizeSlug(%q) = %q, want %q", tt.input, result, tt.expected)
 			}
 		})
 	}

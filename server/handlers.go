@@ -973,6 +973,9 @@ func (s *Server) registerConversationRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/conversation/{id}/chat", func(w http.ResponseWriter, r *http.Request) {
 		s.handleChatConversation(w, r, r.PathValue("id"))
 	})
+	mux.HandleFunc("POST /api/conversation/{id}/subagent", func(w http.ResponseWriter, r *http.Request) {
+		s.handleStartSubagent(w, r, r.PathValue("id"))
+	})
 	mux.HandleFunc("POST /api/conversation/{id}/live-session", func(w http.ResponseWriter, r *http.Request) {
 		s.handleLiveSession(w, r, r.PathValue("id"))
 	})
@@ -3833,6 +3836,34 @@ type SetCwdRequest struct {
 	Cwd string `json:"cwd"`
 }
 
+// checkConversationDir returns dir cleaned, if it is an absolute path to a
+// directory on conversation id's machine (a VM conversation's is its VM).
+// Otherwise it writes the error response and returns false.
+func (s *Server) checkConversationDir(ctx context.Context, w http.ResponseWriter, id, dir string) (string, bool) {
+	if dir == "" || !filepath.IsAbs(dir) {
+		http.Error(w, "cwd must be an absolute path", http.StatusBadRequest)
+		return "", false
+	}
+	m, err := s.conversationMachine(ctx, id)
+	if err != nil {
+		machineError(w, err)
+		return "", false
+	}
+	dir = m.clean(dir)
+	isDir, _, err := m.stat(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		http.Error(w, "directory does not exist", http.StatusBadRequest)
+	case err != nil:
+		http.Error(w, fmt.Sprintf("cannot use directory: %v", err), http.StatusBadRequest)
+	case !isDir:
+		http.Error(w, "path is not a directory", http.StatusBadRequest)
+	default:
+		return dir, true
+	}
+	return "", false
+}
+
 // handleSetConversationCwd handles POST /conversation/<id>/cwd: the user-driven
 // counterpart of the agent's change_dir tool, backing the directory segment of
 // the status readout.
@@ -3857,28 +3888,8 @@ func (s *Server) handleSetConversationCwd(w http.ResponseWriter, r *http.Request
 	// resolve against would be the conversation's current cwd, which is the very
 	// thing being replaced — so ".." would mean different directories depending
 	// on when the request landed.
-	if req.Cwd == "" || !filepath.IsAbs(req.Cwd) {
-		http.Error(w, "cwd must be an absolute path", http.StatusBadRequest)
-		return
-	}
-	// A VM conversation's directory is on its VM.
-	m, err := s.conversationMachine(ctx, conversationID)
-	if err != nil {
-		machineError(w, err)
-		return
-	}
-	cwd := m.clean(req.Cwd)
-	isDir, _, err := m.stat(cwd)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			http.Error(w, "directory does not exist", http.StatusBadRequest)
-			return
-		}
-		http.Error(w, fmt.Sprintf("cannot use directory: %v", err), http.StatusBadRequest)
-		return
-	}
-	if !isDir {
-		http.Error(w, "path is not a directory", http.StatusBadRequest)
+	cwd, ok := s.checkConversationDir(ctx, w, conversationID, req.Cwd)
+	if !ok {
 		return
 	}
 

@@ -1,7 +1,11 @@
 package server
 
 import (
+	"cmp"
 	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -84,13 +88,17 @@ func profileSnippet(prompt string) string {
 	return line
 }
 
+// subagentRequestError is a subagent request that can't be met as asked, as
+// opposed to a failure to carry one out.
+type subagentRequestError struct{ error }
+
 func (r *SubagentRunner) PrepareSubagent(ctx context.Context, slug, parentID, cwd, name string, toolsDefaultOff bool, overrides map[string]string) (string, string, string, string, bool, error) {
 	s := r.server
 	var profile Profile
 	conv, created, err := s.db.PrepareSubagent(ctx, slug, parentID, cwd, func(q *generated.Queries, opts *db.ConversationOptions, created bool) error {
 		if !created {
 			if name != "" && name != opts.SubagentProfile {
-				return fmt.Errorf("cannot change an existing subagent's profile")
+				return subagentRequestError{errors.New("cannot change an existing subagent's profile")}
 			}
 			if opts.Kind == "" && opts.SubagentProfile == "" {
 				var child claudetool.ToolSetConfig
@@ -98,16 +106,19 @@ func (r *SubagentRunner) PrepareSubagent(ctx context.Context, slug, parentID, cw
 				saved := opts.SubagentParentToolPolicy
 				if saved == nil {
 					if tool := claudetool.SubagentToolPolicyConflict(child.ToolOverrides, child.DisableAllTools, overrides, toolsDefaultOff); tool != "" {
-						return fmt.Errorf("subagent %q can use %s, which the parent does not allow; use a new slug", slug, tool)
+						return subagentRequestError{fmt.Errorf("subagent %q can use %s, which the parent does not allow; use a new slug", slug, tool)}
 					}
 				} else if claudetool.SubagentToolPolicyChanged(saved.Overrides, saved.DefaultOff, overrides, toolsDefaultOff, child) {
-					return fmt.Errorf("parent tool settings changed since subagent %q was created; use a new slug", slug)
+					return subagentRequestError{fmt.Errorf("parent tool settings changed since subagent %q was created; use a new slug", slug)}
 				}
 			}
 			return nil
 		}
 		if name != "" {
 			row, err := q.GetProfile(ctx, name)
+			if errors.Is(err, sql.ErrNoRows) {
+				return subagentRequestError{fmt.Errorf("no subagent profile %q", name)}
+			}
 			if err != nil {
 				return fmt.Errorf("subagent profile %q: %w", name, err)
 			}
@@ -116,7 +127,7 @@ func (r *SubagentRunner) PrepareSubagent(ctx context.Context, slug, parentID, cw
 				return err
 			}
 			if problem := profile.Settings.validate(s.getModelList(), profile.Model != ""); problem != "" {
-				return fmt.Errorf("subagent profile %q: %s", name, problem)
+				return subagentRequestError{fmt.Errorf("subagent profile %q: %s", name, problem)}
 			}
 			profileCfg := profileToolConfig(profile)
 			opts.ToolOverrides = profileCfg.ToolOverrides
@@ -143,7 +154,13 @@ func (r *SubagentRunner) PrepareSubagent(ctx context.Context, slug, parentID, cw
 
 // RunSubagent implements claudetool.SubagentRunner.
 func (r *SubagentRunner) RunSubagent(ctx context.Context, conversationID, prompt, modelID, reasoning string) (string, error) {
-	s := r.server
+	return r.server.runSubagent(ctx, conversationID, prompt, modelID, reasoning, "")
+}
+
+// runSubagent sends prompt to subagent conversationID as its parent's. via
+// names the program that sent it on the parent's behalf; "" is the parent's
+// own subagent tool.
+func (s *Server) runSubagent(ctx context.Context, conversationID, prompt, modelID, reasoning, via string) (string, error) {
 	conv, convErr := s.db.GetConversationByID(ctx, conversationID)
 	if convErr == nil {
 		if _, ok := db.ManagedBtwReaderIdentity(*conv); ok {
@@ -251,6 +268,7 @@ func (r *SubagentRunner) RunSubagent(ctx context.Context, conversationID, prompt
 			SenderConversationID: *conv.ParentConversationID,
 			SenderSlug:           parentSlug,
 			SenderRelationship:   senderRelationshipParent,
+			Via:                  via,
 			Text:                 prompt,
 		})
 	}
@@ -381,6 +399,37 @@ func (s *Server) queueSubagentErrorNotice(ctx context.Context, q *generated.Quer
 		return "", err
 	}
 	return parent.ConversationID, nil
+}
+
+// queueSubagentStartError tells parentID that its subagent childID, which
+// via started for it with prompt, failed to start with startErr, and wakes
+// the parent.
+func (s *Server) queueSubagentStartError(ctx context.Context, parentID, childID, via, prompt string, startErr error) {
+	ctx = context.WithoutCancel(ctx)
+	noticed, err := s.db.QueriesTxRes(ctx, func(q *generated.Queries) (string, error) {
+		child, err := q.GetConversation(ctx, childID)
+		if err != nil {
+			return "", err
+		}
+		if allowed, err := s.subagentWakeAllowed(ctx, q, child); err != nil || !allowed {
+			return "", err
+		}
+		parent, err := q.GetConversation(ctx, parentID)
+		if err != nil {
+			return "", err
+		}
+		errText := truncateRunes(startErr.Error(), 2000)
+		text := fmt.Sprintf("%s started subagent %s for you, but it failed to start: %s\n\n"+
+			"To retry, send it its task with the subagent tool and the same slug. Its task:\n\n%s", via, subagentName(child), errText, truncateRunes(prompt, 8000))
+		data := interruptedSubagentUserData{ChildID: childID, Error: errText, Text: text}
+		return parent.ConversationID, queueSubagentNotice(ctx, q, parent, data)
+	})
+	switch {
+	case err != nil:
+		s.logger.Error("Failed to tell parent its subagent failed to start", "conversationID", childID, "error", err)
+	case noticed != "":
+		s.wakeParent(ctx, noticed)
+	}
 }
 
 // wakeParent delivers a notice queued for parentID directly in the
@@ -567,4 +616,164 @@ func (s *Server) handleGetSubagents(w http.ResponseWriter, r *http.Request, conv
 	}
 
 	writeJSON(w, http.StatusOK, subagents)
+}
+
+// StartSubagentRequest is the body of POST /api/conversation/{id}/subagent.
+type StartSubagentRequest struct {
+	Prompt string `json:"prompt"`
+	// Slug names the subagent among the parent's: a new one starts a
+	// subagent, an existing one continues it.
+	Slug string `json:"slug"`
+	// Source names the program starting the subagent, such as a timer, as
+	// in ChatRequest. The subagent sees its prompt as the parent's, sent via
+	// Source.
+	Source string `json:"source"`
+	// Model (an ID), Profile and Cwd are for a new subagent and default as
+	// for the parent's subagent tool: the parent's model, no profile, and the
+	// parent's directory. A continued subagent keeps its own.
+	Model   string `json:"model,omitempty"`
+	Profile string `json:"profile,omitempty"`
+	Cwd     string `json:"cwd,omitempty"`
+}
+
+// handleStartSubagent handles POST /api/conversation/{id}/subagent: a program
+// delegates a task to a subagent of conversation id, as the parent's subagent
+// tool would, without a turn in the parent. The parent hears from the
+// subagent as from its own: what it sends with message_parent, which wakes an
+// idle parent, or Shelley's notice that its turn ended in an error first.
+func (s *Server) handleStartSubagent(w http.ResponseWriter, r *http.Request, parentID string) {
+	ctx := r.Context()
+	var req StartSubagentRequest
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	source, err := cleanAutomatedSource(req.Source)
+	if err == nil && source == "" {
+		err = errors.New("source is required: name the program starting the subagent")
+	}
+	slug := claudetool.SanitizeSlug(req.Slug)
+	switch {
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	case req.Prompt == "":
+		http.Error(w, "prompt is required", http.StatusBadRequest)
+		return
+	case slug == "":
+		http.Error(w, "slug must contain letters or digits", http.StatusBadRequest)
+		return
+	}
+	if !s.checkConversationRequest(w, r, parentID, "subagent") {
+		return
+	}
+	parent, err := s.db.GetConversationByID(ctx, parentID)
+	if err != nil {
+		http.Error(w, "Conversation not found", http.StatusNotFound)
+		return
+	}
+	switch {
+	case parent.Archived:
+		http.Error(w, "conversation is archived", http.StatusConflict)
+		return
+	case parent.IsDraft:
+		http.Error(w, "conversation is still a draft", http.StatusConflict)
+		return
+	case conversationRoleOf(*parent) != roleTopLevel:
+		http.Error(w, "only top-level conversations have subagents", http.StatusConflict)
+		return
+	}
+	cwd := derefString(parent.Cwd)
+	if req.Cwd != "" {
+		var ok bool
+		if cwd, ok = s.checkConversationDir(ctx, w, parentID, req.Cwd); !ok {
+			return
+		}
+	}
+	if req.Model != "" {
+		if _, err := s.llmManager.GetService(req.Model); err != nil {
+			http.Error(w, unsupportedModelMessage(req.Model, s.getModelList()), http.StatusBadRequest)
+			return
+		}
+	}
+
+	// The subagent gets what the parent's subagent tool would give it: the
+	// parent's model, tool policy and reasoning, unless the request or a
+	// profile says otherwise. The tool runs in a turn, which first takes
+	// edits to the parent's profile (see followProfile). The parent is left
+	// to take them at its next turn; the subagent gets them now.
+	settings := conversationSettings(*parent)
+	if !settings.Edited && settings.Profile != "" {
+		to, err := s.resolveSettings(ctx, settings, SettingsChange{Profile: &settings.Profile}, s.getModelList())
+		var invalid invalidSettings
+		switch {
+		case err == nil:
+			settings = to
+		case !errors.As(err, &invalid):
+			s.internalError(w, "Failed to resolve settings", err, "conversationID", parentID)
+			return
+		}
+	}
+	// The report wakes the parent with its stored model if it can't take its
+	// profile's edits.
+	if _, err := s.llmManager.GetService(derefString(parent.Model)); parent.Model == nil || err != nil {
+		http.Error(w, "conversation has no available model to take the subagent's report", http.StatusConflict)
+		return
+	}
+	if !s.extractMessageSecrets(w, r, parentID, &req.Prompt, false) {
+		return
+	}
+	opts := db.ParseConversationOptions(parent.ConversationOptions)
+	settings.applyTo(&opts)
+	var tools claudetool.ToolSetConfig
+	applyToolOptions(&tools, opts)
+	id, slug, profileModel, profileReasoning, profileApplied, err := NewSubagentRunner(s).PrepareSubagent(ctx, slug, parentID, cwd, req.Profile, tools.DisableAllTools, tools.ToolOverrides)
+	var bad subagentRequestError
+	if errors.As(err, &bad) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		s.internalError(w, "Failed to prepare subagent", err, "conversationID", parentID)
+		return
+	}
+	child, err := s.db.GetConversationByID(ctx, id)
+	if err != nil {
+		s.internalError(w, "Failed to load subagent", err, "conversationID", id)
+		return
+	}
+	// A new subagent takes the parent's model; a continued one keeps its own.
+	model := cmp.Or(req.Model, profileModel)
+	switch pinned := derefString(child.Model); {
+	case pinned == "":
+		model = cmp.Or(model, settings.Model)
+	case model != "" && model != pinned:
+		http.Error(w, fmt.Sprintf("subagent %s already uses model %s", slug, pinned), http.StatusBadRequest)
+		return
+	}
+	reasoning := settings.ThinkingLevel
+	if profileApplied {
+		reasoning = profileReasoning
+	}
+	// New work after Stop can report back to the parent again; a Stop from
+	// here on silences it.
+	s.resumeParentCompletions(parentID)
+	if _, err := s.runSubagent(ctx, id, req.Prompt, model, reasoning, source); err != nil {
+		// A retry with the same slug gets the model this start was to have.
+		if err := s.db.UpdateConversationModel(ctx, id, model); err != nil {
+			s.logger.Error("Failed to pin model of subagent that failed to start", "conversationID", id, "error", err)
+		}
+		// The program may tell no one, so the parent hears, as it would of
+		// an error that ends the subagent's turn.
+		s.queueSubagentStartError(ctx, parentID, id, source, req.Prompt, err)
+		if errors.Is(err, db.ErrConflict) {
+			http.Error(w, err.Error(), http.StatusConflict)
+		} else {
+			s.internalError(w, "Failed to start subagent", err, "conversationID", id)
+		}
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"conversation_id": id, "slug": slug})
 }

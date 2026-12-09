@@ -4,6 +4,8 @@ The parent sees only what you send with message_parent; ending your turn
 does not notify it. Send progress with message_parent(end_turn=false). When
 the task is done, send a final report with message_parent(end_turn=true),
 which also ends your turn. The parent's messages arrive in <parent_message>.
+One with a via attribute was sent for the parent by that program, such as a
+timer; the parent hasn't seen it, so make your report self-contained.
 The user can also talk to you directly: answer the user in plain text, not
 with message_parent, and keep working on the parent's task until you report it.
 {{end}}

@@ -30,6 +30,9 @@ type senderMessageUserData struct {
 	SenderConversationID string             `json:"sender_conversation_id"`
 	SenderSlug           string             `json:"sender_slug"`
 	SenderRelationship   senderRelationship `json:"sender_relationship"`
+	// Via names the program (a timer, a watcher, CI) that sent a parent's
+	// message on its behalf, through POST /api/conversation/{id}/subagent.
+	Via string `json:"sender_via,omitempty"`
 	// Text duplicates the final user message because the FTS trigger searches
 	// user_data instead of llm_data whenever user_data is present.
 	Text string `json:"Text"`
@@ -159,8 +162,10 @@ func provenanceEligibleConversation(conversation generated.Conversation) bool {
 }
 
 // senderUserData validates CLI-supplied sender provenance against the
-// conversation graph. Only the trusted local CLI may identify either side of
-// a direct parent/managed-child relationship.
+// conversation graph. Only the trusted local CLI may claim to be either side
+// of a direct parent/managed-child relationship. (handleStartSubagent marks
+// its prompt as the parent's without such a claim: it names the program that
+// sent it, which any chat caller could have sent to the parent instead.)
 func (s *Server) senderUserData(ctx context.Context, target generated.Conversation, senderConversationID string) (*senderMessageUserData, error) {
 	if !isLocalCLIRequest(ctx) || senderConversationID == "" || senderConversationID == target.ConversationID || !provenanceEligibleConversation(target) {
 		return nil, nil
@@ -284,10 +289,14 @@ func provenanceTag(rawUserData []byte) (string, []xml.Attr, error) {
 	if data.SenderRelationship == senderRelationshipParent {
 		tag = "parent_message"
 	}
-	return tag, []xml.Attr{
+	attrs := []xml.Attr{
 		{Name: xml.Name{Local: "conversation_id"}, Value: data.SenderConversationID},
 		{Name: xml.Name{Local: "slug"}, Value: data.SenderSlug},
-	}, nil
+	}
+	if data.Via != "" {
+		attrs = append(attrs, xml.Attr{Name: xml.Name{Local: "via"}, Value: data.Via})
+	}
+	return tag, attrs, nil
 }
 
 func messageWithSenderProvenance(message llm.Message, rawUserData []byte) (llm.Message, error) {

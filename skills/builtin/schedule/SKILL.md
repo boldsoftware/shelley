@@ -19,6 +19,14 @@ shelley client chat -from '<unit name>' -p '<prompt>' -cwd '<working_directory>'
 
 Each timer firing creates a new conversation. To wake up your own conversation instead, add `-c $SHELLEY_CONVERSATION_ID`.
 
+To keep a recurring job's legwork out of your own context, have the timer start a subagent of your conversation instead. Only its report reaches you, and it wakes you:
+
+```
+shelley client subagent -c <your conversation ID> -from '<unit name>' -slug '<slug>' -p '<prompt>'
+```
+
+It prints the subagent's slug, which may differ from the one you asked for. Passing that slug again continues the subagent, history and all, until your tools change. A timer usually wants a fresh subagent each time: vary the slug (in a unit file, run it under `sh -c` with `$(date +%%F)` in the slug).
+
 The prompt baked into the service unit should concisely convey the overarching goals and context from the user, preferably in their own words, as well as the specific task being achieved by this scheduled invocation. The prompt must always include the originating conversation ID (from `$SHELLEY_CONVERSATION_ID`), so that new agent can refer to the originating conversation for additional context if needed.
 
 You are responsible for ensuring that one-shot units will be cleaned up.

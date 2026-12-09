@@ -2,6 +2,8 @@ export interface ConversationMessageSource {
   conversationId: string;
   slug: string;
   relationship: "subagent" | "parent";
+  // The program that sent a parent's message on its behalf, such as a timer.
+  via?: string;
 }
 
 export interface BackgroundJobOutcome {
@@ -71,6 +73,7 @@ export function messageSource(userData: unknown): MessageSource | null {
     sender_conversation_id: conversationId,
     sender_slug: slug,
     sender_relationship: relationship,
+    sender_via: via,
   } = parsed;
   if (
     typeof conversationId !== "string" ||
@@ -80,7 +83,9 @@ export function messageSource(userData: unknown): MessageSource | null {
   ) {
     return null;
   }
-  return { conversationId, slug, relationship };
+  return typeof via === "string" && via
+    ? { conversationId, slug, relationship, via }
+    : { conversationId, slug, relationship };
 }
 
 export function subagentRestartSource(userData: unknown) {

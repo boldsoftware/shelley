@@ -33,6 +33,17 @@ assert.deepEqual(
   { conversationId: "unnamed-parent", slug: "", relationship: "parent" },
 );
 
+// A parent's message that a program sent on its behalf.
+assert.deepEqual(
+  messageSource({
+    sender_conversation_id: "home",
+    sender_slug: "assistant",
+    sender_relationship: "parent",
+    sender_via: "agenda-timer",
+  }),
+  { conversationId: "home", slug: "assistant", relationship: "parent", via: "agenda-timer" },
+);
+
 for (const data of [
   null,
   "not json",

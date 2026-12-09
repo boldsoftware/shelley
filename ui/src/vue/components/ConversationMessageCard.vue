@@ -1,7 +1,8 @@
 <!-- A message delivered from another conversation (a subagent's message_parent,
      or a parent's message to its subagent) or sent by a program (a timer, a
      watcher, a script), rendered as a tool card: the sender's slug or name, a
-     tag ("from parent" or "message" from a subagent; a program's name just
+     tag ("from parent", "from parent via NAME" when a program sent it on the
+     parent's behalf, or "message" from a subagent; a program's name just
      ends in a colon, behind ✉️ rather than the subagent ⚡), and the first line. A message that fits on one short line shows in full in
      the header; longer ones expand into the verbatim text, shown like other
      tool cards' details, with URLs linked. -->
@@ -91,8 +92,10 @@ const link = computed(() => {
     : null;
 });
 const tag = computed(() => {
-  if ("name" in props.source) return "";
-  return props.source.relationship === "parent" ? "from parent" : "message";
+  const source = props.source;
+  if ("name" in source) return "";
+  if (source.relationship === "subagent") return "message";
+  return source.via ? `from parent via ${source.via}` : "from parent";
 });
 const isExpanded = ref(false);
 const trimmed = computed(() =>

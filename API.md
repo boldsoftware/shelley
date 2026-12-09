@@ -326,6 +326,27 @@ turn's last messages).
 - `GET /api/conversation/<id>/subagents` — direct child conversations. Clients
   can recurse through this endpoint when they need the complete descendant
   tree (for example, aggregate usage reporting).
+- `POST /api/conversation/<id>/subagent` — start a subagent of top-level
+  conversation `<id>` as its subagent tool would, without a turn in it, for
+  programs (a timer, a watcher, CI) that hand finished work to an ongoing
+  conversation: `{"prompt", "slug", "source", "model"?, "profile"?, "cwd"?}`
+  → `202 {"conversation_id", "slug"}`. `source` names the program, as in
+  chat; the subagent sees the prompt, with secrets taken out as in chat, as
+  its parent's, sent via `source` (`<parent_message ... via="...">`,
+  user_data `sender_via`). A slug the parent has continues that subagent,
+  which keeps its model, profile and directory; a new one starts one, whose
+  returned slug may differ. A new subagent's model, reasoning, tools and
+  directory are the parent's, as for the tool (including edits to the
+  parent's profile that it takes at its next turn), unless `model` (an ID),
+  `profile` or `cwd` (absolute, on the parent's machine) say otherwise. The
+  parent sees nothing until the subagent sends `message_parent`, which wakes
+  it if idle. If the subagent fails to start (`500`, or `409` for a
+  conflict), or its turn ends in an error before its final report, Shelley's
+  notice, with the task, reaches the parent instead. A refused request
+  starts nothing and tells the parent nothing: `400` for a bad one, unknown
+  fields and a continued subagent's other model or changed tools included;
+  `404`; `409` if the parent is archived, a draft, itself a subagent, or has
+  no available model to take the report.
 - `GET /api/conversation-by-slug/<slug>` — lookup by slug.
 
 ### Unified stream
