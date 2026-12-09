@@ -694,6 +694,9 @@ func sanitizeServerToolBlocks(msgs []llm.Message) []llm.Message {
 func fromLLMMessage(msg llm.Message) message {
 	var contents []content
 	for _, c := range msg.Content {
+		if msg.Origin.Known() && msg.Origin.Provider != "anthropic" && llm.IsServerSideContentType(c.Type) {
+			continue
+		}
 		if len(c.GeminiServerTool) != 0 {
 			continue
 		}

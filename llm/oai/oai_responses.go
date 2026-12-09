@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"sort"
@@ -243,6 +244,9 @@ type responsesAction struct {
 	Query   string   `json:"query,omitempty"`
 	Queries []string `json:"queries,omitempty"`
 	URL     string   `json:"url,omitempty"`
+	Sources []struct {
+		URL string `json:"url"`
+	} `json:"sources,omitempty"`
 }
 
 // responsesSummary is an item in a reasoning output's summary array.
@@ -602,10 +606,7 @@ func (s *ResponsesService) toLLMResponseFromResponses(resp *responsesResponse, h
 				})
 			}
 		case "web_search_call":
-			// Server-side web search call. Surface it as a server_tool_use
-			// content block so the UI can show what was searched. The actual
-			// results land as url_citation annotations on the subsequent
-			// message text (handled above).
+			// Consulted sources belong to this call, independent of inline citations.
 			var queries []string
 			if item.Action != nil {
 				if item.Action.Query != "" {
@@ -636,6 +637,18 @@ func (s *ResponsesService) toLLMResponseFromResponses(resp *responsesResponse, h
 				ToolName:  "web_search",
 				ToolInput: inputJSON,
 			})
+			if item.Action != nil {
+				var results []llm.Content
+				for _, source := range item.Action.Sources {
+					u, err := url.Parse(source.URL)
+					if err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" {
+						results = append(results, llm.Content{Type: llm.ContentTypeWebSearchResult, URL: source.URL, Title: u.Hostname()})
+					}
+				}
+				if len(results) > 0 {
+					contents = append(contents, llm.Content{Type: llm.ContentTypeWebSearchToolResult, ToolUseID: item.ID, ToolResult: results})
+				}
+			}
 		case "function_call":
 			contents = append(contents, llm.Content{ID: item.CallID, Type: llm.ContentTypeToolUse, ToolName: item.Name, ToolInput: toolArgumentsInput(item.Arguments)})
 			stopReason = llm.StopReasonToolUse
@@ -838,6 +851,9 @@ func (s *ResponsesService) buildRequest(ctx context.Context, ir *llm.Request) (r
 		}
 	}
 	if openAIResponses {
+		if slices.ContainsFunc(ir.Tools, func(t *llm.Tool) bool { return t.ServerSide && t.Type == "web_search" }) {
+			req.Include = append(req.Include, "web_search_call.action.sources")
+		}
 		req.ToolChoice = "auto"
 		req.ParallelToolCalls = true
 	}

@@ -3092,6 +3092,18 @@ func clientToolUse(id, name string) llm.Content {
 	return llm.Content{Type: llm.ContentTypeToolUse, ID: id, ToolName: name, ToolInput: json.RawMessage(`{}`)}
 }
 
+func TestForeignWebSearchReplay(t *testing.T) {
+	msg := llm.Message{Role: llm.MessageRoleAssistant, Origin: &llm.MessageOrigin{Provider: "openai", Transport: "responses", Model: "astra"}, Content: []llm.Content{
+		{Type: llm.ContentTypeServerToolUse, ID: "ws_1", ToolName: "web_search"},
+		{Type: llm.ContentTypeWebSearchToolResult, ToolUseID: "ws_1"},
+		{Type: llm.ContentTypeText, Text: "answer"},
+	}}
+	got := fromLLMMessage(msg).Content
+	if len(got) != 1 || got[0].Text == nil || *got[0].Text != "answer" {
+		t.Fatalf("content = %+v", got)
+	}
+}
+
 func TestSanitizeServerToolBlocks(t *testing.T) {
 	tests := []struct {
 		name string

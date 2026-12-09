@@ -1990,6 +1990,23 @@ func TestResponsesWebSearchQueryConversion(t *testing.T) {
 	}
 }
 
+func TestResponsesWebSearchSources(t *testing.T) {
+	var resp responsesResponse
+	err := json.Unmarshal([]byte(`{"output":[{"type":"web_search_call","id":"ws_1","action":{"type":"search","sources":[{"type":"url","url":"https://example.org/docs"},{"type":"url","url":"javascript:alert(1)"},{"type":"url","url":"https://example.com/news"}]}}]}`), &resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := (&ResponsesService{}).toLLMResponseFromResponses(&resp, nil).Content
+	if len(content) != 2 || content[1].Type != llm.ContentTypeWebSearchToolResult || content[1].ToolUseID != "ws_1" {
+		t.Fatalf("content = %+v", content)
+	}
+	results := content[1].ToolResult
+	if len(results) != 2 || results[0].Type != llm.ContentTypeWebSearchResult || results[0].Title != "example.org" ||
+		results[0].URL != "https://example.org/docs" || results[1].URL != "https://example.com/news" {
+		t.Fatalf("results = %+v", results)
+	}
+}
+
 func TestResponsesWebSearchOpenPageFromStream(t *testing.T) {
 	stream := strings.Join([]string{
 		`event: response.output_item.done`,
