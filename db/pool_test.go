@@ -53,3 +53,79 @@ func TestPoolTxCommitError(t *testing.T) {
 		t.Fatalf("successful commit fired %d hooks, want 1", commits)
 	}
 }
+
+// A callback that panics after writing must not have its writes committed
+// while the panic unwinds.
+func TestPoolTxPanicRollsBack(t *testing.T) {
+	t.Parallel()
+	p := setupTestDB(t).Pool()
+	ctx := context.Background()
+	if err := p.Exec(ctx, "CREATE TABLE panic_t (id INTEGER PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	commits := 0
+	p.OnCommit(func() { commits++ })
+	insert := func(ctx context.Context, tx *Tx) error {
+		_, err := tx.Conn().ExecContext(ctx, "INSERT INTO panic_t DEFAULT VALUES")
+		return err
+	}
+	func() {
+		defer func() {
+			if r := recover(); r != "boom" {
+				t.Fatalf("recovered %v, want boom", r)
+			}
+		}()
+		p.Tx(ctx, func(ctx context.Context, tx *Tx) error {
+			if err := insert(ctx, tx); err != nil {
+				t.Fatal(err)
+			}
+			panic("boom")
+		})
+	}()
+	if commits != 0 {
+		t.Fatalf("panicking callback fired %d commit hooks", commits)
+	}
+	if err := p.Tx(ctx, insert); err != nil {
+		t.Fatalf("connection was not usable after panic: %v", err)
+	}
+	var count int
+	if err := p.Rx(ctx, func(ctx context.Context, rx *Rx) error {
+		return rx.Conn().QueryRowContext(ctx, "SELECT count(*) FROM panic_t").Scan(&count)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 || commits != 1 {
+		t.Fatalf("got %d rows and %d commit hooks, want 1 and 1", count, commits)
+	}
+}
+
+// A callback that returned nil has done its work: Tx commits it and says so,
+// even if the context was canceled by then.
+func TestPoolTxCommitsAfterCancel(t *testing.T) {
+	t.Parallel()
+	p := setupTestDB(t).Pool()
+	if err := p.Exec(context.Background(), "CREATE TABLE cancel_t (id INTEGER PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	commits := 0
+	p.OnCommit(func() { commits++ })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	err := p.Tx(ctx, func(ctx context.Context, tx *Tx) error {
+		_, err := tx.Conn().ExecContext(ctx, "INSERT INTO cancel_t DEFAULT VALUES")
+		cancel()
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := p.Rx(context.Background(), func(ctx context.Context, rx *Rx) error {
+		return rx.Conn().QueryRowContext(ctx, "SELECT count(*) FROM cancel_t").Scan(&count)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 || commits != 1 {
+		t.Fatalf("got %d rows and %d commit hooks, want 1 and 1", count, commits)
+	}
+}

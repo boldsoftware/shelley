@@ -17,7 +17,7 @@ import (
 // It is a copy of the pool in exe's sqlite package (sqlite/sqlite.go in the
 // exe repository), which Shelley cannot import because it is published on
 // its own. A fix to either belongs in both. It still lags upstream, which
-// has more fixes to port (e.g. here a Tx whose callback panics commits).
+// has more fixes to port.
 //
 // We deliberately minimize our use of database/sql machinery because
 // the semantics do not match SQLite well.
@@ -327,15 +327,7 @@ func (p *Pool) Tx(ctx context.Context, fn func(ctx context.Context, tx *Tx) erro
 
 	committed := false
 	defer func() {
-		if err == nil {
-			_, err = tx.conn.ExecContext(tx.ctx, "COMMIT;")
-			if err != nil {
-				err = fmt.Errorf("Tx: commit: %w", err)
-			} else {
-				committed = true
-			}
-		}
-		if err != nil {
+		if !committed {
 			err = p.rollback(tx.ctx, "Tx", err, tx.conn)
 			// always return conn,
 			// either the entire database is closed or the conn is fine.
@@ -349,9 +341,16 @@ func (p *Pool) Tx(ctx context.Context, fn func(ctx context.Context, tx *Tx) erro
 	if ctxErr := tx.ctx.Err(); ctxErr != nil {
 		return ctxErr // fast path for canceled context
 	}
-	err = fn(tx.ctx, tx)
-
-	return err
+	if err := fn(tx.ctx, tx); err != nil {
+		return err
+	}
+	// fn's work is done, so commit it even if ctx was canceled since.
+	// A cancelable COMMIT can also commit and still report ctx's error.
+	if _, err := tx.conn.ExecContext(context.WithoutCancel(tx.ctx), "COMMIT;"); err != nil {
+		return fmt.Errorf("Tx: commit: %w", err)
+	}
+	committed = true
+	return nil
 }
 
 func (p *Pool) Rx(ctx context.Context, fn func(ctx context.Context, rx *Rx) error) error {
