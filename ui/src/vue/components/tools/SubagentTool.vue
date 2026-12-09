@@ -93,7 +93,8 @@ const prompt = computed(() => input.value.prompt || "");
 // Live subagent state (working flag + current activity), joined from the
 // conversation list + messageStore via the injected app context.
 const { conv, working, activity } = useSubagentLive(
-  slug,
+  // A rejected assignment has no child; its requested slug may already be working.
+  computed(() => props.hasError ? "" : slug.value),
   computed(() => props.displayData?.conversation_id),
 );
 const profile = computed(() => {

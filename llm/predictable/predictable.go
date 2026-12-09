@@ -418,6 +418,9 @@ func (s *Service) Do(ctx context.Context, req *llm.Request) (*llm.Response, erro
 			return s.makeScreenshotToolResponse(selector, inputTokens), nil
 		}
 
+		if input, ok := strings.CutPrefix(inputText, "subagent_json: "); ok {
+			return s.makeToolResponse("subagent", json.RawMessage(input), inputTokens), nil
+		}
 		if rest, ok := strings.CutPrefix(inputText, "subagent: "); ok {
 			// Format: "subagent: <slug> <prompt>"
 			parts := strings.SplitN(rest, " ", 2)

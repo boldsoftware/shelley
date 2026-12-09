@@ -2,6 +2,17 @@ package test
 
 import "testing"
 
+func TestE2ESubagentRejectedProfileSwitch(t *testing.T) {
+	e2e(t, useful(0), `Navigate to /c/{{SLUG}}. Send "subagent: helper stream until release-helper: still working" using the message input and send button.
+Wait until the completed subagent tool card for that prompt contains a visible [data-testid="subagent-live"].
+Send this exact second message: subagent_json: {"slug":"helper","profile":"Reader","prompt":"switch profile"}
+Find the completed .tool whose header contains "switch profile". Expand it and wait for its details to contain both "Assignment failed" and "cannot change an existing subagent's profile".
+That failed card must contain zero [data-testid="subagent-live"] elements and zero links to the child. The first card must still contain a visible [data-testid="subagent-live"].`, func(s *shelley) {
+		s.api("POST", "/api/profiles", map[string]any{"name": "Reader"}, nil)
+		s.v("SLUG", s.conversation("hello", "").Slug)
+	})
+}
+
 // Ported from ui/e2e/subagent-live.spec.ts.
 
 // Live subagent visualization: while a subagent conversation is working, the

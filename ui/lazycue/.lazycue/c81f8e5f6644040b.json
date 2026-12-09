@@ -1,0 +1,88 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "Navigate to /c/{{SLUG}}. Send \"subagent: helper stream until release-helper: still working\" using the message input and send button.\nWait until the completed subagent tool card for that prompt contains a visible [data-testid=\"subagent-live\"].\nSend this exact second message: subagent_json: {\"slug\":\"helper\",\"profile\":\"Reader\",\"prompt\":\"switch profile\"}\nFind the completed .tool whose header contains \"switch profile\". Expand it and wait for its details to contain both \"Assignment failed\" and \"cannot change an existing subagent's profile\".\nThat failed card must contain zero [data-testid=\"subagent-live\"] elements and zero links to the child. The first card must still contain a visible [data-testid=\"subagent-live\"].",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/c/{{SLUG}}"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='message-input']",
+      "timeout": "15s"
+    },
+    {
+      "action": "fill",
+      "selector": "[data-testid='message-input']",
+      "value": "subagent: helper stream until release-helper: still working"
+    },
+    {
+      "action": "click",
+      "selector": "[data-testid='send-button']"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='tool-call-completed'] [data-testid='subagent-live']",
+      "timeout": "60s"
+    },
+    {
+      "action": "fill",
+      "selector": "[data-testid='message-input']",
+      "value": "subagent_json: {\"slug\":\"helper\",\"profile\":\"Reader\",\"prompt\":\"switch profile\"}"
+    },
+    {
+      "action": "click",
+      "selector": "[data-testid='send-button']"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='tool-call-completed']",
+      "has_text": "switch profile",
+      "timeout": "60s"
+    },
+    {
+      "action": "click",
+      "selector": "[data-testid='tool-call-completed'] .tool-header",
+      "has_text": "switch profile"
+    },
+    {
+      "action": "wait_text",
+      "text": "Assignment failed",
+      "timeout": "15s"
+    },
+    {
+      "action": "wait_text",
+      "text": "cannot change an existing subagent's profile",
+      "timeout": "15s"
+    },
+    {
+      "action": "eval",
+      "expression": "document.querySelectorAll('[data-testid=\"tool-call-completed\"]').length",
+      "expect": "2"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const cards = [...document.querySelectorAll('[data-testid=\"tool-call-completed\"]')]; const failedCard = cards.find(c =\u003e c.textContent.includes('switch profile')); return failedCard ? failedCard.querySelectorAll('[data-testid=\"subagent-live\"]').length : -1; })()",
+      "expect": "0"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const cards = [...document.querySelectorAll('[data-testid=\"tool-call-completed\"]')]; const failedCard = cards.find(c =\u003e c.textContent.includes('switch profile')); return failedCard ? failedCard.querySelectorAll('a[href*=\"/c/\"]').length : -1; })()",
+      "expect": "0"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-testid='tool-call-completed'] [data-testid='subagent-live']"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-09T06:59:32.481373207Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 73950,
+    "output_tokens": 2079,
+    "estimated_cost_usd": 0.10211250000000001,
+    "mode": "generated"
+  }
+}
