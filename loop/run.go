@@ -355,7 +355,9 @@ func (l *RunConfig) doWithRetry(ctx context.Context, req *llm.Request) (*llm.Res
 		if err == nil {
 			return resp, nil
 		}
-		if !isRetryableError(err) || attempt == maxRetries {
+		// A request aborted by its context keeps its last error, which says
+		// why it failed before the abort; sendWithRetry adds the abort reason.
+		if !isRetryableError(err) || attempt == maxRetries || ctx.Err() != nil {
 			return nil, err
 		}
 		sleep := time.Second * time.Duration(attempt)
@@ -366,7 +368,7 @@ func (l *RunConfig) doWithRetry(ctx context.Context, req *llm.Request) (*llm.Res
 		select {
 		case <-time.After(sleep):
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, err
 		}
 	}
 	return resp, err

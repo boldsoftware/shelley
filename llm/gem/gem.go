@@ -38,6 +38,8 @@ type Service struct {
 	// SupportsImages_ controls whether this service advertises image-input support.
 	// Default false (supports images).
 	SupportsImages_ bool
+
+	Backoff []time.Duration // retry delays; nil uses llm.DefaultBackoff
 }
 
 var _ llm.Service = (*Service)(nil)
@@ -600,6 +602,10 @@ func (s *Service) Do(ctx context.Context, ir *llm.Request) (*llm.Response, error
 		slog.DebugContext(ctx, "gemini_request_json", "request", string(reqJSON))
 	}
 
+	if err := checkReachable(cmp.Or(s.URL, gemini.DefaultEndpoint), s.APIKey); err != nil {
+		return nil, err
+	}
+
 	// Create a Gemini model instance
 	model := gemini.Model{
 		Model:    "models/" + s.modelName(),
@@ -615,7 +621,7 @@ func (s *Service) Do(ctx context.Context, ir *llm.Request) (*llm.Response, error
 	endTime := startTime // Initialize endTime
 	var gemRes *gemini.Response
 
-	const maxAttempts = 16
+	backoff := backoffOrDefault(s.Backoff)
 	for attempts := 0; attempts < maxAttempts; attempts++ {
 		gemApiErr := error(nil)
 		gemRes, gemApiErr = model.GenerateContent(ctx, gemReq)
@@ -630,21 +636,21 @@ func (s *Service) Do(ctx context.Context, ir *llm.Request) (*llm.Response, error
 			break
 		}
 
-		if attempts == maxAttempts-1 {
-			// We've exhausted all retry attempts
-			return nil, fmt.Errorf("gemini: API error after %d attempts (last at %s): %w", attempts+1, time.Now().Format(time.DateTime), gemApiErr)
-		}
-
-		// Check if the error is retryable (server error or rate limiting).
 		var apiErr *gemini.APIError
-		retryable := errors.As(gemApiErr, &apiErr) && (apiErr.StatusCode == 429 || apiErr.StatusCode >= 500)
-		if !retryable {
+		status, retryAfter := 0, time.Duration(0)
+		if errors.As(gemApiErr, &apiErr) {
+			status, retryAfter = apiErr.StatusCode, llm.ParseRetryAfter(apiErr.Header.Get("Retry-After"))
+		}
+		if !retryable(ctx, gemApiErr, status) {
 			return nil, fmt.Errorf("gemini: API error: %w", gemApiErr)
 		}
-		sleep := llm.RetryDelay(llm.DefaultBackoff, attempts+1, llm.ParseRetryAfter(apiErr.Header.Get("Retry-After")))
-		slog.WarnContext(ctx, "gemini_request_retry", "error", gemApiErr.Error(), "status_code", apiErr.StatusCode, "attempt", attempts+1, "sleep", sleep, "elapsed", time.Since(retryStart).Round(time.Second))
-		if llm.WaitRetry(ctx, ir, llm.RetryEvent{Attempt: attempts + 1, Sleep: sleep, Err: llm.Truncate(gemApiErr.Error(), 160), Status: apiErr.StatusCode, Provider: "gemini", Model: cmp.Or(s.Model, DefaultModel)}) != nil {
-			return nil, fmt.Errorf("gemini: context cancelled during backoff after %d attempts: %w", attempts+1, gemApiErr)
+		if attempts == maxAttempts-1 {
+			return nil, &retriesExhaustedError{fmt.Errorf("gemini: API error after %d attempts (last at %s): %w", attempts+1, time.Now().Format(time.DateTime), gemApiErr)}
+		}
+		sleep := llm.RetryDelay(backoff, attempts+1, retryAfter)
+		slog.WarnContext(ctx, "gemini_request_retry", "error", gemApiErr.Error(), "status_code", status, "attempt", attempts+1, "sleep", sleep, "elapsed", time.Since(retryStart).Round(time.Second))
+		if err := llm.WaitRetry(ctx, ir, llm.RetryEvent{Attempt: attempts + 1, Sleep: sleep, Err: llm.Truncate(gemApiErr.Error(), 160), Status: status, Provider: "gemini", Model: cmp.Or(s.Model, DefaultModel)}); err != nil {
+			return nil, fmt.Errorf("gemini: %w during backoff after %d attempts: %w", err, attempts+1, gemApiErr)
 		}
 	}
 

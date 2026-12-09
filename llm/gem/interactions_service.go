@@ -40,6 +40,8 @@ type InteractionsService struct {
 
 	// SupportsImages_ controls whether this service advertises image-input support.
 	SupportsImages_ bool
+
+	Backoff []time.Duration // retry delays; nil uses llm.DefaultBackoff
 }
 
 var _ llm.Service = (*InteractionsService)(nil)
@@ -590,6 +592,10 @@ func (s *InteractionsService) Do(ctx context.Context, ir *llm.Request) (*llm.Res
 		slog.DebugContext(ctx, "gemini_interactions_request_json", "request", string(reqJSON))
 	}
 
+	if err := checkReachable(cmp.Or(s.URL, interactions.DefaultEndpoint), s.APIKey); err != nil {
+		return nil, err
+	}
+
 	client := interactions.Client{
 		Endpoint: s.URL,
 		APIKey:   s.APIKey,
@@ -602,7 +608,7 @@ func (s *InteractionsService) Do(ctx context.Context, ir *llm.Request) (*llm.Res
 	endTime := startTime
 	var interRes *interactions.Response
 
-	const maxAttempts = 16
+	backoff := backoffOrDefault(s.Backoff)
 	for attempts := 0; attempts < maxAttempts; attempts++ {
 		var apiCallErr error
 		interRes, apiCallErr = client.Create(ctx, interReq)
@@ -615,19 +621,21 @@ func (s *InteractionsService) Do(ctx context.Context, ir *llm.Request) (*llm.Res
 			break
 		}
 
-		if attempts == maxAttempts-1 {
-			return nil, fmt.Errorf("gemini interactions: API error after %d attempts (last at %s): %w", attempts+1, time.Now().Format(time.DateTime), apiCallErr)
-		}
-
 		var apiErr *interactions.APIError
-		retryable := errors.As(apiCallErr, &apiErr) && (apiErr.StatusCode == 429 || apiErr.StatusCode >= 500)
-		if !retryable {
+		status, retryAfter := 0, time.Duration(0)
+		if errors.As(apiCallErr, &apiErr) {
+			status, retryAfter = apiErr.StatusCode, llm.ParseRetryAfter(apiErr.Header.Get("Retry-After"))
+		}
+		if !retryable(ctx, apiCallErr, status) {
 			return nil, fmt.Errorf("gemini interactions: API error: %w", apiCallErr)
 		}
-		sleep := llm.RetryDelay(llm.DefaultBackoff, attempts+1, llm.ParseRetryAfter(apiErr.Header.Get("Retry-After")))
-		slog.WarnContext(ctx, "gemini_interactions_request_retry", "error", apiCallErr.Error(), "status_code", apiErr.StatusCode, "attempt", attempts+1, "sleep", sleep, "elapsed", time.Since(retryStart).Round(time.Second))
-		if llm.WaitRetry(ctx, ir, llm.RetryEvent{Attempt: attempts + 1, Sleep: sleep, Err: llm.Truncate(apiCallErr.Error(), 160), Status: apiErr.StatusCode, Provider: "gemini", Model: cmp.Or(s.Model, DefaultModel)}) != nil {
-			return nil, fmt.Errorf("gemini interactions: context cancelled during backoff after %d attempts: %w", attempts+1, apiCallErr)
+		if attempts == maxAttempts-1 {
+			return nil, &retriesExhaustedError{fmt.Errorf("gemini interactions: API error after %d attempts (last at %s): %w", attempts+1, time.Now().Format(time.DateTime), apiCallErr)}
+		}
+		sleep := llm.RetryDelay(backoff, attempts+1, retryAfter)
+		slog.WarnContext(ctx, "gemini_interactions_request_retry", "error", apiCallErr.Error(), "status_code", status, "attempt", attempts+1, "sleep", sleep, "elapsed", time.Since(retryStart).Round(time.Second))
+		if err := llm.WaitRetry(ctx, ir, llm.RetryEvent{Attempt: attempts + 1, Sleep: sleep, Err: llm.Truncate(apiCallErr.Error(), 160), Status: status, Provider: "gemini", Model: cmp.Or(s.Model, DefaultModel)}); err != nil {
+			return nil, fmt.Errorf("gemini interactions: %w during backoff after %d attempts: %w", err, attempts+1, apiCallErr)
 		}
 	}
 

@@ -2,6 +2,7 @@ package loop
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -101,6 +102,37 @@ func TestStalledTurnAborts(t *testing.T) {
 		}
 		if strings.Contains(text, "deadline exceeded") {
 			t.Errorf("error text surfaces opaque deadline: %q", text)
+		}
+	})
+}
+
+// refusingLLM is a provider that retries refused connections until its
+// context ends, then returns the refusal.
+type refusingLLM struct{ progressLLM }
+
+func (*refusingLLM) Do(ctx context.Context, req *llm.Request) (*llm.Response, error) {
+	<-ctx.Done()
+	return nil, fmt.Errorf("provider: %w during backoff: dial tcp 169.254.169.254:443: connect: connection refused", ctx.Err())
+}
+
+// A request that stalls while its provider retries a refused connection
+// says so, rather than only that its context was canceled.
+func TestStalledRetriesKeepCause(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		recorded, err := runStallTurn(t, &refusingLLM{})
+		if err == nil {
+			t.Fatal("ProcessOneTurn succeeded, want stall error")
+		}
+		if got := time.Since(start); got != stallTimeout {
+			t.Errorf("aborted after %s, want %s", got, stallTimeout)
+		}
+		if len(recorded) != 1 {
+			t.Fatalf("recorded %d messages, want 1 error message", len(recorded))
+		}
+		text := recorded[0].Content[0].Text
+		if !strings.HasPrefix(text, "LLM request stalled") || !strings.Contains(text, "connect: connection refused") {
+			t.Errorf("error text = %q, want a stall that names the refusal", text)
 		}
 	})
 }
