@@ -194,7 +194,7 @@ func (s *Server) handleLiveSession(w http.ResponseWriter, r *http.Request, conve
 		greeting = liveProgressGreeting
 	}
 	session := map[string]any{
-		"model":        "gpt-live-1",
+		"model":        "gpt-live-1.1",
 		"instructions": liveInstructions(profile.VoicePrompt, s.liveSituation(conversation), preferences.SpeakingPace, preferences.ProgressUpdates),
 		"input":        append(history, liveHistoryItem{Type: "message", Role: "developer", Content: []liveHistoryText{{Type: "input_text", Text: greeting}}}),
 		"delegation":   map[string]string{"type": "client"},

@@ -97,7 +97,7 @@ func TestLiveSession(t *testing.T) {
 	if len(req.Session.Audio) != 0 || strings.Contains(req.Session.Instructions, liveProgressPolicy) || !strings.Contains(req.Session.Instructions, liveAcceptedPolicy) || strings.Contains(req.Session.Instructions, liveQuietHandoffPolicy) {
 		t.Fatalf("default call overrides upstream behavior: %+v", req.Session)
 	}
-	if req.Session.Model != "gpt-live-1" || req.Transport.SDP != "v=0\r\nm=audio test" || voicePrompt(req) != juniper {
+	if req.Session.Model != "gpt-live-1.1" || req.Transport.SDP != "v=0\r\nm=audio test" || voicePrompt(req) != juniper {
 		t.Fatalf("session = %+v", req)
 	}
 	for _, want := range []string{"Delegation policy:", "Answer yourself first.", "are status questions, not small talk", "Interruption policy:", "Backend state: idle.", "Working directory: " + cwd + ".", "Backend model: model-b."} {
