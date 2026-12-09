@@ -4046,6 +4046,19 @@ diffs-container {
   margin: -0.125rem 0 0.25rem 0.5rem;
 }
 
+.message-queued.message-queued-automated {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+}
+
+.message-queued.message-queued-automated > .queued-clock-anchor {
+  order: -1;
+  align-self: center;
+  margin: 0;
+}
+
 .queued-menu {
   right: auto;
 }

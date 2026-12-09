@@ -1,0 +1,76 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "Navigate to /c/{{SLUG}}, which opens in brief view. The two typed queued ghosts \"First typed\" and \"Second typed\" should be visible, but no ghost should contain \"Hidden watcher\". The failed transcription must still show its retry and cancel buttons. Open the queued badge on \"First typed\": cancel-queued and send-queued-now should be visible, but cancel-all-queued must be absent. Click send-queued-now. Call \"sent\" must return \"POST /send-queued?queued_id=watcher\": the server received the hidden FIFO head, not the clicked ghost's ID.",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/c/{{SLUG}}"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='queued-ghost']"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-testid='transcription-retry-button']"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-testid='transcription-cancel-button']"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-testid='queued-ghost']",
+      "has_text": "First typed"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-testid='queued-ghost']",
+      "has_text": "Second typed"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": "[data-testid='queued-ghost']",
+      "has_text": "Hidden watcher"
+    },
+    {
+      "action": "click",
+      "within": {
+        "selector": "[data-testid='queued-ghost']",
+        "has_text": "First typed"
+      },
+      "selector": "[data-testid='queued-badge']"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-testid='cancel-queued']"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-testid='send-queued-now']"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": "[data-testid='cancel-all-queued']"
+    },
+    {
+      "action": "click",
+      "selector": "[data-testid='send-queued-now']"
+    },
+    {
+      "action": "call",
+      "value": "sent",
+      "expect": "POST /send-queued?queued_id=watcher"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-09T10:14:06.480809058Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 219683,
+    "output_tokens": 2733,
+    "estimated_cost_usd": 0.1788384,
+    "mode": "generated"
+  }
+}

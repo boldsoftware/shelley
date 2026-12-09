@@ -7,18 +7,20 @@
     ref="rootRef"
     :class="[
       'message',
-      jobNotice || interruptedChild
+      jobNotice || interruptedChild || automated
         ? 'message-tool message-tool-card'
         : source
           ? 'message-tool message-conversation'
           : 'message-user',
       'message-queued',
+      { 'message-queued-automated': automated },
     ]"
     data-testid="queued-ghost"
   >
     <div class="message-content" data-testid="message-content">
       <BackgroundJobNoticeCard v-if="jobNotice" :source="jobNotice" :text="text" />
       <SubagentRestartNotice v-else-if="interruptedChild" v-bind="interruptedChild" />
+      <ConversationMessageCard v-else-if="automated" :source="automated" :text="text" />
       <template v-else>
         <ConversationMessageAuthor v-if="source" :source="source" />
         <div class="whitespace-pre-wrap break-words">{{ text }}</div>
@@ -99,7 +101,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
 import { type QueuedMessage, queuedMessageText } from "../../types";
-import { messageSource, subagentRestartSource } from "../../utils/messageSource";
+import { automatedSource, messageSource, subagentRestartSource } from "../../utils/messageSource";
+import ConversationMessageCard from "./ConversationMessageCard.vue";
 import BackgroundJobNoticeCard from "./BackgroundJobNoticeCard.vue";
 import SubagentRestartNotice from "./SubagentRestartNotice.vue";
 import ConversationMessageAuthor from "./ConversationMessageAuthor.vue";
@@ -126,6 +129,7 @@ const menuLeft = ref(0);
 
 const text = computed(() => queuedMessageText(props.queued));
 const source = computed(() => messageSource(props.queued.user_data));
+const automated = computed(() => !source.value && automatedSource(props.queued.user_data));
 const interruptedChild = computed(() => subagentRestartSource(props.queued.user_data));
 const jobNotice = computed(() =>
   source.value && "backgroundJobId" in source.value ? source.value : null,

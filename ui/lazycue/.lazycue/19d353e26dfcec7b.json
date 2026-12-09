@@ -1,0 +1,109 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "Navigate to /c/{{SLUG}}. Within the queued-ghost containing \"Build passed\", expect a conversation-message-card with sender \"build-watch:\", no sender link, and conversation-message-card-headline exactly \"Build passed\" (not the redundant [build-watch] prefix). Verify its queued-badge is to the left of the card (the button’s right edge is at or before the card’s left edge). Open its queued-badge and verify send-queued-now and cancel-queued are visible. Within the queued-ghost containing \"Review ready\", expect a conversation-message-card with a sender link named \"reviewer\" pointing to /c/reviewer-id.",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/c/{{SLUG}}"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='queued-ghost']"
+    },
+    {
+      "action": "assert_visible",
+      "within": {
+        "selector": "[data-testid='queued-ghost']",
+        "has_text": "Build passed"
+      },
+      "selector": "[data-testid='conversation-message-card']"
+    },
+    {
+      "action": "assert_text",
+      "within": {
+        "selector": "[data-testid='queued-ghost']",
+        "has_text": "Build passed"
+      },
+      "selector": ".conversation-message-card-slug",
+      "text": "build-watch:"
+    },
+    {
+      "action": "assert_count",
+      "within": {
+        "selector": "[data-testid='queued-ghost']",
+        "has_text": "Build passed"
+      },
+      "selector": ".conversation-message-card-slug a",
+      "count": 0
+    },
+    {
+      "action": "assert_text",
+      "within": {
+        "selector": "[data-testid='queued-ghost']",
+        "has_text": "Build passed"
+      },
+      "selector": "[data-testid='conversation-message-card-headline']",
+      "text": "Build passed"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const ghost = Array.from(document.querySelectorAll('[data-testid=\"queued-ghost\"]')).find(el =\u003e el.textContent.includes('Build passed')); const badge = ghost.querySelector('[data-testid=\"queued-badge\"]'); const card = ghost.querySelector('[data-testid=\"conversation-message-card\"]'); const badgeRect = badge.getBoundingClientRect(); const cardRect = card.getBoundingClientRect(); return badgeRect.right \u003c= cardRect.left; })()",
+      "expect": "true"
+    },
+    {
+      "action": "click",
+      "within": {
+        "selector": "[data-testid='queued-ghost']",
+        "has_text": "Build passed"
+      },
+      "selector": "[data-testid='queued-badge']"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='send-queued-now']"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-testid='send-queued-now']"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-testid='cancel-queued']"
+    },
+    {
+      "action": "assert_visible",
+      "within": {
+        "selector": "[data-testid='queued-ghost']",
+        "has_text": "Review ready"
+      },
+      "selector": "[data-testid='conversation-message-card']"
+    },
+    {
+      "action": "assert_visible",
+      "within": {
+        "selector": "[data-testid='queued-ghost']",
+        "has_text": "Review ready"
+      },
+      "selector": ".conversation-message-card-slug a[href='/c/reviewer-id']"
+    },
+    {
+      "action": "assert_text",
+      "within": {
+        "selector": "[data-testid='queued-ghost']",
+        "has_text": "Review ready"
+      },
+      "selector": ".conversation-message-card-slug a",
+      "text": "reviewer"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-09T10:13:28.160330605Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 74176,
+    "output_tokens": 2133,
+    "estimated_cost_usd": 0.10336634999999998,
+    "mode": "generated"
+  }
+}

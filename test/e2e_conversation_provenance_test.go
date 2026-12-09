@@ -15,6 +15,34 @@ import (
 
 // Ported from ui/e2e/conversation-provenance.spec.ts.
 
+func TestE2EQueuedAutomatedAttribution(t *testing.T) {
+	e2e(t, useful(0), `Navigate to /c/{{SLUG}}. Within the queued-ghost containing "Build passed", expect a conversation-message-card with sender "build-watch:", no sender link, and conversation-message-card-headline exactly "Build passed" (not the redundant [build-watch] prefix). Verify its queued-badge is to the left of the card (the button’s right edge is at or before the card’s left edge). Open its queued-badge and verify send-queued-now and cancel-queued are visible. Within the queued-ghost containing "Review ready", expect a conversation-message-card with a sender link named "reviewer" pointing to /c/reviewer-id.`, func(s *shelley) {
+		c := s.queuedConversation([]map[string]any{
+			queuedMessage("build", "[build-watch] Build passed", map[string]any{"user_data": map[string]any{"automated_source": "build-watch"}}),
+			queuedMessage("review", "Review ready", map[string]any{"user_data": map[string]any{"automated_source": "reviewer", "automated_conversation_id": "reviewer-id"}}),
+		}, false)
+		s.v("SLUG", c.Slug)
+	})
+}
+
+func TestE2EQueuedAutomatedBriefControls(t *testing.T) {
+	e2e(t, useful(0), `Navigate to /c/{{SLUG}}, which opens in brief view. The two typed queued ghosts "First typed" and "Second typed" should be visible, but no ghost should contain "Hidden watcher". The failed transcription must still show its retry and cancel buttons. Open the queued badge on "First typed": cancel-queued and send-queued-now should be visible, but cancel-all-queued must be absent. Click send-queued-now. Call "sent" must return "POST /send-queued?queued_id=watcher": the server received the hidden FIFO head, not the clicked ghost's ID.`, func(s *shelley) {
+		c, _ := s.messageUserConversation(s.cwd)
+		source := map[string]any{"automated_source": "watcher"}
+		s.mockQueuedMessages(c, []map[string]any{
+			queuedMessage("watcher", "Hidden watcher", map[string]any{"user_data": source}),
+			queuedMessage("failed", "", map[string]any{"kind": "transcription", "state": "failed", "user_data": source, "error": "unavailable", "transcription": map[string]any{"media_path": "/tmp/demo.webm"}}),
+			queuedMessage("first", "First typed", nil),
+			queuedMessage("second", "Second typed", nil),
+		}, false)
+		s.route("POST /api/conversation/{id}/send-queued", func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusAccepted)
+		})
+		s.firstRequest("sent", "/send-queued")
+		s.v("SLUG", c.Slug)
+	})
+}
+
 // provenanceSend sends text to the target conversation through the CLI, as
 // the conversation sender does: trusted CLI requests carry the sender's ID.
 func (s *shelley) provenanceSend(sender, target, text string) {

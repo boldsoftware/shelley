@@ -1,8 +1,27 @@
 import { shallowRef, watch } from "vue";
-import type { QueuedMessage } from "../../types";
-import { messageSource, actionReportSource } from "../../utils/messageSource";
+import { queuedTranscriptionTaskState, type QueuedMessage } from "../../types";
+import { messageSource, actionReportSource, automatedSource } from "../../utils/messageSource";
 
 const NOTICE_DELAY_MS = 2000;
+
+export function hiddenInBrief(message: QueuedMessage) {
+  return !queuedTranscriptionTaskState(message) && !!automatedSource(message.user_data);
+}
+
+export function queueMenuActions(queue: QueuedMessage[], visible: QueuedMessage[], brief: boolean) {
+  const head = queue[0];
+  // Interrupt drains the FIFO. If brief hides its head, use a visible clock
+  // for the action, but still submit the real head ID to the server.
+  const clock =
+    head && brief && hiddenInBrief(head)
+      ? visible.find((m) => !queuedTranscriptionTaskState(m))
+      : head;
+  return {
+    clockId: clock?.id,
+    headId: head?.id,
+    cancelAll: visible.length > 1 && visible.length === queue.length,
+  };
+}
 
 export function useVisibleQueuedMessages(queuedMessages: () => QueuedMessage[]) {
   const visible = shallowRef<QueuedMessage[]>([]);

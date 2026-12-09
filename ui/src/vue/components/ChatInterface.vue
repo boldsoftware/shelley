@@ -387,12 +387,14 @@
               v-else
               :queued="qm"
               :on-send-now="
-                conversationId && qm.id === queuedGhosts[0]?.id ? sendQueuedMessageNow : undefined
+                conversationId && qm.id === queueMenu.clockId && queueMenu.headId
+                  ? sendQueuedMessageNow.bind(null, queueMenu.headId)
+                  : undefined
               "
-              :send-now-pending="sendingQueuedNow === qm.id"
+              :send-now-pending="sendingQueuedNow === queueMenu.headId"
               :on-cancel="conversationId ? cancelQueuedMessage : undefined"
               :on-cancel-all="
-                conversationId && visibleQueuedGhosts.length > 1 ? cancelQueuedMessages : undefined
+                conversationId && queueMenu.cancelAll ? cancelQueuedMessages : undefined
               "
             />
           </template>
@@ -1203,7 +1205,7 @@ import { slackDirectoryKey } from "./slackDirectory";
 import { sameSlackDirectory, slackDirectory } from "../../utils/slack";
 import { storedSelectedCwd, storeSelectedCwd } from "../../utils/selectedCwd";
 import QueuedGhostMessage from "./QueuedGhostMessage.vue";
-import { useVisibleQueuedMessages } from "../composables/visibleQueuedMessages";
+import { hiddenInBrief, queueMenuActions, useVisibleQueuedMessages } from "../composables/visibleQueuedMessages";
 import { useStatusBar } from "../composables/statusBar";
 import TranscriptionTask from "./TranscriptionTask.vue";
 import ChatStatusContent from "./ChatStatusContent.vue";
@@ -4269,7 +4271,14 @@ const queuedGhosts = computed(() => {
   perfCount("chat.queuedGhosts");
   return parseQueuedMessages(props.currentConversation?.queued_messages);
 });
-const visibleQueuedGhosts = useVisibleQueuedMessages(() => queuedGhosts.value);
+const visibleQueuedGhosts = useVisibleQueuedMessages(() =>
+  conversationViewMode.value === "brief"
+    ? queuedGhosts.value.filter((qm) => !hiddenInBrief(qm))
+    : queuedGhosts.value,
+);
+const queueMenu = computed(() =>
+  queueMenuActions(queuedGhosts.value, visibleQueuedGhosts.value, conversationViewMode.value === "brief"),
+);
 
 // Build the conversation_options bundle from the composer's settings: its
 // profile (for the system prompt), and what the composer shows for the rest,

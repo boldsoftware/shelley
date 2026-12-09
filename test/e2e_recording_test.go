@@ -530,6 +530,11 @@ func queuedMessage(id, text string, extra map[string]any) map[string]any {
 // the old generation-based compaction left behind.
 func (s *shelley) queuedConversation(queued []map[string]any, legacyCompacting bool) convo {
 	c := s.conversation("echo: recording queue seed", "")
+	s.mockQueuedMessages(c, queued, legacyCompacting)
+	return c
+}
+
+func (s *shelley) mockQueuedMessages(c convo, queued []map[string]any, legacyCompacting bool) {
 	queuedJSON := mustJSON(queued)
 	s.route("/api/stream2", abort)
 	s.route("GET /api/conversations/snapshot", func(w http.ResponseWriter, r *http.Request) {
@@ -569,7 +574,6 @@ func (s *shelley) queuedConversation(queued []map[string]any, legacyCompacting b
 		}
 		writeJSON(w, body)
 	})
-	return c
 }
 
 // firstRequest reports the first request the browser sent whose path ends
