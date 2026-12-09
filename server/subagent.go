@@ -340,6 +340,87 @@ func (s *Server) messageParent(ctx context.Context, conv generated.Conversation,
 	return parent.InjectMessage(ctx, modelID, llm.UserStringMessage(text))
 }
 
+// queueSubagentErrorNotice queues, in the transaction that records its error
+// row, a notice telling the parent of delegated subagent childID that its
+// turn ended with errText before its final report. Nothing wakes an idle
+// child, so the parent would otherwise wait on it indefinitely. Write
+// transactions are serialized, so the notice either lands before a Stop,
+// which clears it, or sees the Stop and is skipped. It returns the parent
+// to wake once the transaction commits, or "".
+func (s *Server) queueSubagentErrorNotice(ctx context.Context, q *generated.Queries, childID, errText string) (string, error) {
+	child, err := q.GetConversation(ctx, childID)
+	if err != nil {
+		return "", err
+	}
+	if allowed, err := s.subagentWakeAllowed(ctx, q, child); err != nil || !allowed {
+		return "", err
+	}
+	// A queued message starts the child's next turn, unless it waits behind
+	// a transcription, which may yet fail.
+	pending, err := db.ParseQueuedMessagesStrict(child.QueuedMessages)
+	if err != nil {
+		return "", err
+	}
+	if len(pending) > 0 && (pending[0].Kind != db.QueuedMessageKindTranscription || pending[0].State == db.QueuedMessageStateReady) {
+		return "", nil
+	}
+	msgs, err := q.ListMessages(ctx, childID)
+	if err != nil || !owesReport(msgs) {
+		return "", err
+	}
+	parent, err := q.GetConversation(ctx, *child.ParentConversationID)
+	if err != nil {
+		return "", err
+	}
+	// Gateway error bodies can be long; the parent needs the gist.
+	errText = truncateRunes(errText, 2000)
+	text := fmt.Sprintf("Subagent %s stopped before its final report: its turn ended with an error. "+
+		"To continue, send it a message with the subagent tool and the same slug.\n\n%s", subagentName(child), errText)
+	data := interruptedSubagentUserData{ChildID: childID, Error: errText, Text: text}
+	if err := queueSubagentNotice(ctx, q, parent, data); err != nil {
+		return "", err
+	}
+	return parent.ConversationID, nil
+}
+
+// wakeParent delivers a notice queued for parentID directly in the
+// database: a running turn takes it at its next LLM request, and an idle
+// parent starts a turn, unless it or an ancestor was stopped or archived
+// since. The manager comes first: a Stop that this check misses finds it
+// and clears the queue.
+func (s *Server) wakeParent(ctx context.Context, parentID string) {
+	ctx = context.WithoutCancel(ctx)
+	cm, err := s.getOrCreateConversationManager(ctx, parentID, "")
+	if err != nil {
+		s.logger.Error("Failed to load parent for a subagent notice", "conversationID", parentID, "error", err)
+		return
+	}
+	allowed, err := s.db.QueriesRes(ctx, func(q *generated.Queries) (bool, error) {
+		parent, err := q.GetConversation(ctx, parentID)
+		if err != nil {
+			return false, err
+		}
+		return s.subagentWakeAllowed(ctx, q, parent)
+	})
+	if err != nil {
+		s.logger.Error("Failed to check parent for a subagent notice", "conversationID", parentID, "error", err)
+	}
+	if !allowed {
+		return
+	}
+	cm.refreshUserWaiting(ctx)
+	cm.drainQueueIfIdle()
+	s.notifySubscribers(ctx, parentID)
+}
+
+// subagentName names a subagent for its parent: "slug (id)".
+func subagentName(child generated.Conversation) string {
+	if slug := derefString(child.Slug); slug != "" {
+		return slug + " (" + child.ConversationID + ")"
+	}
+	return child.ConversationID
+}
+
 var messageParentTool = (&claudetool.MessageParentTool{}).Tool()
 
 const nudgeSubagentText = "You still owe your parent a final report. Continue the delegated task from where you left off, then send the outcome with message_parent(end_turn=true)."

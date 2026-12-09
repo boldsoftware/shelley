@@ -2,7 +2,16 @@
   <div class="restart-notice" data-testid="subagent-restart-notice">
     <strong>Shelley notice</strong>
     <div v-if="resuming">Shelley restarted during this turn. Continuing from saved results.</div>
-    <div v-else-if="nudge">You still owe your parent a final report. Continue the delegated task.</div>
+    <div v-else-if="nudge">
+      You still owe your parent a final report. Continue the delegated task.
+    </div>
+    <div v-else-if="error">
+      <ConversationSourceLink
+        :source="{ conversationId: childId, slug: '', relationship: 'subagent' }"
+      />
+      {{ " stopped on an error before its final report:" }}
+      <div class="restart-notice-error">{{ error }}</div>
+    </div>
     <div v-else>
       {{ "Shelley restarted before " }}
       <ConversationSourceLink
@@ -16,7 +25,7 @@
 <script setup lang="ts">
 import ConversationSourceLink from "./ConversationSourceLink.vue";
 
-defineProps<{ childId: string; resuming: boolean; nudge: boolean }>();
+defineProps<{ childId: string; resuming: boolean; nudge: boolean; error: string }>();
 </script>
 
 <style scoped>
@@ -26,6 +35,11 @@ defineProps<{ childId: string; resuming: boolean; nudge: boolean }>();
   border-radius: 6px;
   color: var(--p-text-muted-color, #71717a);
   font-size: 0.85rem;
+}
+.restart-notice-error {
+  margin-top: 0.25rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .restart-notice a {
   text-decoration: underline;

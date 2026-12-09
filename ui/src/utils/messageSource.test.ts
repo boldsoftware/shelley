@@ -5,6 +5,7 @@ import {
   actionReportSource,
   automatedSource,
   automatedHeadline,
+  subagentRestartSource,
 } from "./messageSource";
 
 for (const relationship of ["subagent", "parent"] as const) {
@@ -214,3 +215,16 @@ assert.equal(
 );
 assert.equal(automatedHeadline("slack-watch", "[slack-watch]"), "[slack-watch]");
 assert.equal(automatedHeadline("timer", "plain text"), "plain text");
+
+// Shelley's notices about a subagent: a restart, or an error ending its turn.
+assert.deepEqual(subagentRestartSource('{"interrupted_subagent_id":"cKID","Text":"restarted"}'), {
+  childId: "cKID",
+  resuming: false,
+  nudge: false,
+  error: "",
+});
+assert.deepEqual(
+  subagentRestartSource({ interrupted_subagent_id: "cKID", subagent_error: "LLM request failed" }),
+  { childId: "cKID", resuming: false, nudge: false, error: "LLM request failed" },
+);
+assert.equal(subagentRestartSource({ subagent_error: "orphan" }), null);

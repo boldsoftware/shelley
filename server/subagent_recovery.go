@@ -197,11 +197,7 @@ func (s *Server) noticeInterruptedSubagent(ctx context.Context, q *generated.Que
 	if err != nil {
 		return err
 	}
-	name := child.ConversationID
-	if slug := derefString(child.Slug); slug != "" {
-		name = slug + " (" + name + ")"
-	}
-	text := fmt.Sprintf("Shelley restarted before subagent %s sent a final report. Shelley could not safely continue its turn automatically.", name)
+	text := fmt.Sprintf("Shelley restarted before subagent %s sent a final report. Shelley could not safely continue its turn automatically.", subagentName(child))
 	return queueSubagentNotice(ctx, q, parent, interruptedSubagentUserData{ChildID: child.ConversationID, Text: text})
 }
 

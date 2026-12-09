@@ -263,6 +263,97 @@ func TestSubagentReplyToUserStaysPut(t *testing.T) {
 	}
 }
 
+// A child with a queued message takes it in its next turn, so its parent
+// is not told it stopped.
+func TestSubagentErrorWithQueuedMessageGoesOn(t *testing.T) {
+	server, database, held, parent := newBtwTest(t)
+	ctx := t.Context()
+	child, err := database.CreateSubagentConversation(ctx, "quiet-child", parent.ConversationID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := NewSubagentRunner(server)
+	if _, err := runner.RunSubagent(ctx, child.ConversationID, "error: boom", "predictable", ""); err != nil {
+		t.Fatal(err)
+	}
+	call := held.waitCall(t, parentMessage(parent, "error: boom"))
+	if _, err := runner.RunSubagent(ctx, child.ConversationID, "echo: follow-up", "predictable", ""); err != nil {
+		t.Fatal(err)
+	}
+	call.Release()
+	waitForErrorRow(t, database, child.ConversationID)
+	releaseAndWaitIdle(t, server, child.ConversationID, held.waitCall(t, parentMessage(parent, "echo: follow-up")))
+	if told := subagentNotices(t, database, parent.ConversationID); len(told) != 0 {
+		t.Fatalf("parent was told %+v, want no notice", told)
+	}
+}
+
+// A queue blocked behind a transcription may start no turn, so the parent
+// is told.
+func TestSubagentErrorWithBlockedQueueTellsParent(t *testing.T) {
+	for _, state := range []db.QueuedMessageState{db.QueuedMessageStateFailed, db.QueuedMessageStateWorking} {
+		t.Run(string(state), func(t *testing.T) { testSubagentErrorWithBlockedQueue(t, state) })
+	}
+}
+
+func testSubagentErrorWithBlockedQueue(t *testing.T, state db.QueuedMessageState) {
+	server, database, held, parent := newBtwTest(t)
+	ctx := t.Context()
+	child, err := database.CreateSubagentConversation(ctx, "quiet-child", parent.ConversationID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewSubagentRunner(server).RunSubagent(ctx, child.ConversationID, "error: boom", "predictable", ""); err != nil {
+		t.Fatal(err)
+	}
+	call := held.waitCall(t, parentMessage(parent, "error: boom"))
+	blocked := db.QueuedMessage{ID: "q1", Kind: db.QueuedMessageKindTranscription, State: state}
+	if _, err := database.AppendQueuedMessage(ctx, child.ConversationID, blocked, db.SentDraft{}); err != nil {
+		t.Fatal(err)
+	}
+	call.Release()
+	errText := messageText(waitForErrorRow(t, database, child.ConversationID))
+	releaseAndWaitIdle(t, server, parent.ConversationID, held.waitCall(t, subagentErrorNotice(child, errText)))
+}
+
+// The child queues the notice without waiting on the parent's loop, which
+// can itself be waiting on the child: here the parent holds its lifecycle
+// lock, as while a Stop tears down its loop.
+func TestSubagentErrorDoesNotWaitOnParent(t *testing.T) {
+	server, database, held, parent := newBtwTest(t)
+	ctx := t.Context()
+	child, err := database.CreateSubagentConversation(ctx, "quiet-child", parent.ConversationID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parentManager, err := server.getOrCreateConversationManager(ctx, parent.ConversationID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parentManager.loopLifecycleMu.Lock()
+	locked := true
+	defer func() {
+		if locked {
+			parentManager.loopLifecycleMu.Unlock()
+		}
+	}()
+	if _, err := NewSubagentRunner(server).RunSubagent(ctx, child.ConversationID, "error: boom", "predictable", ""); err != nil {
+		t.Fatal(err)
+	}
+	held.waitCall(t, parentMessage(parent, "error: boom")).Release()
+	errText := messageText(waitForErrorRow(t, database, child.ConversationID))
+	if told := subagentNotices(t, database, parent.ConversationID); len(told) != 1 || told[0].ChildID != child.ConversationID {
+		t.Fatalf("parent notices %+v, want the child's, queued with its error row", told)
+	}
+
+	locked = false
+	parentManager.loopLifecycleMu.Unlock()
+	releaseAndWaitIdle(t, server, parent.ConversationID, held.waitCall(t, subagentErrorNotice(child, errText)))
+	if told := subagentNotices(t, database, parent.ConversationID); len(told) != 1 {
+		t.Fatalf("parent notices %+v, want one", told)
+	}
+}
+
 // After a final report, a turn the parent didn't ask for (here a background
 // job's notice) ends without disturbing the parent.
 func TestSubagentReplyAfterFinalReportStaysPut(t *testing.T) {
@@ -297,10 +388,15 @@ func TestSubagentReplyAfterFinalReportStaysPut(t *testing.T) {
 	if got := subagentTexts(t, database, parent.ConversationID); !slices.Equal(got, []string{"all done", "second"}) {
 		t.Fatalf("parent heard %q, want only the two reports", got)
 	}
+	if told := subagentNotices(t, database, parent.ConversationID); len(told) != 0 {
+		t.Fatalf("parent was told %+v, want no notice", told)
+	}
 }
 
-// Failed model turns stay put; the nudge is for normal turn endings.
-func TestSubagentErrorStaysPut(t *testing.T) {
+// A turn that fails before the final report leaves the child idle, so the
+// parent is told at once, like a message_parent report. The child stays put;
+// the nudge is for normal turn endings.
+func TestSubagentErrorTellsParent(t *testing.T) {
 	for _, tc := range []struct {
 		prompt    string
 		errorType llm.ErrorType
@@ -325,9 +421,16 @@ func TestSubagentErrorStaysPut(t *testing.T) {
 			if errorRow.ErrorType != tc.errorType {
 				t.Fatalf("child error row = %+v, want %s", errorRow, tc.errorType)
 			}
-			if text := messageText(errorRow); !strings.Contains(text, tc.want) {
-				t.Fatalf("child error %q does not say %q", text, tc.want)
+			errText := messageText(errorRow)
+			if !strings.Contains(errText, tc.want) {
+				t.Fatalf("child error %q does not say %q", errText, tc.want)
 			}
+
+			releaseAndWaitIdle(t, server, parent.ConversationID, held.waitCall(t, subagentErrorNotice(child, errText)))
+			if told := subagentNotices(t, database, parent.ConversationID); len(told) != 1 || told[0].ChildID != child.ConversationID || told[0].Error != errText {
+				t.Fatalf("parent notices %+v, want one naming the child and its error", told)
+			}
+
 			if queue, err := database.GetQueuedMessages(ctx, child.ConversationID); err != nil || len(queue) != 0 {
 				t.Fatalf("failed turn queued a retry: %v, %v", queue, err)
 			}
@@ -376,6 +479,9 @@ func TestSubagentErrorAfterFinalReportStaysPut(t *testing.T) {
 	if got := subagentTexts(t, database, parent.ConversationID); !slices.Equal(got, []string{"all done", "second"}) {
 		t.Fatalf("parent heard %q, want only the two reports", got)
 	}
+	if told := subagentNotices(t, database, parent.ConversationID); len(told) != 0 {
+		t.Fatalf("parent was told %+v, want no notice", told)
+	}
 	if reports, warnings := childReports(t, database, child.ConversationID); reports != 2 || len(warnings) != 0 {
 		t.Fatalf("child made %d reports with warnings %q, want just the two real ones", reports, warnings)
 	}
@@ -417,8 +523,77 @@ func TestSubagentErrorWithStoppedParentStaysPut(t *testing.T) {
 	if got := subagentTexts(t, database, parent.ConversationID); !slices.Equal(got, []string{"later"}) {
 		t.Fatalf("parent heard %q, want only the later report", got)
 	}
+	if told := subagentNotices(t, database, parent.ConversationID); len(told) != 0 {
+		t.Fatalf("parent was told %+v, want no notice", told)
+	}
 	if reports, warnings := childReports(t, database, child.ConversationID); reports != 1 || len(warnings) != 0 {
 		t.Fatalf("child made %d reports with warnings %q, want just the real one", reports, warnings)
+	}
+}
+
+// A parent stopped after the notice was queued is left to the Stop, which
+// clears its queue: the wake must not start a turn, even in a parent with
+// no manager when Stop looked for one.
+func TestSubagentNoticeSkipsParentStoppedSince(t *testing.T) {
+	server, database, held, parent := newBtwTest(t)
+	ctx := t.Context()
+	child, err := database.CreateSubagentConversation(ctx, "quiet-child", parent.ConversationID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = database.QueriesTx(ctx, func(q *generated.Queries) error {
+		target, err := q.GetConversation(ctx, parent.ConversationID)
+		if err != nil {
+			return err
+		}
+		return queueSubagentNotice(ctx, q, target, interruptedSubagentUserData{ChildID: child.ConversationID, Error: "boom", Text: "stopped"})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.mu.Lock()
+	server.stoppedParents[parent.ConversationID] = true
+	server.mu.Unlock()
+
+	server.wakeParent(ctx, parent.ConversationID)
+	server.mu.Lock()
+	_, managed := server.activeConversations[parent.ConversationID]
+	server.mu.Unlock()
+	if !managed {
+		t.Fatal("no parent manager for a later Stop to find")
+	}
+	// A wrongful wake would take the notice into an LLM call within moments.
+	time.Sleep(100 * time.Millisecond)
+	held.mu.Lock()
+	arrived := slices.Clone(held.arrived)
+	held.mu.Unlock()
+	if len(arrived) != 0 {
+		t.Fatalf("stopped parent made LLM calls: %+v", arrived)
+	}
+	if queue, err := database.GetQueuedMessages(ctx, parent.ConversationID); err != nil || len(queue) != 1 {
+		t.Fatalf("parent queue %+v (%v), want the notice still queued, for Stop to clear", queue, err)
+	}
+}
+
+// A child whose parent was archived keeps its error to itself.
+func TestSubagentErrorWithArchivedParentStaysPut(t *testing.T) {
+	server, database, held, parent := newBtwTest(t)
+	ctx := t.Context()
+	child, err := database.CreateSubagentConversation(ctx, "quiet-child", parent.ConversationID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewSubagentRunner(server).RunSubagent(ctx, child.ConversationID, "error: boom", "predictable", ""); err != nil {
+		t.Fatal(err)
+	}
+	call := held.waitCall(t, parentMessage(parent, "error: boom"))
+	if _, err := database.ArchiveConversation(ctx, parent.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+	call.Release()
+	waitForErrorRow(t, database, child.ConversationID)
+	if told := subagentNotices(t, database, parent.ConversationID); len(told) != 0 {
+		t.Fatalf("archived parent was told %+v, want no notice", told)
 	}
 }
 
@@ -506,6 +681,41 @@ func parentMessage(parent *generated.Conversation, text string) string {
 func subagentMessage(child *generated.Conversation, text string) string {
 	return `<subagent_message conversation_id="` + child.ConversationID + `" slug="` + derefString(child.Slug) + `">` +
 		"\n" + text + "\n</subagent_message>"
+}
+
+// subagentErrorNotice is what a parent's model sees when child's turn ends
+// with errText.
+func subagentErrorNotice(child *generated.Conversation, errText string) string {
+	notice := "Subagent quiet-child (" + child.ConversationID + ") stopped before its final report: its turn ended with an error. " +
+		"To continue, send it a message with the subagent tool and the same slug.\n\n" + errText
+	return `<shelley_subagent_error conversation_id="` + child.ConversationID + "\">\n" + xmlProvenanceText(notice) + "\n</shelley_subagent_error>"
+}
+
+// subagentNotices returns the Shelley notices about subagents that
+// conversationID was sent or has queued.
+func subagentNotices(t *testing.T, database *db.DB, conversationID string) []interruptedSubagentUserData {
+	t.Helper()
+	var raw [][]byte
+	for _, m := range listMessages(t, database, conversationID) {
+		if m.UserData != nil {
+			raw = append(raw, []byte(*m.UserData))
+		}
+	}
+	queue, err := database.GetQueuedMessages(t.Context(), conversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, qm := range queue {
+		raw = append(raw, qm.UserData)
+	}
+	var notices []interruptedSubagentUserData
+	for _, r := range raw {
+		var data interruptedSubagentUserData
+		if json.Unmarshal(r, &data) == nil && data.ChildID != "" {
+			notices = append(notices, data)
+		}
+	}
+	return notices
 }
 
 // subagentTexts returns what the conversation's subagents told it, in order.

@@ -91,6 +91,7 @@ export function subagentRestartSource(userData: unknown) {
         childId,
         resuming: data?.resume_interrupted_subagent === true,
         nudge: data?.subagent_work_nudge === true,
+        error: typeof data?.subagent_error === "string" ? data.subagent_error : "",
       }
     : null;
 }

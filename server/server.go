@@ -1269,8 +1269,23 @@ func (s *Server) getOrCreateConversationManager(ctx context.Context, conversatio
 					}
 				}
 			}
+			// The parent hears of the error from its queue: the child must not
+			// wait on the parent's loop, which may be waiting on the child.
+			var noticed string
+			if role == roleSubagent && message.Role == llm.MessageRoleAssistant && message.EndOfTurn && message.ErrorType != llm.ErrorTypeNone {
+				afterInsert = func(ctx context.Context, q *generated.Queries) error {
+					var err error
+					if noticed, err = s.queueSubagentErrorNotice(ctx, q, conversationID, messageText(message)); err != nil {
+						s.logger.Error("Failed to tell parent about subagent error", "conversationID", conversationID, "error", err)
+					}
+					return nil
+				}
+			}
 			if err := s.recordMessageWith(ctx, conversationID, message, messageID, usage, otherUsage, afterInsert); err != nil {
 				return err
+			}
+			if noticed != "" {
+				go s.wakeParent(ctx, noticed)
 			}
 			// Tool results follow the work that fills disks and memory.
 			s.refreshResources(context.WithoutCancel(ctx))

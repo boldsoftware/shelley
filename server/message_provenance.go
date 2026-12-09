@@ -78,7 +78,10 @@ type interruptedSubagentUserData struct {
 	ChildID string `json:"interrupted_subagent_id"`
 	Resume  bool   `json:"resume_interrupted_subagent,omitempty"`
 	Nudge   bool   `json:"subagent_work_nudge,omitempty"`
-	Text    string `json:"Text"`
+	// Error is set on the parent's notice that the child's turn ended with
+	// this error before its final report.
+	Error string `json:"subagent_error,omitempty"`
+	Text  string `json:"Text"`
 }
 
 // automatedUserData marks a message that a program sent through the chat API:
@@ -243,6 +246,9 @@ func provenanceTag(rawUserData []byte) (string, []xml.Attr, error) {
 			}
 			if interrupted.Nudge {
 				return "shelley_subagent_work_nudge", nil, nil
+			}
+			if interrupted.Error != "" {
+				return "shelley_subagent_error", []xml.Attr{{Name: xml.Name{Local: "conversation_id"}, Value: interrupted.ChildID}}, nil
 			}
 			return "shelley_subagent_interrupted", []xml.Attr{{Name: xml.Name{Local: "conversation_id"}, Value: interrupted.ChildID}}, nil
 		}
