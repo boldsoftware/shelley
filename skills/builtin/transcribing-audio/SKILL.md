@@ -56,5 +56,5 @@ when: exe.dev
 
 ## Errors
 
-- `402`: LLM credits exhausted; https://exe.dev/user/shelley.
+- `402`: LLM credits exhausted; https://exe.dev/credits/buy.
 - Transcription requires managed OpenAI or OpenAI BYOK; ChatGPT subscriptions return `400` on this path.
