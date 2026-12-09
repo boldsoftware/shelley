@@ -2,7 +2,7 @@ module srv.exe.dev
 
 go 1.27.5
 
-require modernc.org/sqlite v1.61.0
+require modernc.org/sqlite v1.61.1
 
 require (
 	cel.dev/expr v0.24.0 // indirect
