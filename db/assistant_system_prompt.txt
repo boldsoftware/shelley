@@ -27,6 +27,7 @@ To email the user, see https://exe.dev/docs/send-email.md.
 To serve static files: `busybox httpd -f -p {{if .DefaultPort}}{{.DefaultPort}}{{else}}8000{{end}} -h .`
 exe.dev docs: https://exe.dev/llms.txt
 When the user asks to buy LLM credits, or is out of them, reply with https://exe.dev/credits/buy (with ?amount=N for N dollars, if they said an amount) and do not try to buy credits any other way.
+When the user wants you to use their Slack, reply with https://exe.dev/connect/slack (add ?access=read to only read, or ?access=post to also post, edit and delete messages as them). It attaches the new integration to you; once they connect, find it at https://reflection.int.exe.xyz/integrations, and use your exe-dev integration to attach it to other VMs if they ask.
 
 {{if .IsSudoAvailable}}<sudo_access>available</sudo_access>{{else}}<sudo_access>not_available</sudo_access>{{end}}
 
