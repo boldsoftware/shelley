@@ -166,6 +166,12 @@ func (s *Server) handleMessageDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
+	serveAttachment(w, f)
+}
+
+// serveAttachment sends f to be saved, never shown: an agent can write
+// what is served, and none of it may render on Shelley's origin.
+func serveAttachment(w http.ResponseWriter, f *messageFile) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.name}))
 	w.Header().Set("Content-Security-Policy", "sandbox")
@@ -282,7 +288,7 @@ func (s *Server) openMessageFile(w http.ResponseWriter, r *http.Request, convers
 		switch {
 		case vmErr == nil:
 			var vf *messageFile
-			if vf, err = s.openVMFile(r.Context(), vm, cwd, path); err == nil {
+			if vf, err = s.openVMFile(r.Context(), vm, cwd, path, maxVMFileSize); err == nil {
 				return vf, true
 			}
 		case !errors.Is(vmErr, sql.ErrNoRows):
@@ -344,12 +350,12 @@ set -- "$1" "$2" $(stat -Lc '%s %Y' -- "$1" 2>/dev/null || stat -Lf '%z %m' -- "
 echo "$3 $4"
 exec cat -- "$1"`
 
-// openVMFile streams the regular file at path from a conversation's VM,
-// resolving a relative path against dir there (the conversation's cwd), or
+// openVMFile streams the regular file at path, of at most limit bytes,
+// from a conversation's VM, resolving a relative path against dir there (the conversation's cwd), or
 // with none, the VM's directory. It never provisions
 // or connects the VM: viewing a message must not change it, and the next tool
 // call does that.
-func (s *Server) openVMFile(ctx context.Context, vm *db.ConversationVM, dir, p string) (*messageFile, error) {
+func (s *Server) openVMFile(ctx context.Context, vm *db.ConversationVM, dir, p string, limit int64) (*messageFile, error) {
 	if err := conversationVMArchived(vm); err != nil {
 		return nil, err
 	}
@@ -368,7 +374,7 @@ func (s *Server) openVMFile(ctx context.Context, vm *db.ConversationVM, dir, p s
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	timer := time.AfterFunc(vmFileTimeout, cancel)
-	argv := target.Command(vmFileScript, p, strconv.Itoa(maxVMFileSize))
+	argv := target.Command(vmFileScript, p, strconv.FormatInt(limit, 10))
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

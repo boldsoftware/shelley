@@ -150,6 +150,12 @@ func TestVMConversationViews(t *testing.T) {
 			t.Fatalf("read: %d %s", read.Code, read.Body)
 		}
 	})
+	viaSSH(t, "file download", func() {
+		got := serve(s.handleDownload, "GET", "/api/download?conversation_id="+id+"&path="+file, "")
+		if got.Code != 200 || got.Body.String() != "draft\n" || !strings.HasPrefix(got.Header().Get("Content-Disposition"), "attachment") {
+			t.Fatalf("download: %d %q %q", got.Code, got.Header().Get("Content-Disposition"), got.Body)
+		}
+	})
 	viaSSH(t, "file write", func() {
 		body, _ := json.Marshal(map[string]string{"path": filepath.Join(sub, "notes.txt"), "content": "final\n"})
 		if write := serve(s.handleWriteFile, "POST", "/api/write-file?conversation_id="+id, string(body)); write.Code != 200 {

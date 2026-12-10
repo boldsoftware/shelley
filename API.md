@@ -19,8 +19,8 @@ advertising none.
 
 Capabilities advertise optional behavior. Current capabilities include
 `thinking-levels`, `drafts`, `queued-transcriptions`, `composer-text`,
-`mark-unread`, `conversation-tail`, `turn-seen`, `assistant-pin`, and
-`conversation-transfer`; clients that do
+`mark-unread`, `conversation-tail`, `turn-seen`, `assistant-pin`,
+`conversation-transfer`, and `download`; clients that do
 not recognize one ignore it.
 
 ## Stream architecture
@@ -545,6 +545,14 @@ conversation-list hash. The list rows carry no `unread`: compute it as above.
   return 404/405).
 
 - `GET /api/read?path=` — read a file (images served as `image/*`).
+- `GET /api/download?path=&conversation_id=` (capability `download`) —
+  the regular file at absolute `path` as an attachment
+  (`Content-Disposition: attachment; filename=…`,
+  `application/octet-stream`, `nosniff`), streamed, of any size. With the
+  `conversation_id` of a VM conversation the file is on its VM, as for
+  `read-file`. 400 for a relative path, 404 for no such regular file, 502
+  when the VM can't be reached. `GET /api/message/<id>/download?path=`
+  serves only the paths that message links.
 - `POST /api/validate-cwd` — check whether a path is a valid working
   directory.
 - `GET /api/user-agents-md` / `POST` — read/write the per-user

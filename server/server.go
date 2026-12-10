@@ -740,6 +740,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	api.HandleFunc("GET /api/read", s.handleRead)                                                                  // Serves images from disk
 	api.HandleFunc("GET /api/message/{message_id}/image/{content_index}/{toolresult_index}", s.handleMessageImage) // Serves images from DB
 	api.HandleFunc("GET /api/message/{message_id}/file", s.handleMessageFile)                                      // Serves local images referenced in message markdown
+	api.HandleFunc("GET /api/download", s.handleDownload)                                                          // Downloads any file by absolute path
 	api.HandleFunc("GET /api/message/{message_id}/download", s.handleMessageDownload)                              // Downloads files linked as sandbox:<path> in message markdown
 	api.HandleFunc("GET /api/message/{message_id}/attachment", s.handleMessageAttachment)                          // Serves files sent with message_user
 	api.HandleFunc("POST /api/write-file", s.handleWriteFile)                                                      // Small response

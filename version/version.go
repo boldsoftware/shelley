@@ -79,6 +79,10 @@ func Capabilities() []string {
 		// /api/conversations/import-bundle, and POST
 		// /api/conversation/<id>/moved, which sets its moved_to.
 		"conversation-transfer",
+		// "download": GET /api/download?path= sends any file by
+		// absolute path as an attachment, on the conversation's VM with
+		// conversation_id.
+		"download",
 	}
 }
 
