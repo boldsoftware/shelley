@@ -1010,6 +1010,9 @@ func (s *Server) registerConversationRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/conversation/{id}/continue", func(w http.ResponseWriter, r *http.Request) {
 		s.handleContinueConversation(w, r, r.PathValue("id"))
 	})
+	mux.Handle("GET /api/conversation/{id}/export", compressionHandler(http.HandlerFunc(s.handleExportConversation)))
+	mux.HandleFunc("POST /api/conversations/import-bundle", s.handleImportConversationBundle)
+	mux.HandleFunc("POST /api/conversation/{id}/moved", s.handleConversationMoved)
 	mux.HandleFunc("POST /api/conversation/{id}/archive", func(w http.ResponseWriter, r *http.Request) {
 		s.handleArchiveConversation(w, r, r.PathValue("id"))
 	})

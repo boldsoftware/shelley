@@ -321,8 +321,14 @@ RETURNING *;
 
 -- name: UnarchiveConversation :one
 UPDATE conversations
-SET archived = FALSE
+SET archived = FALSE, moved_to = NULL
 WHERE conversation_id = ?
+RETURNING *;
+
+-- name: MarkConversationMoved :one
+UPDATE conversations
+SET archived = TRUE, moved_to = sqlc.arg(moved_to)
+WHERE conversation_id = sqlc.arg(conversation_id)
 RETURNING *;
 
 -- name: UpdateConversationCwd :one

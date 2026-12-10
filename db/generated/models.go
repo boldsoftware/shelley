@@ -86,6 +86,7 @@ type Conversation struct {
 	NextPromptSuggestionSeq int64      `json:"next_prompt_suggestion_seq"`
 	DraftUpdatedAt          *time.Time `json:"draft_updated_at"`
 	NextPromptQuickReplies  string     `json:"next_prompt_quick_replies"`
+	MovedTo                 *string    `json:"moved_to"`
 }
 
 type ConversationTheme struct {

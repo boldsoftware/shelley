@@ -74,6 +74,11 @@ func Capabilities() []string {
 		// /api/conversations/new with "assistant": true starts a new one;
 		// PUT /api/workspace/assistant pins an existing conversation.
 		"assistant-pin",
+		// "conversation-transfer": a conversation moves to another Shelley
+		// with GET /api/conversation/<id>/export, POST
+		// /api/conversations/import-bundle, and POST
+		// /api/conversation/<id>/moved, which sets its moved_to.
+		"conversation-transfer",
 	}
 }
 

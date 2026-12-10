@@ -11,12 +11,13 @@ import (
 	"shelley.exe.dev/db/generated"
 )
 
-// ImportedConversation is a conversation copied from another Shelley's
-// database, with its messages and subagents.
+// ImportedConversation is a conversation with its messages and subagents,
+// copied between Shelleys: read from another's database, or the bundle of
+// GET /api/conversation/<id>/export.
 type ImportedConversation struct {
-	Conversation generated.Conversation
-	Messages     []generated.Message
-	Subagents    []ImportedConversation
+	Conversation generated.Conversation `json:"conversation"`
+	Messages     []generated.Message    `json:"messages"`
+	Subagents    []ImportedConversation `json:"subagents"`
 }
 
 // ReadConversationsForImport reads the top-level conversations ids, their
@@ -35,44 +36,9 @@ func ReadConversationsForImport(ctx context.Context, path string, ids []string) 
 		return nil, fmt.Errorf("%w: open %s read-only: %v (in WAL mode, it needs its -wal and -shm files or a writable directory)", ErrInvalid, path, err)
 	}
 	q := generated.New(source)
-	var read func(id string, depth int) (ImportedConversation, error)
-	read = func(id string, depth int) (ImportedConversation, error) {
-		var out ImportedConversation
-		if depth > 16 {
-			return out, fmt.Errorf("%w: conversation %s: subagents nest too deep", ErrInvalid, id)
-		}
-		c, err := q.GetConversation(ctx, id)
-		if err != nil {
-			return out, fmt.Errorf("read conversation %s: %w", id, err)
-		}
-		if c.AgentWorking || c.IsDraft || c.QueuedMessages != "[]" || c.ExternalConversationID != nil {
-			return out, fmt.Errorf("%w: conversation %s is working, a draft, has queued messages, or belongs to a channel", ErrConflict, id)
-		}
-		if out.Messages, err = q.ListMessages(ctx, id); err != nil {
-			return out, fmt.Errorf("read messages of %s: %w", id, err)
-		}
-		for _, m := range out.Messages {
-			if m.ForkedFromMessageID != nil {
-				return out, fmt.Errorf("%w: conversation %s has forked messages, which import does not support", ErrInvalid, id)
-			}
-		}
-		children, err := q.GetSubagents(ctx, &id)
-		if err != nil {
-			return out, fmt.Errorf("read subagents of %s: %w", id, err)
-		}
-		for _, child := range children {
-			sub, err := read(child.ConversationID, depth+1)
-			if err != nil {
-				return out, err
-			}
-			out.Subagents = append(out.Subagents, sub)
-		}
-		out.Conversation = c
-		return out, nil
-	}
 	var out []ImportedConversation
 	for _, id := range ids {
-		c, err := read(id, 0)
+		c, err := readConversationTree(ctx, q, id, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -82,6 +48,109 @@ func ReadConversationsForImport(ctx context.Context, path string, ids []string) 
 		out = append(out, c)
 	}
 	return out, nil
+}
+
+// readConversationTree reads conversation id, its messages, and its
+// subagents, refusing any that is in flight.
+func readConversationTree(ctx context.Context, q *generated.Queries, id string, depth int) (ImportedConversation, error) {
+	var out ImportedConversation
+	if depth > 16 {
+		return out, fmt.Errorf("%w: conversation %s: subagents nest too deep", ErrInvalid, id)
+	}
+	c, err := q.GetConversation(ctx, id)
+	if err != nil {
+		return out, fmt.Errorf("read conversation %s: %w", id, err)
+	}
+	if c.AgentWorking || c.IsDraft || c.QueuedMessages != "[]" || c.ExternalConversationID != nil {
+		return out, fmt.Errorf("%w: conversation %s is working, a draft, has queued messages, or belongs to a channel", ErrConflict, id)
+	}
+	if out.Messages, err = q.ListMessages(ctx, id); err != nil {
+		return out, fmt.Errorf("read messages of %s: %w", id, err)
+	}
+	for _, m := range out.Messages {
+		if m.ForkedFromMessageID != nil {
+			return out, fmt.Errorf("%w: conversation %s has forked messages, which import does not support", ErrInvalid, id)
+		}
+	}
+	children, err := q.GetSubagents(ctx, &id)
+	if err != nil {
+		return out, fmt.Errorf("read subagents of %s: %w", id, err)
+	}
+	for _, child := range children {
+		sub, err := readConversationTree(ctx, q, child.ConversationID, depth+1)
+		if err != nil {
+			return out, err
+		}
+		out.Subagents = append(out.Subagents, sub)
+	}
+	out.Conversation = c
+	return out, nil
+}
+
+// ExportConversation reads conversation id, as ReadConversationsForImport
+// does, to transfer it to another Shelley, if it can move (see transferable).
+func (db *DB) ExportConversation(ctx context.Context, id string) (ImportedConversation, error) {
+	return db.QueriesRes(ctx, func(q *generated.Queries) (ImportedConversation, error) {
+		if err := transferable(ctx, q, id); err != nil {
+			return ImportedConversation{}, err
+		}
+		return readConversationTree(ctx, q, id, 0)
+	})
+}
+
+// MarkConversationMoved archives conversation id, transferred to the
+// Shelley at to (the URL of its copy there), if it still can move (see
+// transferable): nothing happened in it since it was exported.
+func (db *DB) MarkConversationMoved(ctx context.Context, id, to string) (*generated.Conversation, error) {
+	conversation, err := db.QueriesTxRes(ctx, func(q *generated.Queries) (generated.Conversation, error) {
+		if err := transferable(ctx, q, id); err != nil {
+			return generated.Conversation{}, err
+		}
+		return q.MarkConversationMoved(ctx, generated.MarkConversationMovedParams{MovedTo: &to, ConversationID: id})
+	})
+	return &conversation, err
+}
+
+// transferable refuses (ErrConflict) to move a conversation that
+// conversationAvailable refuses, or one on a VM: its work stays there, and
+// archiving it deletes a VM of its own.
+func transferable(ctx context.Context, q *generated.Queries, id string) error {
+	_, err := conversationAvailable(ctx, q, id)
+	if errors.Is(err, ErrConflict) {
+		return fmt.Errorf("%w: conversation %s can't move: it or a subagent is working or has queued messages, an unreported background job, or a running action; or it is a subagent, the Assistant, or bound to a chat", ErrConflict, id)
+	}
+	if err != nil {
+		return err
+	}
+	onVM, err := found(q.GetConversationVM(ctx, id))
+	if err != nil {
+		return err
+	}
+	if onVM {
+		return fmt.Errorf("%w: conversation %s runs on a VM, which a transfer would leave behind", ErrConflict, id)
+	}
+	return nil
+}
+
+// ImportConversationBundle adds a conversation exported by another Shelley
+// (see ExportConversation) with its messages and subagents exactly as they
+// were, unarchived and idle, keeping its ids and settings (profile label
+// included). Their directories are as given. ErrConflict if its id is taken.
+func (db *DB) ImportConversationBundle(ctx context.Context, c ImportedConversation) error {
+	if !c.Conversation.UserInitiated || c.Conversation.ParentConversationID != nil {
+		return fmt.Errorf("%w: %s is not a top-level user conversation", ErrInvalid, c.Conversation.ConversationID)
+	}
+	return db.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
+		return importConversation(ctx, generated.New(tx.Conn()), c, "")
+	})
+}
+
+// SetCwds sets the directory of c and its subagents to cwd(their own).
+func (c *ImportedConversation) SetCwds(cwd func(*string) *string) {
+	c.Conversation.Cwd = cwd(c.Conversation.Cwd)
+	for i := range c.Subagents {
+		c.Subagents[i].SetCwds(cwd)
+	}
 }
 
 // ImportConversation is an imported top-level conversation and the title (slug) it
@@ -119,7 +188,8 @@ func (db *DB) ImportConversations(ctx context.Context, name string, imports []Im
 			cwd = &project.Cwd
 		}
 		for _, imp := range imports {
-			if err := importConversation(ctx, q, imp.Conversation, imp.Title, cwd); err != nil {
+			imp.Conversation.SetCwds(func(*string) *string { return cwd })
+			if err := importConversation(ctx, q, imp.Conversation, imp.Title); err != nil {
 				return err
 			}
 			id := imp.Conversation.Conversation.ConversationID
@@ -136,8 +206,11 @@ func (db *DB) ImportConversations(ctx context.Context, name string, imports []Im
 	})
 }
 
-func importConversation(ctx context.Context, q *generated.Queries, c ImportedConversation, slug string, cwd *string) error {
+func importConversation(ctx context.Context, q *generated.Queries, c ImportedConversation, slug string) error {
 	conv := c.Conversation
+	if conv.ConversationID == "" {
+		return fmt.Errorf("%w: conversation without an id", ErrInvalid)
+	}
 	exists, err := found(q.GetConversation(ctx, conv.ConversationID))
 	if err != nil {
 		return err
@@ -168,7 +241,7 @@ func importConversation(ctx context.Context, q *generated.Queries, c ImportedCon
 	at := func(t time.Time) string { return t.UTC().Format(time.DateTime) }
 	if err := q.ImportConversation(ctx, generated.ImportConversationParams{
 		ConversationID: conv.ConversationID, Slug: slugArg, UserInitiated: conv.UserInitiated,
-		CreatedAt: at(conv.CreatedAt), UpdatedAt: at(conv.UpdatedAt), Cwd: cwd, ParentConversationID: conv.ParentConversationID,
+		CreatedAt: at(conv.CreatedAt), UpdatedAt: at(conv.UpdatedAt), Cwd: conv.Cwd, ParentConversationID: conv.ParentConversationID,
 		Model: conv.Model, ConversationOptions: conv.ConversationOptions, CurrentGeneration: conv.CurrentGeneration,
 		Tags: conv.Tags, TurnInterrupted: conv.TurnInterrupted,
 	}); err != nil {
@@ -193,7 +266,10 @@ func importConversation(ctx context.Context, q *generated.Queries, c ImportedCon
 		return fmt.Errorf("clear attention of imported conversation %s: %w", conv.ConversationID, err)
 	}
 	for _, sub := range c.Subagents {
-		if err := importConversation(ctx, q, sub, "", cwd); err != nil {
+		if p := sub.Conversation.ParentConversationID; p == nil || *p != conv.ConversationID {
+			return fmt.Errorf("%w: subagent %s is not %s's", ErrInvalid, sub.Conversation.ConversationID, conv.ConversationID)
+		}
+		if err := importConversation(ctx, q, sub, ""); err != nil {
 			return err
 		}
 	}

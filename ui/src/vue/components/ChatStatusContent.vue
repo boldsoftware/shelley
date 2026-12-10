@@ -5,10 +5,15 @@
 <template>
   <!-- Archived -->
   <template v-if="currentConversation?.archived">
-    <span class="status-message">{{
-      wording("This conversation is archived.", "This task is archived.")
-    }}</span>
-    <button class="status-button status-button-primary" @click="onUnarchive">Unarchive</button>
+    <span v-if="currentConversation.moved_to" class="status-message truncate"
+      >Moved to <a :href="currentConversation.moved_to">{{ currentConversation.moved_to }}</a></span
+    >
+    <template v-else>
+      <span class="status-message">{{
+        wording("This conversation is archived.", "This task is archived.")
+      }}</span>
+      <button class="status-button status-button-primary" @click="onUnarchive">Unarchive</button>
+    </template>
   </template>
 
   <!-- Error, with the connection state beside it: the stream may be failing

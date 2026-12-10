@@ -19,7 +19,8 @@ advertising none.
 
 Capabilities advertise optional behavior. Current capabilities include
 `thinking-levels`, `drafts`, `queued-transcriptions`, `composer-text`,
-`mark-unread`, `conversation-tail`, `turn-seen`, and `assistant-pin`; clients that do
+`mark-unread`, `conversation-tail`, `turn-seen`, `assistant-pin`, and
+`conversation-transfer`; clients that do
 not recognize one ignore it.
 
 ## Stream architecture
@@ -267,7 +268,8 @@ turn's last messages).
   status), `duration`, `log_path` and `tail`. A job stopped through this
   endpoint also has `stopped_by_user: true`, and its text tells the agent the
   user stopped it and not to restart it unless asked.
-- `POST /api/conversation/<id>/archive` / `unarchive`.
+- `POST /api/conversation/<id>/archive` / `unarchive`. Unarchiving clears
+  `moved_to` (see Transfer below).
 - `POST /api/conversation/<id>/hooks` — register an end-of-turn webhook.
 - `POST /api/conversation/<id>/tags` — replace the conversation's tag list.
 - `GET /api/conversation/<id>/settings` — the settings later turns use, and
@@ -348,6 +350,41 @@ turn's last messages).
   `404`; `409` if the parent is archived, a draft, itself a subagent, or has
   no available model to take the report.
 - `GET /api/conversation-by-slug/<slug>` — lookup by slug.
+
+### Transfer
+
+Capability `conversation-transfer`. A client moves a top-level conversation,
+with its subagents, to another Shelley in three steps; files, the working
+directory's contents, and background jobs stay where they are.
+
+1. `GET /api/conversation/<id>/export` on the source returns the bundle:
+   `{"conversation": <conversation row>, "messages": [<message row>...],
+   "subagents": [<bundle>...]}`, rows as stored (the JSON-valued message
+   columns as JSON strings), messages in `sequence_id` order. `409` if it
+   can't move: it or a subagent is working, interrupted, or has queued
+   messages or a background job not yet exited and reported; it is a
+   subagent, a draft, the Assistant, bound to a chat, on a VM, or has a
+   running action. `400` if it has messages forked from another
+   conversation's. `404` if there is no such conversation.
+2. `POST /api/conversations/import-bundle` on the target, with the bundle as
+   the body, adds the conversation and its subagents with their ids,
+   history, title (a taken slug gets a suffix), tags, model, and options
+   (profile label included), unarchived, idle, and not unread. Each keeps its
+   directory if that exists here, else takes the home directory. `201
+   {"conversation_id", "slug", "cwd", "cwd_kept"}`: the top-level
+   conversation's slug and directory here, and whether that is the source's.
+   `409` if a conversation with its id is here (e.g. it moved here before
+   and back); `400` for a malformed bundle. A refused import adds nothing.
+3. `POST /api/conversation/<id>/moved` on the source, `{"to": "<http(s) URL of
+   the conversation on the target>"}`, archives it and sets its `moved_to`
+   to that URL, then returns the row. `409` if it can no longer move (it
+   started working since the export); the target's copy then stays, and the
+   source is unchanged.
+
+`moved_to` is a conversation row column: `null`, or the URL. Clients showing
+a conversation get it in `GET /api/conversation/<id>` and in its
+`conversation` frames on `/api/stream2` and the legacy stream, and should
+follow it. Unarchiving clears it.
 
 ### Unified stream
 
