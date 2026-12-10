@@ -4,34 +4,17 @@
       {{ error }}
     </div>
 
-    <div class="form-group">
-      <label>{{ t("providerApiFormat") }}</label>
-      <div class="provider-buttons" role="group" :aria-label="t('providerApiFormat')">
-        <button
-          v-for="option in providerTypes"
-          :key="option.value"
-          type="button"
-          :class="`provider-btn ${!useChatGPT && providerType === option.value ? 'selected' : ''}`"
-          :aria-pressed="!useChatGPT && providerType === option.value"
-          :aria-label="PROVIDER_LABELS[option.value]"
-          @click="changeProvider(option.value)"
-        >
-          {{ PROVIDER_TAB_LABELS[option.value] }}
-        </button>
-        <!-- A ChatGPT plan connects by signing in instead of with an API key. -->
-        <button
-          v-if="chatgpt && !provider"
-          type="button"
-          :class="`provider-btn provider-btn-chatgpt ${useChatGPT ? 'selected' : ''}`"
-          :aria-pressed="useChatGPT"
-          data-testid="provider-chatgpt"
-          @click="useChatGPT = true"
-        >
-          <ChatGPTLogo :size="14" />
-          <span>ChatGPT</span>
-        </button>
-      </div>
-    </div>
+    <ModelProviderSelector
+      :key="provider?.provider_id"
+      v-model:provider-type="providerType"
+      v-model:endpoint="endpoint"
+      input-id="provider-endpoint"
+      connection
+      :chatgpt="chatgpt && !provider"
+      :chatgpt-selected="useChatGPT"
+      @chatgpt="useChatGPT = true"
+      @api="useChatGPT = false"
+    />
 
     <template v-if="useChatGPT">
       <ChatGPTSignInPending
@@ -59,15 +42,6 @@
 
     <template v-else>
       <div class="form-group">
-        <label for="provider-endpoint">{{ t("endpoint") }}</label>
-        <ModelEndpointInput
-          v-model="endpoint"
-          input-id="provider-endpoint"
-          :presets="endpointPresets"
-        />
-      </div>
-
-      <div class="form-group">
         <label for="model-provider-api-key">{{ t("apiKey") }}</label>
         <InputText
           id="model-provider-api-key"
@@ -82,7 +56,7 @@
       </div>
 
       <div class="form-group">
-        <label for="model-provider-display-name">{{ t("providerDisplayName") }}</label>
+        <label for="model-provider-display-name">{{ t("providerDisplayName") }} (optional)</label>
         <InputText
           id="model-provider-display-name"
           v-model="displayName"
@@ -114,6 +88,7 @@
           type="button"
           severity="secondary"
           data-testid="provider-check-models"
+          text
           :label="checking ? t('checkingModels') : t('checkModels')"
           :disabled="saving || checking || !canCheck"
           @click="checkModels"
@@ -134,10 +109,9 @@ import Button from "primevue/button";
 import InputText from "primevue/inputtext";
 import { useI18n } from "../composables/i18n";
 import { inputFieldDt } from "./configFieldDt";
-import ModelEndpointInput from "./ModelEndpointInput.vue";
+import ModelProviderSelector from "./ModelProviderSelector.vue";
 import ChatGPTLogo from "./ChatGPTLogo.vue";
 import ChatGPTSignInPending from "./ChatGPTSignInPending.vue";
-import { endpointPresetsFor, PROVIDER_LABELS, PROVIDER_TAB_LABELS } from "./customModelConstants";
 import {
   modelProvidersApi,
   type ChatGPTSignIn,
@@ -178,17 +152,8 @@ const endpoints: Record<ModelProviderType, string> = {
   gemini: "https://generativelanguage.googleapis.com/v1beta",
   "gemini-interactions": "https://generativelanguage.googleapis.com/v1beta",
 };
-const providerTypes: { value: ModelProviderType; label: string }[] = [
-  { value: "anthropic", label: "Anthropic" },
-  { value: "openai", label: "OpenAI (Chat API)" },
-  { value: "openai-responses", label: "OpenAI (Responses API)" },
-  { value: "gemini", label: "Google Gemini" },
-  { value: "gemini-interactions", label: "Google Gemini (Interactions API)" },
-];
-
 const providerType = ref<ModelProviderType>("anthropic");
 const endpoint = ref(endpoints.anthropic);
-const endpointPresets = computed(() => endpointPresetsFor(providerType.value, true));
 const displayName = ref("");
 const apiKey = ref("");
 const saving = ref(false);
@@ -213,15 +178,6 @@ function reset() {
 }
 
 watch(() => props.provider, reset, { immediate: true });
-
-function changeProvider(value: ModelProviderType) {
-  useChatGPT.value = false;
-  const wasPreset = endpointPresets.value.some((preset) => preset.url === endpoint.value);
-  providerType.value = value;
-  if (wasPreset && !endpointPresets.value.some((preset) => preset.url === endpoint.value)) {
-    endpoint.value = endpoints[value];
-  }
-}
 
 function providerInput(): ModelProviderInput {
   return {

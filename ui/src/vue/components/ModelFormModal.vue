@@ -47,32 +47,12 @@
         <button class="models-error-dismiss" @click="error = null">×</button>
       </div>
 
-      <!-- Provider Selection -->
-      <div class="form-group">
-        <label>{{ t("providerApiFormat") }}</label>
-        <div class="provider-buttons" role="group" :aria-label="t('providerApiFormat')">
-          <button
-            v-for="p in providerTypes"
-            :key="p"
-            type="button"
-            :class="`provider-btn ${form.provider_type === p ? 'selected' : ''}`"
-            :aria-label="PROVIDER_LABELS[p]"
-            :aria-pressed="form.provider_type === p"
-            @click="handleProviderChange(p)"
-          >
-            {{ PROVIDER_TAB_LABELS[p] }}
-          </button>
-        </div>
-      </div>
-
-      <div class="form-group">
-        <label for="model-endpoint">{{ t("endpoint") }}</label>
-        <ModelEndpointInput
-          v-model="form.endpoint"
-          input-id="model-endpoint"
-          :presets="endpointPresets"
-        />
-      </div>
+      <ModelProviderSelector
+        v-if="isOpen"
+        v-model:provider-type="form.provider_type"
+        v-model:endpoint="form.endpoint"
+        input-id="model-endpoint"
+      />
 
       <!-- Model Name with autocomplete suggestions -->
       <div class="form-group">
@@ -252,7 +232,7 @@
           type="button"
           severity="secondary"
           :label="testing ? t('testingButton') : t('testButton')"
-          :disabled="testing || !hasApiKey || !form.model_name"
+          :disabled="testing || !hasApiKey || !form.model_name || !form.endpoint.trim()"
           :title="
             !form.model_name
               ? 'Enter model name to test'
@@ -265,7 +245,7 @@
         <Button
           type="button"
           :label="editModel ? t('save') : t('addModel')"
-          :disabled="!form.display_name || !hasApiKey || !form.model_name"
+          :disabled="!form.display_name || !hasApiKey || !form.model_name || !form.endpoint.trim()"
           @click="handleSave"
         />
       </div>
@@ -281,7 +261,7 @@ import Select from "primevue/select";
 import { inputFieldDt, selectFieldDt } from "./configFieldDt";
 import Modal from "./Modal.vue";
 import ModelProviderForm from "./ModelProviderForm.vue";
-import ModelEndpointInput from "./ModelEndpointInput.vue";
+import ModelProviderSelector from "./ModelProviderSelector.vue";
 import { findDisplayNameCollision } from "../../utils/modelNameCollision";
 import { useI18n } from "../composables/i18n";
 import {
@@ -294,18 +274,12 @@ import {
   type TestCustomModelRequest,
 } from "../../services/api";
 import {
-  DEFAULT_ENDPOINTS,
   DEFAULT_MODELS,
   DEFAULT_REASONING_MAP,
-  PROVIDER_LABELS,
-  PROVIDER_TAB_LABELS,
   REASONING_EFFORT_SUGGESTIONS,
   REASONING_LEVELS,
   emptyForm,
-  endpointPresetsFor,
-  providerTypes,
   type FormData,
-  type ProviderType,
 } from "./customModelConstants";
 
 const props = withDefaults(
@@ -359,7 +333,6 @@ const reasoningReplayOptions = computed(() => [
 
 const form = reactive<FormData>({ ...emptyForm });
 const hasApiKey = computed(() => !!form.api_key || !!props.editModel?.has_api_key);
-const endpointPresets = computed(() => endpointPresetsFor(form.provider_type));
 
 const error = ref<string | null>(null);
 const testing = ref(false);
@@ -447,14 +420,6 @@ watch(
   { immediate: true },
 );
 
-function handleProviderChange(provider: ProviderType) {
-  const wasPreset = endpointPresets.value.some((preset) => preset.url === form.endpoint);
-  form.provider_type = provider;
-  if (wasPreset && !endpointPresets.value.some((preset) => preset.url === form.endpoint)) {
-    form.endpoint = DEFAULT_ENDPOINTS[provider];
-  }
-}
-
 function onModelNameInput(v: string) {
   const preset = DEFAULT_MODELS[form.provider_type].find((p) => p.model_name === v);
   form.model_name = v;
@@ -462,6 +427,7 @@ function onModelNameInput(v: string) {
 }
 
 async function handleTest() {
+  if (!form.endpoint.trim()) return;
   if (!form.model_name) {
     testResult.value = { success: false, message: t("modelNameRequired") };
     return;
@@ -497,6 +463,7 @@ async function handleTest() {
 }
 
 async function handleSave() {
+  if (!form.endpoint.trim()) return;
   if (!form.display_name || !hasApiKey.value || !form.model_name) {
     error.value = "Display name, API key, and model name are required";
     return;

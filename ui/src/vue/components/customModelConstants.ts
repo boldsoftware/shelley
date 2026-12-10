@@ -37,28 +37,12 @@ export const ENDPOINT_PRESETS: Record<ProviderType, { name: string; url: string 
   "gemini-interactions": [{ name: "Google Gemini", url: DEFAULT_ENDPOINTS["gemini-interactions"] }],
 };
 
-export function endpointPresetsFor(provider: ProviderType, connection = false) {
-  return ENDPOINT_PRESETS[provider].map((preset) => ({
-    ...preset,
-    url:
-      connection && provider === "anthropic" ? preset.url.replace(/\/messages$/, "") : preset.url,
-  }));
-}
-
 export const PROVIDER_LABELS: Record<ProviderType, string> = {
   anthropic: "Anthropic",
   openai: "OpenAI (Chat API)",
   "openai-responses": "OpenAI (Responses API)",
   gemini: "Google Gemini",
   "gemini-interactions": "Google Gemini (Interactions API)",
-};
-
-export const PROVIDER_TAB_LABELS: Record<ProviderType, string> = {
-  anthropic: "Anthropic",
-  openai: "OpenAI Chat",
-  "openai-responses": "OpenAI Responses",
-  gemini: "Gemini",
-  "gemini-interactions": "Gemini Interactions",
 };
 
 // Autocomplete suggestions offered for the model-name field, per provider.
