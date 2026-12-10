@@ -970,6 +970,9 @@ type streamDelta struct {
 	// text_delta
 	Text string `json:"text,omitempty"`
 
+	// citations_delta
+	Citation json.RawMessage `json:"citation,omitempty"`
+
 	// thinking_delta
 	Thinking string `json:"thinking,omitempty"`
 
@@ -1068,6 +1071,21 @@ func parseSSEStream(ctx context.Context, r io.Reader, onStream func(llm.StreamDe
 				if onStream != nil {
 					onStream(llm.StreamDelta{Type: "text", Text: delta.Text, Index: event.Index})
 				}
+			case "citations_delta":
+				if len(nonNullRawMessage(delta.Citation)) == 0 {
+					return fmt.Errorf("citations_delta has no citation")
+				}
+				var citations []json.RawMessage
+				if len(c.Citations) > 0 {
+					if err := json.Unmarshal(c.Citations, &citations); err != nil {
+						return fmt.Errorf("parsing text block citations: %w", err)
+					}
+				}
+				updated, err := json.Marshal(append(citations, delta.Citation))
+				if err != nil {
+					return err
+				}
+				c.Citations = updated
 			case "thinking_delta":
 				if c.Thinking == nil {
 					c.Thinking = new(string)

@@ -17038,6 +17038,10 @@ kbd {
   color: var(--text-tertiary);
 }
 
+.tool-summary:has(.web-search-query-preview) > .tool-success {
+  margin-inline-start: auto;
+}
+
 .web-search-query-preview {
   font-style: italic;
   color: var(--text-secondary);

@@ -3,6 +3,7 @@ package ant
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -63,5 +64,56 @@ func TestAdaptCitationErrors(t *testing.T) {
 				t.Fatalf("error = %v, want %q", err, tt.reason)
 			}
 		})
+	}
+}
+
+func TestParseSSEStreamCitationDeltas(t *testing.T) {
+	stream := `data: {"type":"message_start","message":{"id":"msg","role":"assistant"}}
+
+data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"","citations":null}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Answer"}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"citations_delta","citation":` + anthropicWebCitation + `}}
+
+data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":"Other"}}
+
+data: {"type":"content_block_delta","index":1,"delta":{"type":"citations_delta","citation":{"type":"page_location","page":2}}}
+
+data: {"type":"content_block_delta","index":0,"delta":{"type":"citations_delta","citation":{"type":"char_location","start_char_index":1}}}
+
+data: {"type":"message_stop"}
+
+`
+	resp, err := parseSSEStream(t.Context(), strings.NewReader(stream), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Content) != 2 || resp.Content[0].Text == nil || *resp.Content[0].Text != "Answer" {
+		t.Fatalf("unexpected content: %+v", resp.Content)
+	}
+	for i, want := range []string{"[" + anthropicWebCitation + `,{"type":"char_location","start_char_index":1}]`, `[{"type":"page_location","page":2}]`} {
+		var gotJSON, wantJSON any
+		if err := json.Unmarshal(resp.Content[i].Citations, &gotJSON); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(want), &wantJSON); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(gotJSON, wantJSON) {
+			t.Errorf("block %d citations = %s, want %s", i, resp.Content[i].Citations, want)
+		}
+	}
+}
+
+func TestParseSSEStreamCitationDeltaMissing(t *testing.T) {
+	for _, delta := range []string{`{"type":"citations_delta"}`, `{"type":"citations_delta","citation":null}`} {
+		stream := "data: {\"type\":\"message_start\",\"message\":{}}\n\n" +
+			"data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n" +
+			`data: {"type":"content_block_delta","index":0,"delta":` + delta + "}\n\n"
+		_, err := parseSSEStream(t.Context(), strings.NewReader(stream), nil)
+		if err == nil || !strings.Contains(err.Error(), "citations_delta has no citation") {
+			t.Errorf("delta %s: error = %v", delta, err)
+		}
 	}
 }

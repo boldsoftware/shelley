@@ -121,6 +121,63 @@ assert(
   );
 }
 
+// Citation ranges belong to individual blocks; Markdown belongs to the entire run.
+const sourceURL = "https://www.museum.test/exhibit";
+function citedRun(before: string, passage: string, after: string) {
+  const [item] = coalesceContent([
+    { ID: "", Type: 2, Text: before },
+    {
+      ID: "",
+      Type: 2,
+      Text: passage,
+      Citations: [
+        { type: "url_citation", url: sourceURL, start_index: 0, end_index: [...passage].length },
+      ],
+    },
+    { ID: "", Type: 2, Text: after },
+  ]);
+  assert(item.text === before + passage + after, "raw/copy text is untouched");
+  return { item, root: JSDOM.fragment(renderMarkdownToSafeHTML(item.markdownText)) };
+}
+{
+  const domain = `([museum.test](${sourceURL}))`;
+  const { root, item } = citedRun("- **Show:** opens today. ", domain, "\n- Second item");
+  assert(
+    root.querySelector("li")?.textContent === "Show: opens today.1" &&
+      root.querySelectorAll("li").length === 2,
+    "domain citation collapses after the claim without breaking list Markdown",
+  );
+  assert(item.citations[0]?.url === sourceURL, "collapsed citation appears in Sources");
+  assert(
+    citedRun("- ", domain, "").root.querySelector("li sup") !== null,
+    "domain cleanup keeps list-marker whitespace",
+  );
+  const kept = citedRun("See ", `[Exhibition](${sourceURL})`, ".");
+  assert(
+    kept.root.querySelector("a")?.textContent === "Exhibition" && !kept.item.citations.length,
+    "an existing descriptive link gets neither marker nor list entry",
+  );
+}
+for (const [before, passage, after, selector, expected] of [
+  ["Before `", "claim", "` after", "code", "claim"],
+  ["```ts\n", "claim", "\n```", "code", "claim\n"],
+  ["~~~\n", "claim", "", "code", "claim\n"],
+  ["[Read](https://", "other.test", "/page)", "a[href='https://other.test/page']", "Read"],
+  ["[", "label", "](https://other.test)", "a[href='https://other.test']", "label"],
+  ["<a href='https://other.test'>", "label", "</a>", "a[href='https://other.test']", "label"],
+  ["$", "x+y", "$", "[data-shelley-math]", "x+y"],
+]) {
+  const { root } = citedRun(before, passage, after);
+  assert(
+    root.querySelector(selector)?.textContent === expected,
+    `citation preserves ${selector}: ${expected}`,
+  );
+  assert(
+    root.querySelector("sup > a")?.getAttribute("href") === sourceURL,
+    "number remains a clickable fallback outside protected markup",
+  );
+}
+
 // ---- Obsidian open links retain their URI without allowing arbitrary schemes ----
 
 for (const url of [

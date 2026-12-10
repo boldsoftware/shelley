@@ -51,23 +51,103 @@ function tool(): LLMContent {
   check("last text", items[2].kind === "text" && items[2].text === "after", items[2]);
 }
 
-// --- Citations produce inline <sup> markers + numbering ---
+const url = "https://a.example/page";
+const anthropic = { type: "web_search_result_location", url, title: "Source" };
+function openai(start_index: number, end_index: number, source = url) {
+  return { type: "url_citation", url: source, start_index, end_index };
+}
+
+// Anthropic cites the returned block, not an occurrence of the source quote.
 {
-  const cites = [
-    { type: "web_search_result_location", url: "https://a.example", title: "A", cited_text: "q" },
-  ];
-  const items = coalesceContent([text("Pi keeps "), text("good sessions", cites), text(" today.")]);
-  check("one item", items.length === 1, items.length);
-  const md = items[0].markdownText;
-  check("marker present", md.includes('<sup class="citation-refs">'), md);
-  check("marker links to source", md.includes('href="https://a.example"'), md);
-  check("marker numbered 1", md.includes(">1</a>"), md);
-  check("citation collected", items[0].citations.length === 1, items[0].citations);
-  check("citation numbered 1", items[0].citations[0].num === 1, items[0].citations);
-  check("raw text has no marker", !items[0].text.includes("<sup"), items[0].text);
+  const [item] = coalesceContent([
+    text("Pi keeps "),
+    text("good sessions", [{ ...anthropic, cited_text: "other wording" }]),
+    text(" today."),
+  ]);
+  check("short passage is the link", item.markdownText.includes(">good sessions</a> today."), item);
+  check(
+    "no redundant marker or source",
+    !item.markdownText.includes("<sup") && !item.citations.length,
+    item,
+  );
+  check("copy text is unchanged", item.text === "Pi keeps good sessions today.", item);
+}
+
+{
+  const [item] = coalesceContent([text("🍌 Dole and Dole", [openai(11, 15)])]);
+  check(
+    "code-point indices select the second name",
+    item.markdownText.startsWith("🍌 Dole and <a ") && item.markdownText.endsWith(">Dole</a>"),
+    item,
+  );
+  const [gem] = coalesceContent([
+    text("🍌 Dole", [{ type: "google_grounding", url, end_utf16: 7, cited_text: "Dole" }]),
+  ]);
+  check("grounding matches the UTF-16 segment", gem.markdownText.endsWith(">Dole</a>"), gem);
+}
+
+for (const cite of [
+  openai(-1, 2),
+  openai(1.5, 2),
+  openai(2, 50),
+  openai(3, 1),
+  { type: "google_grounding", url, end_utf16: 1, cited_text: "a" },
+  { type: "google_grounding", url, end_utf16: 5, cited_text: "wrong" },
+]) {
+  const [item] = coalesceContent([text("🍌 Dole", [cite])]);
+  check(
+    "bad range leaves text intact and source numbered",
+    item.markdownText.replace(/<sup.*?<\/sup>/, "") === item.text && item.citations[0]?.num === 1,
+    item,
+  );
+}
+
+{
+  const long = "This claim is longer than forty characters.";
+  const [item] = coalesceContent([
+    text("Dole", [anthropic]),
+    text(". "),
+    text(long, [anthropic]),
+    text(" Then "),
+    text("two sources", [anthropic, { ...anthropic, url: "https://b.example" }]),
+  ]);
+  check(
+    "long and multi-source claims keep numbered markers",
+    item.markdownText.includes(long + "<sup") && item.markdownText.includes("two sources<sup"),
+    item,
+  );
+  check(
+    "only numbered uses count; URL reused",
+    item.citations.map((c) => c.num).join() === "1,2",
+    item,
+  );
+}
+
+{
+  const [item] = coalesceContent([
+    text("abcdef", [openai(0, 4), openai(2, 6, "https://b.example")]),
+  ]);
+  check(
+    "overlapping citations do not duplicate text",
+    item.markdownText.replace(/<sup.*?<\/sup>/g, "").replace(/<[^>]+>/g, "") === item.text &&
+      item.citations.length === 1,
+    item,
+  );
 }
 
 // --- Multi-run: marker numbers and Sources numbers stay in sync ---
+{
+  const claim = "A dozen bananas costs about $3 at this neighborhood market.";
+  for (const intro of ["", "Intro<br>line\n\n"]) {
+    const [run] = coalesceContent([
+      text(intro),
+      text(claim, [{ type: "web_search_result_location", url: "https://a.example" }]),
+      text(" Another sentence."),
+    ]);
+    check("marker stays with the priced claim", run.markdownText.includes(claim + "<sup"));
+  }
+}
+
 {
   // A non-text block (tool use) splits the text into two runs. A new source in
   // the second run must keep its global number in BOTH the inline marker and
@@ -104,7 +184,9 @@ function tool(): LLMContent {
 
 // --- Attribute escaping prevents breakout ---
 {
-  const evil = [{ url: 'https://x"onerror=alert(1)', title: '<img>"', cited_text: "q" }];
+  const evil = [
+    { url: 'https://x.example/?q="onerror=alert(1)', title: '<img>"', cited_text: "q" },
+  ];
   const items = coalesceContent([text("hi", evil)]);
   const md = items[0].markdownText;
   check("quote escaped in href", !md.includes('"onerror'), md);
