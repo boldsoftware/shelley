@@ -738,11 +738,11 @@ func TestSkillsFoundRegardlessOfWorkingDir(t *testing.T) {
 
 func TestBuiltinSkills(t *testing.T) {
 	builtins := BuiltinSkills()
-	if len(builtins) != 12 {
-		t.Fatalf("expected exactly 12 built-in skills, got %d: %v", len(builtins), skillNames(builtins))
+	if len(builtins) != 13 {
+		t.Fatalf("expected exactly 13 built-in skills, got %d: %v", len(builtins), skillNames(builtins))
 	}
 
-	wantSkills := []string{"commit-highlights", "customizing-shelley", "excalidraw", "exe-vm-conversations", "mcp", "node-and-js-frameworks", "previous-conversations", "reflection-integration", "schedule", "shelley-hooks", "suggesting-exe-dev-actions", "transcribing-audio"}
+	wantSkills := []string{"commit-highlights", "customizing-shelley", "excalidraw", "exe-vm-conversations", "mcp", "node-and-js-frameworks", "previous-conversations", "reflection-integration", "schedule", "shelley-hooks", "sidebar-views", "suggesting-exe-dev-actions", "transcribing-audio"}
 	for _, wantName := range wantSkills {
 		found := skillByName(builtins, wantName)
 		if found == nil {
