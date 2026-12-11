@@ -390,11 +390,6 @@ func All() []Model {
 			APIType: APITypeAnthropicMessages, DefaultBaseURL: DefaultAnthropicBaseURL,
 		},
 		{
-			ID: "claude-sonnet-4.5", Provider: ProviderAnthropic,
-			Description: "Claude Sonnet 4.5", APIModelName: ant.Claude45Sonnet,
-			APIType: APITypeAnthropicMessages, DefaultBaseURL: DefaultAnthropicBaseURL,
-		},
-		{
 			ID: "claude-haiku-4.5", Provider: ProviderAnthropic,
 			Description: "Claude Haiku 4.5", APIModelName: ant.Claude45Haiku,
 			APIType: APITypeAnthropicMessages, DefaultBaseURL: DefaultAnthropicBaseURL,

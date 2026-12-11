@@ -135,14 +135,13 @@ func TestFindPiCutPointExcludesImageHeavyHistory(t *testing.T) {
 func TestTokenCounterFor(t *testing.T) {
 	msg := textMsg(llm.MessageRoleUser, strings.Repeat("a", 1000))
 	for model, want := range map[string]int{
-		"claude-opus-5.5":   432, // 2.32 chars/token
-		"claude-opus-4.7":   432,
-		"claude-opus-4.5":   341, // 2.94
-		"claude-sonnet-4.5": 341,
-		"gpt-5.5":           278, // 3.61
-		"gemini-3.1-pro":    250, // unmeasured: 4
-		"predictable":       250,
-		"no-such-model":     250,
+		"claude-opus-5.5": 432, // 2.32 chars/token
+		"claude-opus-4.7": 432,
+		"claude-opus-4.5": 341, // 2.94
+		"gpt-5.5":         278, // 3.61
+		"gemini-3.1-pro":  250, // unmeasured: 4
+		"predictable":     250,
+		"no-such-model":   250,
 	} {
 		if got := tokenCounterFor(model).message(msg); got != want {
 			t.Errorf("%s: %d tokens, want %d", model, got, want)
