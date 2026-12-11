@@ -12151,10 +12151,6 @@ kbd {
   padding: 0.4rem 2.75rem 0 0.75rem;
 }
 
-.profile-context-chip {
-  cursor: pointer;
-}
-
 .profile-context-chip:hover {
   background: color-mix(in srgb, var(--accent) 16%, var(--bg-tertiary));
   text-decoration: underline;
@@ -13749,7 +13745,8 @@ kbd {
 
 .msg-raw-content-summary,
 .skill-source-note summary,
-.other-skill-sources summary {
+.other-skill-sources summary,
+.profile-context-chip {
   cursor: pointer;
 }
 
