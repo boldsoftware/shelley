@@ -2217,6 +2217,7 @@ func TestServiceSupportedReasoningLevels(t *testing.T) {
 		model Model
 		want  string
 	}{
+		{name: "GPT-6.3 Astra", model: GPT63Astra, want: "low,medium,high,xhigh,max"},
 		{name: "GPT-6.2 Astra", model: GPT62Astra, want: "low,medium,high,xhigh,max"},
 		{name: "GPT-6.2 Sol", model: GPT62Sol, want: "low,medium,high,xhigh,max"},
 		{name: "GPT-6 Astra", model: GPT6Astra, want: "low,medium,high,xhigh,max"},

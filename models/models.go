@@ -254,6 +254,12 @@ func All() []Model {
 			APIType: APITypeAnthropicMessages, DefaultBaseURL: DefaultAnthropicBaseURL,
 		},
 		{
+			ID: "gpt-6.3-astra", Provider: ProviderOpenAI,
+			Description: "GPT-6.3 Astra", APIModelName: oai.GPT63Astra.ModelName,
+			APIType: APITypeOpenAIResponses, DefaultBaseURL: DefaultOpenAIBaseURL,
+			OpenAI: oai.GPT63Astra,
+		},
+		{
 			ID: "gpt-6.2-astra", Provider: ProviderOpenAI,
 			Description: "GPT-6.2 Astra", APIModelName: oai.GPT62Astra.ModelName,
 			APIType: APITypeOpenAIResponses, DefaultBaseURL: DefaultOpenAIBaseURL,

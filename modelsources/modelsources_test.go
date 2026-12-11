@@ -233,6 +233,7 @@ func TestLLMIntegrationSourceLabelsAndFiltering(t *testing.T) {
 	integ := &LLMIntegrationConfig{
 		Name: "llm", Host: "llm.int.exe.xyz", URL: "https://llm.int.exe.xyz",
 		Models: []IntegrationModel{
+			{ID: "openai/gpt-6.3-astra", Provider: "openai", NativeID: "gpt-6.3-astra", APIs: []string{"openai_chat", "openai_responses"}},
 			{ID: "openai/gpt-6.2-astra", Provider: "openai", NativeID: "gpt-6.2-astra", APIs: []string{"openai_chat", "openai_responses"}},
 			{ID: "openai/gpt-6.2-sol", Provider: "openai", NativeID: "gpt-6.2-sol", APIs: []string{"openai_chat", "openai_responses"}},
 			{ID: "openai/gpt-6-astra", Provider: "openai", NativeID: "gpt-6-astra", APIs: []string{"openai_chat", "openai_responses"}},
@@ -257,6 +258,7 @@ func TestLLMIntegrationSourceLabelsAndFiltering(t *testing.T) {
 	bs := Build(models.All(), []Source{LLMIntegration(integ, ""), Predictable()}, &http.Client{}, nil)
 	wantLabel := "llm.int.exe.xyz"
 	for _, id := range []string{
+		"gpt-6.3-astra",
 		"gpt-6.2-astra",
 		"gpt-6.2-sol",
 		"gpt-6-astra",
@@ -290,6 +292,7 @@ func TestLLMIntegrationSourceLabelsAndFiltering(t *testing.T) {
 		}
 	}
 	for id, want := range map[string]oai.Model{
+		"gpt-6.3-astra": oai.GPT63Astra,
 		"gpt-6.2-astra": oai.GPT62Astra,
 		"gpt-6.2-sol":   oai.GPT62Sol,
 		"gpt-6-astra":   oai.GPT6Astra,

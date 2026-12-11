@@ -47,8 +47,8 @@ func TestAll(t *testing.T) {
 	}
 }
 
-func TestGPT62InBuiltInCatalog(t *testing.T) {
-	for id, description := range map[string]string{"gpt-6.2-astra": "GPT-6.2 Astra", "gpt-6.2-sol": "GPT-6.2 Sol"} {
+func TestGPT62And63InBuiltInCatalog(t *testing.T) {
+	for id, description := range map[string]string{"gpt-6.3-astra": "GPT-6.3 Astra", "gpt-6.2-astra": "GPT-6.2 Astra", "gpt-6.2-sol": "GPT-6.2 Sol"} {
 		m := ByID(id)
 		if m == nil {
 			t.Fatalf("%s not in built-in catalog", id)

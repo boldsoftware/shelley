@@ -126,6 +126,16 @@ var (
 		SupportsImages:   true,
 	}
 
+	GPT63Astra = Model{
+		ModelName:          "gpt-6.3-astra",
+		TextVerbosity:      "low",
+		URL:                OpenAIURL,
+		APIKeyEnv:          OpenAIAPIKeyEnv,
+		IsReasoningModel:   true,
+		SupportsApplyPatch: true,
+		SupportsImages:     true,
+	}
+
 	GPT62Astra = Model{
 		ModelName:          "gpt-6.2-astra",
 		TextVerbosity:      "low",

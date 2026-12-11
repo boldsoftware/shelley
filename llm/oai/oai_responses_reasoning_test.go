@@ -706,6 +706,8 @@ func TestResponsesReasoningEffortClamps(t *testing.T) {
 		{name: "Astra max verbatim", model: GPT6Astra, reqLevel: llm.ThinkingLevelMax, wantEffort: "max"},
 		{name: "Astra minimal rounds to low", model: GPT6Astra, reqLevel: llm.ThinkingLevelMinimal, wantEffort: "low"},
 		{name: "Astra off rounds to low", model: GPT6Astra, reqLevel: llm.ThinkingLevelOff, wantEffort: "low"},
+		{name: "GPT-6.3 Astra off rounds to low", model: GPT63Astra, reqLevel: llm.ThinkingLevelOff, wantEffort: "low"},
+		{name: "GPT-6.3 Astra max verbatim", model: GPT63Astra, reqLevel: llm.ThinkingLevelMax, wantEffort: "max"},
 		{name: "GPT-6.2 Astra off rounds to low", model: GPT62Astra, reqLevel: llm.ThinkingLevelOff, wantEffort: "low"},
 		{name: "GPT-6.2 Sol off rounds to low", model: GPT62Sol, reqLevel: llm.ThinkingLevelOff, wantEffort: "low"},
 		{name: "GPT-6.2 Sol max verbatim", model: GPT62Sol, reqLevel: llm.ThinkingLevelMax, wantEffort: "max"},
