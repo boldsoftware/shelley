@@ -63,8 +63,10 @@ a `LUMA*_API_KEY` value, or as a `secret-…` value in a paragraph mentioning
 Luma. They also add providers betterleaks misses: Gemini's `AQ.` keys and
 Google keys in URLs (`?key=AIza…&`), where betterleaks wants a quote or
 space after; Claude Code's OAuth tokens (`sk-ant-oat01-`), Tailscale keys,
-Jina and Fireworks keys; ElevenLabs, Cursor, Resend and Telegram bot keys and
-Discord webhook URLs, which betterleaks takes only beside the provider's
+Jina and Fireworks keys, fal keys (`KEY_ID:KEY_SECRET`, taken whole:
+`fal_sk_` ones anywhere, betterleaks' UUID-ID ones beside fal's names and
+also in fal's `Authorization: Key` header, and `FAL_KEY_SECRET` values);
+ElevenLabs, Cursor, Resend and Telegram bot keys and Discord webhook URLs, which betterleaks takes only beside the provider's
 name; the password alone in a Postgres, MySQL, Redis or AMQP URL (not a
 placeholder or a word); and, only beside their names, AWS secret access
 keys, Railway tokens (UUIDs) and Modal token secrets (`as-`, in a paragraph

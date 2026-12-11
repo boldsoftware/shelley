@@ -241,6 +241,61 @@ func TestOpenRouter(t *testing.T) {
 	}
 }
 
+func TestFal(t *testing.T) {
+	id := rnd(8, hex) + "-" + rnd(4, hex) + "-4" + rnd(3, hex) + "-a" + rnd(3, hex) + "-" + rnd(12, hex)
+	secret := rnd(33, hex)[1:]
+	// fal_sk_ keys are taken anywhere; key_id:key_secret pairs with a UUID
+	// ID (betterleaks') beside fal's names or in its Key header.
+	key := "fal_sk_" + rnd(32, hex) + ":" + secret
+	legacy := id + ":" + secret
+	for _, tc := range [][2]string{
+		{key, "%"},
+		{key, "use % please"},
+		{key, "FAL_KEY=%"},
+		{key, `export FAL_KEY="%"`},
+		{key, "FAL_KEY='%'"},
+		{key, `{"fal_key": "%"}`},
+		{key, `curl -X POST https://fal.run/fal-ai/flux/dev -H "Authorization: Key %" -d '{}'`},
+		{key, "my key (%), thanks."},
+		{key, "`%`;"},
+		{key, "<%>"},
+		{key, "key:%\n"},
+		{legacy, "FAL_KEY=%"},
+		{legacy, `{"fal_key": "%"}`},
+		{legacy, `curl https://fal.run/fal-ai/flux/dev -H "Authorization: Key %"`},
+		{legacy, `headers = {"Authorization": "Key %"}`},
+		{legacy, "authorization: key %"},
+		{legacy, `"Authorization"   :    "Key %"`},
+		{secret, "FAL_KEY_SECRET=%"},
+		{secret, `export FAL_KEY_SECRET="%"`},
+	} {
+		text := strings.Replace(tc[1], "%", tc[0], 1)
+		check(t, text, kinds(text), want("fal-api-key", tc[0]))
+	}
+	for _, text := range []string{
+		// Names and halves.
+		"def fal_sk_handler(fal_sk_config): return fal_sk_" + rnd(32, hex),
+		"the fal_sk_ prefix and FAL_KEY_ID=" + id,
+		"commit " + secret,
+		"use " + legacy + " please",
+		// Placeholders.
+		`FAL_KEY="FAL_KEY_ID:FAL_KEY_SECRET"`,
+		"FAL_KEY=fal_sk_...",
+		"fal_sk_" + strings.Repeat("0", 32) + ":" + strings.Repeat("0", 32),
+		"Authorization: Key YOUR_API_KEY",
+		// Lookarounds: a key runs into what's around it.
+		"xfal_sk_" + rnd(32, hex) + ":" + secret,
+		"my_fal_sk_" + rnd(32, hex) + ":" + secret,
+		"fal_sk_" + rnd(32, hex) + ":" + secret + "0",
+		"fal_sk_" + rnd(32, hex) + ":" + secret + "_x",
+		"fal_sk_" + rnd(31, hex) + ":" + secret,
+		"Authorization: Key " + legacy + "0",
+		"MY_FAL_KEY_SECRET=" + secret,
+	} {
+		check(t, text, kindsOf(text, func(k string) bool { return k == "fal-api-key" }), nil)
+	}
+}
+
 func TestLuma(t *testing.T) {
 	uuid := func() string {
 		var parts []string

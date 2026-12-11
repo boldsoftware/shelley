@@ -72,6 +72,25 @@ var providerRules = []ruleSpec{
 	provider("jina-ai-api-key", "Jina AI API key", `jina_[\w-]{60}`, []string{"jina_"}, wordDash, wordDash, nil),
 	// Fireworks AI (trufflehog's detector): fw_ and 20 to 40 base62.
 	provider("fireworks-api-key", "Fireworks API key", `fw_[A-Za-z0-9]{20,40}`, []string{"fw_"}, wordDash, wordDash, mixed),
+	// fal.ai: KEY_ID:KEY_SECRET (FAL_KEY), the whole pair. fal_sk_ IDs
+	// anywhere; betterleaks takes UUID IDs beside fal's names, and these in
+	// fal's Authorization: Key header; and the secret alone as
+	// FAL_KEY_SECRET.
+	provider("fal-api-key", "Fal API key", `fal_sk_[0-9a-f]{32}:[0-9a-f]{32}`, []string{"fal_sk_"}, wordDash, wordDash, nil),
+	provider("fal-api-key", "Fal API key",
+		"(?i)authorization[\"'`]?[ \\t]{0,3}:[ \\t\"'`]{0,5}key[ \\t]{1,3}([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:[0-9a-f]{32})",
+		[]string{"authorization"}, nil, wordDash, nil).around(func(t string, start int) bool {
+		// Code says Authorization often, a Key header rarely: look for
+		// key (in the 13 characters after it) before the regex does.
+		after := t[start+len("authorization") : min(len(t), start+len("authorization")+13)]
+		for i := 0; i+3 <= len(after); i++ {
+			if strings.EqualFold(after[i:i+3], "key") {
+				return notAfter(wordDash)(t, start)
+			}
+		}
+		return false
+	}, nil),
+	assigned("fal-api-key", "Fal API key", `FAL_KEY_SECRET`, `[0-9a-f]{32}`, []string{"fal_key_secret"}, word, nil),
 	// Formats betterleaks takes only beside the provider's name.
 	provider("elevenlabs-api-key", "ElevenLabs API key", `sk_[0-9a-f]{48}`, []string{"sk_"}, wordDash, wordDash, nil),
 	provider("cursor-api-key", "Cursor API key", `key_[0-9a-f]{64}`, []string{"key_"}, wordDash, wordDash, nil),
