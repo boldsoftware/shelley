@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,20 +24,16 @@ import (
 	jsonv2 "github.com/go-json-experiment/json"
 )
 
-// control is lazycue's own CDP connection to the browser, beside chromedp's.
-// On it lazycue attaches to every page as Chrome creates it, paused before it
-// runs, and sets the page up as Launch says, so that a page a tab opens (a
-// popup) starts out like the tabs do, as with Playwright. Its session stays
-// attached for the page's life: it holds the page's emulation and init
-// scripts and answers its dialogs. chromedp cannot do this, as it drops the
-// messages of sessions it did not attach itself.
+// control is lazycue's own CDP connection to a shared browser, beside
+// chromedp's. On it lazycue attaches to every page as Chrome creates it,
+// paused before it runs, and sets the page up as the Launch of the Browser
+// whose browser context it is in says, so that a page a tab opens (a popup)
+// starts out like the tabs do, as with Playwright. Its session stays attached
+// for the page's life: it holds the page's emulation and init scripts and
+// answers its dialogs. chromedp cannot do this, as it drops the messages of
+// sessions it did not attach itself.
 type control struct {
-	conn   *chromedp.Conn
-	launch Launch
-	// popup is called, in order, for each page a page opens.
-	popup func(id target.ID)
-	// closed is called when a page is gone.
-	closed func(id target.ID)
+	conn *chromedp.Conn
 
 	wmu  sync.Mutex // serializes writes
 	next atomic.Int64
@@ -46,11 +41,21 @@ type control struct {
 	mu      sync.Mutex
 	replies map[int64]chan *cdproto.Message
 	pages   map[target.ID]*setup
-	targets map[target.SessionID]target.ID
-	// downloads are the suggested file names of the downloads begun since
-	// the browser launched or download last took them.
-	downloads []string
-	lost      chan struct{} // closed when the connection is gone
+	// browsers are the Browsers by their browser contexts.
+	browsers map[cdp.BrowserContextID]*Browser
+	// targets are the pages attached, by session.
+	targets map[target.SessionID]attached
+	// frames are the Browsers of the frames of their pages, which name the
+	// frame a download begins in rather than its browser context.
+	frames map[cdp.FrameID]*Browser
+	lost   chan struct{} // closed when the connection is gone
+}
+
+// attached is a page control is attached to, and its Browser, if any: the
+// page the browser started with is no Browser's.
+type attached struct {
+	id target.ID
+	b  *Browser
 }
 
 // setup is a page's set-up, done once ready is closed.
@@ -74,60 +79,84 @@ func (w devtoolsURL) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// dialControl connects to the browser at url and attaches to its pages, the
-// open ones and those to come.
-func dialControl(ctx context.Context, url string, launch Launch, downloadDir string, popup, closed func(target.ID)) (*control, error) {
+// dialControl connects to the browser at url and attaches to its pages and
+// workers, the open ones and those to come.
+func dialControl(ctx context.Context, url string) (*control, error) {
 	conn, err := chromedp.DialContext(ctx, url)
 	if err != nil {
 		return nil, err
 	}
 	c := &control{
-		conn:    conn,
-		launch:  launch,
-		popup:   popup,
-		closed:  closed,
-		replies: map[int64]chan *cdproto.Message{},
-		pages:   map[target.ID]*setup{},
-		targets: map[target.SessionID]target.ID{},
-		lost:    make(chan struct{}),
+		conn:     conn,
+		replies:  map[int64]chan *cdproto.Message{},
+		pages:    map[target.ID]*setup{},
+		browsers: map[cdp.BrowserContextID]*Browser{},
+		targets:  map[target.SessionID]attached{},
+		frames:   map[cdp.FrameID]*Browser{},
+		lost:     make(chan struct{}),
 	}
 	go c.read()
-	bctx := cdp.WithExecutor(ctx, session{c, ""})
-	attach := target.SetAutoAttach(true, true).WithFlatten(true).WithFilter(target.Filter{{Type: "page"}, {Exclude: true}})
-	if err := attach.Do(bctx); err != nil {
-		c.close()
-		return nil, err
-	}
-	// Report downloads, and save them to downloadDir under their GUIDs, as
-	// Playwright saves them to a temporary directory. Denying them would
-	// lose one of a burst now and then.
-	if err := browser.SetDownloadBehavior(browser.SetDownloadBehaviorBehaviorAllowAndName).WithDownloadPath(downloadDir).WithEventsEnabled(true).Do(bctx); err != nil {
+	// Workers too, which Chrome would otherwise keep waiting for a debugger
+	// that never comes.
+	attach := target.SetAutoAttach(true, true).WithFlatten(true)
+	if err := attach.Do(cdp.WithExecutor(ctx, session{c, ""})); err != nil {
 		c.close()
 		return nil, err
 	}
 	return c, nil
 }
 
-// download takes name's download and those begun before it, if one of the
-// downloads begun so far is name's, and reports which had begun.
-func (c *control) download(name string) (began []string, ok bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	began = c.downloads
-	i := slices.Index(began, name)
-	if i < 0 {
-		return began, false
+// open gives b a browser context of its own and opens its first page there,
+// set up as b's Launch says. Its pages may use the clipboard, and its
+// downloads go to b.downloadDir.
+func (c *control) open(ctx context.Context, b *Browser) (cdp.BrowserContextID, target.ID, error) {
+	bctx := cdp.WithExecutor(ctx, session{c, ""})
+	id, err := target.CreateBrowserContext().Do(bctx)
+	if err != nil {
+		return "", "", fmt.Errorf("create browser context: %w", err)
 	}
-	c.downloads = began[i+1:]
-	return began, true
+	c.mu.Lock()
+	c.browsers[id] = b
+	c.mu.Unlock()
+	// Plain clipboard-write is what navigator.clipboard.writeText needs; the
+	// unsanitized grants cover reading and other formats.
+	for _, desc := range []*browser.PermissionDescriptor{
+		{Name: "clipboard-read", AllowWithoutSanitization: true},
+		{Name: "clipboard-write", AllowWithoutSanitization: true},
+		{Name: "clipboard-write"},
+	} {
+		if err := browser.SetPermission(desc, browser.PermissionSettingGranted).WithBrowserContextID(id).Do(bctx); err != nil {
+			return id, "", fmt.Errorf("grant %s: %w", desc.Name, err)
+		}
+	}
+	// Report downloads, and save them under their GUIDs, as Playwright
+	// saves them to a temporary directory. Denying them would lose one of a
+	// burst now and then.
+	if err := browser.SetDownloadBehavior(browser.SetDownloadBehaviorBehaviorAllowAndName).WithBrowserContextID(id).WithDownloadPath(b.downloadDir).WithEventsEnabled(true).Do(bctx); err != nil {
+		return id, "", fmt.Errorf("set download behavior: %w", err)
+	}
+	// Its window is the device's size, as each Browser's own Chrome had
+	// launched with it before they shared one.
+	d := b.launch.device()
+	first, err := target.CreateTarget("about:blank").WithBrowserContextID(id).WithWidth(int64(d.Width)).WithHeight(int64(d.Height)).Do(bctx)
+	if err != nil {
+		return id, "", fmt.Errorf("open the first tab: %w", err)
+	}
+	return id, first, nil
 }
 
-// begun reports the downloads begun since launch or since download last
-// took them.
-func (c *control) begun() []string {
+// dispose closes the pages of b's browser context and drops its storage.
+func (c *control) dispose(ctx context.Context, b *Browser) error {
+	err := target.DisposeBrowserContext(b.browserContext).Do(cdp.WithExecutor(ctx, session{c, ""}))
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return slices.Clone(c.downloads)
+	delete(c.browsers, b.browserContext)
+	for f, fb := range c.frames {
+		if fb == b {
+			delete(c.frames, f)
+		}
+	}
+	return err
 }
 
 // close closes the connection and waits for read to stop, which unblocks
@@ -183,31 +212,63 @@ func (c *control) read() {
 			continue
 		}
 		s := session{c, m.SessionID}
+		c.mu.Lock()
+		from := c.targets[m.SessionID]
+		c.mu.Unlock()
 		switch ev := ev.(type) {
 		case *target.EventAttachedToTarget:
 			id := ev.TargetInfo.TargetID
 			c.mu.Lock()
-			c.targets[ev.SessionID] = id
-			c.mu.Unlock()
-			if ev.TargetInfo.OpenerID != "" {
-				c.popup(id)
+			b := c.browsers[ev.TargetInfo.BrowserContextID]
+			if ev.TargetInfo.Type != "page" {
+				b = nil
 			}
-			go c.setUp(session{c, ev.SessionID}, id, ev.WaitingForDebugger)
+			c.targets[ev.SessionID] = attached{id, b}
+			if b != nil {
+				// A page's main frame has its target's ID.
+				c.frames[cdp.FrameID(id)] = b
+			}
+			c.mu.Unlock()
+			if b == nil {
+				// A worker, which needs no set-up, or a page of no
+				// Browser's: the one the browser started with, or one
+				// of a browser context being disposed.
+				if ev.WaitingForDebugger {
+					go session{c, ev.SessionID}.Execute(context.Background(), runtime.CommandRunIfWaitingForDebugger, nil, nil) //nolint:errcheck // it may be gone
+				}
+				continue
+			}
+			if ev.TargetInfo.OpenerID != "" {
+				b.popup(id)
+			}
+			go c.setUp(session{c, ev.SessionID}, id, b.launch, ev.WaitingForDebugger)
 		case *target.EventDetachedFromTarget:
 			c.mu.Lock()
-			id := c.targets[ev.SessionID]
+			gone := c.targets[ev.SessionID]
 			delete(c.targets, ev.SessionID)
-			delete(c.pages, id)
+			delete(c.pages, gone.id)
+			delete(c.frames, cdp.FrameID(gone.id))
 			c.mu.Unlock()
-			c.closed(id)
+			if gone.b != nil {
+				gone.b.closed(gone.id)
+			}
+		case *page.EventFrameAttached:
+			if from.b != nil {
+				c.mu.Lock()
+				c.frames[ev.FrameID] = from.b
+				c.mu.Unlock()
+			}
 		case *browser.EventDownloadWillBegin:
 			c.mu.Lock()
-			c.downloads = append(c.downloads, ev.SuggestedFilename)
+			b := c.frames[ev.FrameID]
 			c.mu.Unlock()
+			if b != nil {
+				b.downloadBegan(ev.SuggestedFilename)
+			}
 		case *fetch.EventRequestPaused:
 			// Off this loop: a handler may take its time.
 			go func() {
-				_ = s.Execute(context.Background(), fetch.CommandFulfillRequest, c.answer(ev), nil) // the page may be gone
+				_ = s.Execute(context.Background(), fetch.CommandFulfillRequest, answer(from.b.launch.Hosts, ev), nil) // the page may be gone
 			}()
 		case *page.EventJavascriptDialogOpening:
 			// Close dialogs as Playwright does when no test listens for
@@ -218,11 +279,11 @@ func (c *control) read() {
 	}
 }
 
-// answer runs the Launch.Hosts handler of a request's origin on it. As
+// answer runs the hosts handler of a request's origin on it. As
 // Playwright does for routed requests, it answers CORS preflights itself,
 // allowing what they ask, and lets a page of another origin read a response
 // that does not say who may.
-func (c *control) answer(ev *fetch.EventRequestPaused) *fetch.FulfillRequestParams {
+func answer(hosts map[string]http.Handler, ev *fetch.EventRequestPaused) *fetch.FulfillRequestParams {
 	bad := func(err error) *fetch.FulfillRequestParams {
 		return fetch.FulfillRequest(ev.RequestID, http.StatusBadRequest).WithBody(base64.StdEncoding.EncodeToString([]byte(err.Error())))
 	}
@@ -257,7 +318,7 @@ func (c *control) answer(ev *fetch.EventRequestPaused) *fetch.FulfillRequestPara
 		}
 		w.WriteHeader(http.StatusNoContent)
 	} else {
-		c.launch.Hosts[host].ServeHTTP(w, r)
+		hosts[host].ServeHTTP(w, r)
 	}
 	res := w.Result()
 	if h := res.Header; !preflight && origin != "" && origin != host && h.Get("Access-Control-Allow-Origin") == "" {
@@ -277,14 +338,14 @@ func (c *control) answer(ev *fetch.EventRequestPaused) *fetch.FulfillRequestPara
 }
 
 // setUp sets a page up as launch says and lets it run.
-func (c *control) setUp(s session, id target.ID, paused bool) {
+func (c *control) setUp(s session, id target.ID, launch Launch, paused bool) {
 	st := &tabState{session: s}
 	// Commands to a paused page may be answered only once it runs, so send
 	// them all, then the one that lets it run, then wait for the answers.
 	b := &batch{s: s}
 	ctx, cancel := context.WithTimeout(context.Background(), defaultStepTimeout)
 	defer cancel()
-	err := setUpTab(cdp.WithExecutor(ctx, b), c.launch, st)
+	err := setUpTab(cdp.WithExecutor(ctx, b), launch, st)
 	// Even when set-up failed: no page may stay paused.
 	if paused {
 		b.Execute(ctx, runtime.CommandRunIfWaitingForDebugger, nil, nil) //nolint:errcheck // send errors come back from wait

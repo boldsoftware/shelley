@@ -20,7 +20,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/chromedp/cdproto/accessibility"
-	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/dom"
 	"github.com/chromedp/cdproto/emulation"
@@ -42,12 +41,25 @@ import (
 // condition holds, so a generous ceiling costs nothing when things are fast.
 const defaultStepTimeout = 15 * time.Second
 
-// Browser wraps a headless Chrome instance via chromedp.
+// launchTimeout bounds how long a launching browser has to print its DevTools
+// URL, which takes well under a second on a quiet machine but, on a CI host
+// running a whole build's jobs at once, has taken more than chromedp's default
+// of 20s.
+const launchTimeout = time.Minute
+
+// Browser is a private browser context of a headless Chrome the Browsers of
+// the process share: its cookies, storage, cache, permissions and service
+// workers are its own, and go with it when it closes.
 type Browser struct {
 	allocCancel context.CancelFunc
 	ctxCancel   context.CancelFunc
 	ctx         context.Context
-	control     *control
+	// chrome is the Chrome the browser is a browser context of, whose
+	// control connection is control.
+	chrome  *chrome
+	control *control
+	// browserContext is the Chrome browser context, which Close disposes.
+	browserContext cdp.BrowserContextID
 	// first is the state of the unnamed tab the browser started with, whose
 	// context is ctx.
 	first     *tabState
@@ -64,6 +76,9 @@ type Browser struct {
 	mu      sync.Mutex
 	tabs    map[string]*tab
 	changed chan struct{}
+	// downloads are the suggested file names of the downloads begun since
+	// the browser opened or download last took them.
+	downloads []string
 
 	// screenshotSink, when non-nil, is invoked after every executed step with
 	// the step index and a PNG screenshot of the page. Used to capture a
@@ -169,15 +184,95 @@ type tabState struct {
 	touches []*input.TouchPoint
 }
 
-// NewBrowser launches a headless Chrome instance whose tabs start out as
-// launch says and may use the clipboard.
-func NewBrowser(parentCtx context.Context, launch Launch) (*Browser, error) {
-	for origin := range launch.Hosts {
-		if u, err := url.Parse(origin); err != nil || u.Scheme+"://"+u.Host != origin {
-			return nil, fmt.Errorf("Launch.Hosts: %q is not an origin like https://docs.example", origin)
+// browsersPerChrome is how many open Browsers a Chrome takes before the
+// next one gets another Chrome. A Chrome's network service and display
+// compositor each run on one thread, which some 64 busy browsers kept at a
+// full core, slowing them all down; a few Chromes share the load.
+const browsersPerChrome = 8
+
+// chrome is a headless Chrome whose browser contexts are Browsers.
+type chrome struct {
+	// ready is closed once the Chrome is up, or failed to launch with err.
+	ready   chan struct{}
+	err     error
+	control *control
+	url     string // its DevTools URL
+	cancel  context.CancelFunc
+	// browsers counts the Browsers open in it, or about to open. chromesMu
+	// guards it.
+	browsers int
+}
+
+// dead reports whether c failed to launch or died since. One still
+// launching is not dead.
+func (c *chrome) dead() bool {
+	select {
+	case <-c.ready:
+	default:
+		return false
+	}
+	if c.err != nil {
+		return true
+	}
+	select {
+	case <-c.control.lost:
+		return true
+	default:
+		return false
+	}
+}
+
+// chromes are the Chromes the process's Browsers share, by whether they
+// check local network access, the only Launch setting that is a browser's
+// rather than a page's.
+var (
+	chromesMu sync.Mutex
+	chromes   = map[bool][]*chrome{}
+)
+
+// sharedChrome returns a Chrome for a Browser that launches as launch says,
+// counting the Browser in it: the least busy of those running that has
+// room, or a new one. Releasing the Browser is its Close's job.
+func sharedChrome(launch Launch) (*chrome, error) {
+	chromesMu.Lock()
+	var pick *chrome
+	live := chromes[launch.LocalNetwork][:0]
+	for _, c := range chromes[launch.LocalNetwork] {
+		if c.dead() {
+			if c.err == nil {
+				c.cancel()
+			}
+			continue
+		}
+		live = append(live, c)
+		if c.browsers < browsersPerChrome && (pick == nil || c.browsers < pick.browsers) {
+			pick = c
 		}
 	}
-	d := launch.device()
+	launching := pick == nil
+	if launching {
+		pick = &chrome{ready: make(chan struct{})}
+		live = append(live, pick)
+	}
+	chromes[launch.LocalNetwork] = live
+	pick.browsers++
+	chromesMu.Unlock()
+	if launching {
+		// Without the lock: other Browsers may meanwhile pick other
+		// Chromes, or wait for this one.
+		pick.launch(launch.LocalNetwork)
+	}
+	<-pick.ready
+	if pick.err != nil {
+		pick.release()
+		return nil, pick.err
+	}
+	return pick, nil
+}
+
+// launch launches c, then closes c.ready.
+func (c *chrome) launch(localNetwork bool) {
+	defer close(c.ready)
 	devtools := make(chan string, 1)
 	opts := append(
 		chromedp.DefaultExecAllocatorOptions[:],
@@ -191,36 +286,107 @@ func NewBrowser(parentCtx context.Context, launch Launch) (*Browser, error) {
 		// without touch emulation matches neither (hover: hover) nor
 		// (pointer: fine). Touch emulation still makes it a phone's.
 		chromedp.Flag("blink-settings", "primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"),
-		chromedp.WindowSize(d.Width, d.Height),
+		chromedp.WSURLReadTimeout(launchTimeout),
 		chromedp.CombinedOutput(devtoolsURL(devtools)),
 	)
-
-	if launch.LocalNetwork {
+	if localNetwork {
 		// chromedp's own, plus Local Network Access.
 		opts = append(opts, chromedp.Flag("disable-features", "site-per-process,Translate,BlinkGenPropertyTrees,LocalNetworkAccessChecks"))
 	}
-	allocCtx, allocCancel := chromedp.NewExecAllocator(parentCtx, opts...)
+	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), opts...)
 	ctx, ctxCancel := chromedp.NewContext(allocCtx)
+	c.cancel = func() {
+		ctxCancel()
+		allocCancel()
+	}
+	c.err = chromedp.Run(ctx)
+	if c.err == nil {
+		c.url = <-devtools
+		c.control, c.err = dialControl(ctx, c.url)
+	}
+	if c.err != nil {
+		c.cancel()
+	}
+}
+
+// release uncounts a Browser of c's, which closed or failed to open.
+func (c *chrome) release() {
+	chromesMu.Lock()
+	defer chromesMu.Unlock()
+	c.browsers--
+}
+
+// CloseBrowsers shuts down the Chromes the process's Browsers share, which
+// outlive them; call it once they are closed, before the process exits.
+func CloseBrowsers() {
+	chromesMu.Lock()
+	defer chromesMu.Unlock()
+	for k, cs := range chromes {
+		for _, c := range cs {
+			<-c.ready
+			if c.err == nil {
+				c.control.close()
+				c.cancel()
+			}
+		}
+		delete(chromes, k)
+	}
+}
+
+// NewBrowser opens a browser of its own, in a headless Chrome it shares with
+// some others of the process, whose tabs start out as launch says and may
+// use the clipboard.
+func NewBrowser(parentCtx context.Context, launch Launch) (*Browser, error) {
+	for origin := range launch.Hosts {
+		if u, err := url.Parse(origin); err != nil || u.Scheme+"://"+u.Host != origin {
+			return nil, fmt.Errorf("Launch.Hosts: %q is not an origin like https://docs.example", origin)
+		}
+	}
+	ch, err := sharedChrome(launch)
+	if err != nil {
+		return nil, err
+	}
+	b, err := openBrowser(parentCtx, ch, launch)
+	if err != nil && ch.dead() && parentCtx.Err() == nil {
+		// Chrome died meanwhile: open the browser in another.
+		if ch, err = sharedChrome(launch); err != nil {
+			return nil, err
+		}
+		b, err = openBrowser(parentCtx, ch, launch)
+	}
+	return b, err
+}
+
+// openBrowser opens a browser in ch, which counts it already; the browser's
+// Close, even of one that failed to open, uncounts it.
+func openBrowser(parentCtx context.Context, ch *chrome, launch Launch) (*Browser, error) {
 	b := &Browser{
-		allocCancel: allocCancel,
-		ctxCancel:   ctxCancel,
-		ctx:         ctx,
-		launch:      launch,
-		saved:       map[string]string{},
-		tabs:        map[string]*tab{},
-		changed:     make(chan struct{}),
+		chrome:  ch,
+		control: ch.control,
+		launch:  launch,
+		saved:   map[string]string{},
+		tabs:    map[string]*tab{},
+		changed: make(chan struct{}),
 	}
-	err := chromedp.Run(ctx, grantClipboard())
+	var err error
+	b.downloadDir, err = os.MkdirTemp("", "lazycue-downloads-")
+	if err != nil {
+		b.Close()
+		return nil, err
+	}
+	setupCtx, cancel := context.WithTimeout(parentCtx, defaultStepTimeout)
+	defer cancel()
+	var first target.ID
+	b.browserContext, first, err = b.control.open(setupCtx, b)
 	if err == nil {
-		b.downloadDir, err = os.MkdirTemp("", "lazycue-downloads-")
+		// A connection of its own, as each browser had one before they
+		// shared a Chrome.
+		var allocCtx context.Context
+		allocCtx, b.allocCancel = chromedp.NewRemoteAllocator(parentCtx, ch.url, chromedp.NoModifyURL)
+		b.ctx, b.ctxCancel, err = attach(allocCtx, first, defaultStepTimeout)
 	}
 	if err == nil {
-		b.control, err = dialControl(ctx, <-devtools, launch, b.downloadDir, b.popup, b.closed)
-	}
-	if err == nil {
-		setupCtx, cancel := context.WithTimeout(parentCtx, defaultStepTimeout)
-		b.first, err = b.control.page(setupCtx, chromedp.FromContext(ctx).Target.TargetID)
-		cancel()
+		b.first, err = b.control.page(setupCtx, first)
 		if err != nil {
 			err = fmt.Errorf("set up the first tab: %w", err)
 		}
@@ -230,26 +396,6 @@ func NewBrowser(parentCtx context.Context, launch Launch) (*Browser, error) {
 		return nil, err
 	}
 	return b, nil
-}
-
-// grantClipboard lets every page read and write the clipboard without asking,
-// as tests of copy and paste need.
-func grantClipboard() chromedp.Action {
-	return chromedp.ActionFunc(func(ctx context.Context) error {
-		bctx := cdp.WithExecutor(ctx, chromedp.FromContext(ctx).Browser)
-		// Plain clipboard-write is what navigator.clipboard.writeText
-		// needs; the unsanitized grants cover reading and other formats.
-		for _, desc := range []*browser.PermissionDescriptor{
-			{Name: "clipboard-read", AllowWithoutSanitization: true},
-			{Name: "clipboard-write", AllowWithoutSanitization: true},
-			{Name: "clipboard-write"},
-		} {
-			if err := browser.SetPermission(desc, browser.PermissionSettingGranted).Do(bctx); err != nil {
-				return fmt.Errorf("grant %s: %w", desc.Name, err)
-			}
-		}
-		return nil
-	})
 }
 
 // setUpTab makes a new tab start out as launch says. All of it is per tab in
@@ -462,6 +608,7 @@ func (b *Browser) openTab(name string, timeout time.Duration) (context.Context, 
 		var err error
 		id, err = target.CreateTarget("about:blank").
 			WithNewWindow(true).
+			WithBrowserContextID(b.browserContext).
 			WithWidth(int64(b.launch.device().Width)).
 			WithHeight(int64(b.launch.device().Height)).
 			Do(cdp.WithExecutor(ctx, chromedp.FromContext(ctx).Browser))
@@ -473,7 +620,7 @@ func (b *Browser) openTab(name string, timeout time.Duration) (context.Context, 
 	var ctx context.Context
 	var cancel context.CancelFunc
 	if err == nil {
-		ctx, cancel, err = b.attach(id, timeout)
+		ctx, cancel, err = attach(b.ctx, id, timeout)
 	}
 	if err != nil {
 		// openCtx may have expired by now, so close on a fresh one.
@@ -490,14 +637,19 @@ func (b *Browser) openTab(name string, timeout time.Duration) (context.Context, 
 	return ctx, st, nil
 }
 
-// attach gives chromedp a context on page id, which control has set up.
-func (b *Browser) attach(id target.ID, timeout time.Duration) (context.Context, context.CancelFunc, error) {
-	ctx, cancel := chromedp.NewContext(b.ctx, chromedp.WithTargetID(id))
+// attach gives chromedp a context on page id, which control has set up, on
+// parent's connection.
+func attach(parent context.Context, id target.ID, timeout time.Duration) (context.Context, context.CancelFunc, error) {
+	ctx, cancel := chromedp.NewContext(parent, chromedp.WithTargetID(id))
 	// The first Run on a context attaches its target for as long as that Run's
 	// context lives, so it must be ctx itself, not a bounded child; bound it
 	// from outside instead (cancelling ctx unblocks a stalled Run).
+	//
+	// chromedp discovers targets on every page it attaches to, which tells
+	// it of every page of every Browser's in the Chrome they share, and
+	// it needs none of them: control finds the popups.
 	errc := make(chan error, 1)
-	go func() { errc <- chromedp.Run(ctx) }()
+	go func() { errc <- chromedp.Run(ctx, target.SetDiscoverTargets(false)) }()
 	var err error
 	select {
 	case err = <-errc:
@@ -529,7 +681,7 @@ func (b *Browser) popup(id target.ID) {
 		defer cancel()
 		t.state, t.err = b.control.page(ctx, id)
 		if t.err == nil {
-			t.ctx, t.cancel, t.err = b.attach(id, defaultStepTimeout)
+			t.ctx, t.cancel, t.err = attach(b.ctx, id, defaultStepTimeout)
 		}
 		if t.err != nil {
 			t.err = fmt.Errorf("set up tab %q: %w", name, t.err)
@@ -577,34 +729,13 @@ func (b *Browser) closeTab(step Step) error {
 	return err
 }
 
-// Close shuts down the browser and waits for the Chrome process to exit.
-//
-// We use chromedp.Cancel (which closes the browser gracefully and blocks until
-// the process is gone) rather than just cancelling the contexts, so that two
-// Chrome instances never run concurrently during the handoff between one test's
-// browser tearing down and the next test's browser launching. On a small VM
-// that overlap causes CPU contention that can slow a freshly-launched browser's
-// first paint / first SSE frame enough to spuriously trip a wait step.
+// Close closes the browser: its pages, its storage and its downloads.
 func (b *Browser) Close() {
 	b.closeOnce.Do(func() {
-		if b.ctx != nil {
-			// Best-effort graceful close that waits for the process to exit.
-			// Bound it so a wedged browser can't hang the suite; fall back to
-			// the raw context cancels. chromedp.Cancel can panic ("close of
-			// closed channel") if the allocator already tore down, so recover.
-			done := make(chan struct{})
-			go func() {
-				defer func() { _ = recover() }()
-				defer close(done)
-				_ = chromedp.Cancel(b.ctx)
-			}()
-			select {
-			case <-done:
-			case <-time.After(10 * time.Second):
-			}
-		}
-		if b.control != nil {
-			b.control.close()
+		if b.browserContext != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			_ = b.control.dispose(ctx, b) // the browser may be gone
+			cancel()
 		}
 		if b.ctxCancel != nil {
 			b.ctxCancel()
@@ -615,7 +746,39 @@ func (b *Browser) Close() {
 		if b.downloadDir != "" {
 			os.RemoveAll(b.downloadDir)
 		}
+		if b.chrome != nil {
+			b.chrome.release()
+		}
 	})
+}
+
+// downloadBegan records the download of a file named name.
+func (b *Browser) downloadBegan(name string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.downloads = append(b.downloads, name)
+}
+
+// download takes name's download and those begun before it, if one of the
+// downloads begun so far is name's, and reports which had begun.
+func (b *Browser) download(name string) (began []string, ok bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	began = b.downloads
+	i := slices.Index(began, name)
+	if i < 0 {
+		return began, false
+	}
+	b.downloads = began[i+1:]
+	return began, true
+}
+
+// begun reports the downloads begun since the browser opened or since
+// download last took them.
+func (b *Browser) begun() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.downloads)
 }
 
 // Context returns the browser's chromedp context.
@@ -1477,7 +1640,7 @@ func (b *Browser) executeStepErr(ctx, tabCtx context.Context, st *tabState, base
 			return mistake{errors.New("assert_download needs a value: the file name")}
 		}
 		return b.pollCheck(ctx, tabCtx, timeout, func(context.Context) error {
-			began, ok := b.control.download(step.Value)
+			began, ok := b.download(step.Value)
 			if ok {
 				return nil
 			}
@@ -1494,7 +1657,7 @@ func (b *Browser) executeStepErr(ctx, tabCtx context.Context, st *tabState, base
 
 	case ActionAssertNoDownload:
 		// A check, not a wait: it says nothing of downloads that begin later.
-		if began := b.control.begun(); len(began) > 0 {
+		if began := b.begun(); len(began) > 0 {
 			quoted, err := json.Marshal(began)
 			if err != nil {
 				return err

@@ -131,6 +131,7 @@ func TestMain(m *testing.M) {
 	recordingApp = lazycue.New(opts)
 
 	code := m.Run()
+	lazycue.CloseBrowsers()
 
 	// Render per-test MP4s (out of the per-test hot path; concurrent). Do this
 	// before WriteReport/WriteSummary so the report embeds the videos and the

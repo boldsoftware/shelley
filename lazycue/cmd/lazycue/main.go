@@ -71,6 +71,7 @@ func runTests() {
 	ctx := context.Background()
 
 	result, err := lazycue.Run(ctx, opts, description)
+	lazycue.CloseBrowsers()
 	if err != nil {
 		printError(description, err)
 		os.Exit(1)

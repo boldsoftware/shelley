@@ -20,6 +20,12 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
+func TestMain(m *testing.M) {
+	code := m.Run()
+	CloseBrowsers()
+	os.Exit(code)
+}
+
 // newBrowserOrSkip launches a headless browser, skipping the test cleanly when
 // none is available (or when the integration env var is unset). Mirrors the
 // gating used by the test/ package's LazyCue integration tests.
@@ -576,8 +582,8 @@ func TestScreenshotsFollowTheStepsTab(t *testing.T) {
 	}
 }
 
-// waitForPageCount polls until Chrome reports want page targets; closing a
-// target is asynchronous.
+// waitForPageCount polls until Chrome reports want page targets in br's
+// browser context; closing a target is asynchronous.
 func waitForPageCount(t *testing.T, br *Browser, want int) {
 	t.Helper()
 	var got int
@@ -586,7 +592,7 @@ func waitForPageCount(t *testing.T, br *Browser, want int) {
 		err := chromedp.Run(br.ctx, chromedp.ActionFunc(func(ctx context.Context) error {
 			infos, err := target.GetTargets().Do(cdp.WithExecutor(ctx, chromedp.FromContext(ctx).Browser))
 			for _, info := range infos {
-				if info.Type == "page" {
+				if info.Type == "page" && info.BrowserContextID == br.browserContext {
 					got++
 				}
 			}
