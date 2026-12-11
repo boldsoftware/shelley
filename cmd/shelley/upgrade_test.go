@@ -44,7 +44,7 @@ type upgradeFixture struct {
 // started from a shell inside a systemd service; nothing will restart it.
 // prelude runs in the shell that execs Shelley.
 func startUpgradable(t *testing.T, release []byte, prelude string) *upgradeFixture {
-	f := &upgradeFixture{t: t, dir: t.TempDir(), client: &http.Client{Timeout: 2 * time.Second}}
+	f := &upgradeFixture{t: t, dir: t.TempDir(), client: &http.Client{Timeout: upgradeRequestTimeout}}
 	asset := fmt.Sprintf("shelley_%s_%s", runtime.GOOS, runtime.GOARCH)
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
@@ -118,6 +118,13 @@ func startUpgradable(t *testing.T, release []byte, prelude string) *upgradeFixtu
 	return f
 }
 
+// upgradeRequestTimeout bounds one request to the Shelley under test. The
+// requests do real work: creating a conversation writes and fsyncs the
+// database and runs git and sudo for its system prompt, and an upgrade
+// downloads, hashes and rewrites a binary of some 70MB. On a loaded CI host
+// that has taken more than 2s, so the bound only catches a server that hangs.
+const upgradeRequestTimeout = 30 * time.Second
+
 func buildShelley(t *testing.T, out string, ldflags ...string) {
 	t.Helper()
 	// Compile the packages once, through the shared build, so that this build
@@ -180,7 +187,7 @@ func (f *upgradeFixture) upgrade() {
 	f.t.Helper()
 	resp, err := f.client.Post(f.base+"/upgrade?restart=true", "", nil)
 	if err != nil {
-		f.t.Fatal(err)
+		f.t.Fatalf("upgrade: %v\n%s", err, f.output())
 	}
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -219,7 +226,7 @@ func TestUpgradeRestartsInPlace(t *testing.T) {
 	})
 	resp, err := f.client.Post(f.base+"/api/conversations/new", "application/json", bytes.NewReader(body))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("new conversation: %v\n%s", err, f.output())
 	}
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
@@ -236,7 +243,7 @@ func TestUpgradeRestartsInPlace(t *testing.T) {
 	}
 	f.upgrade()
 	f.waitForTag("v0.2.0")
-	sockClient := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{
+	sockClient := &http.Client{Timeout: upgradeRequestTimeout, Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", f.sock)
 		},
