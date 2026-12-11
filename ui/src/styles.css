@@ -1872,6 +1872,12 @@ body {
   color: var(--text-primary);
 }
 
+/* An html message is a page: it takes the width it can. */
+.message-agent-chat-bubble--wide {
+  width: 100%;
+  max-width: 100%;
+}
+
 .message-user-quote {
   display: -webkit-box;
   -webkit-line-clamp: 2;

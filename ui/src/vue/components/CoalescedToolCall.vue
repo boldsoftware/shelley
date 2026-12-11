@@ -277,6 +277,8 @@ const toolComponentProps = computed<Record<string, unknown>>(() => {
   }
   if (props.toolName === MESSAGE_USER_TOOL) {
     base.resultMessageId = props.toolResultMessageId;
+    base.toolUseId = props.toolUseId;
+    base.conversationId = props.conversationId;
   }
   if (toolComponent.value === SlackSendTool) {
     base.toolName = props.toolName;

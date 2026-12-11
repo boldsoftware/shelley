@@ -56,8 +56,9 @@ function linksIn(message: Message): PageLink[] {
 function contentText(content: LLMContent): string {
   if (content.Type === 2) return content.Text ?? "";
   if (content.Type === 5 && content.ToolName === MESSAGE_USER_TOOL) {
-    const text = (content.ToolInput as { text?: unknown } | undefined)?.text;
-    return typeof text === "string" ? text : "";
+    // An html message's links are its page's own (scripts, styles).
+    const input = content.ToolInput as { text?: unknown; format?: unknown } | undefined;
+    return typeof input?.text === "string" && input.format !== "html" ? input.text : "";
   }
   return "";
 }

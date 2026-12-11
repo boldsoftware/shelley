@@ -207,3 +207,13 @@ func TestE2EMessageUserTargetsSurviveCompaction(t *testing.T) {
 		s.v("OTHERSLUG", other.Slug)
 	})
 }
+
+func TestE2EMessageUserFormats(t *testing.T) {
+	e2e(t, useful(0), `A message_user message shows in the format the agent wrote it in. In the conversation /c/{{SLUG}} (message_user on), the agent sent three messages: "Plain *text* stays plain." (no format, so text); "**Standup** at 9" followed by a table of two rows, with format markdown; and a page whose h1 reads "Weekly chart", with format html. "The bubbles" are the elements with data-testid "message-user-bubble"; "the page" is the frame "[data-testid=\"message-user-html\"] iframe". 1. Navigate to /c/{{SLUG}}. 2. There should be exactly 3 bubbles. 3. The first bubble's data-testid "message-user-text" should have exactly the text "Plain *text* stays plain.". 4. The second bubble's "strong" element should have exactly the text "Standup", and the second bubble should hold exactly 1 "table" element. 5. The third bubble must hold exactly 0 elements with data-testid "message-user-text": the html is not shown as text. 6. The page's "h1" should have exactly the text "Weekly chart".`, func(s *shelley) {
+		c, _ := s.messageUserConversation(s.cwd)
+		s.messageUserChat(c.ID, messageUserCall(map[string]any{"text": "Plain *text* stays plain."}))
+		s.messageUserChat(c.ID, messageUserCall(map[string]any{"text": "**Standup** at 9\n\n| Time | What |\n|---|---|\n| 9:00 | Standup |\n| 13:00 | Lunch |", "format": "markdown"}))
+		s.messageUserChat(c.ID, messageUserCall(map[string]any{"text": "<!doctype html><html><body><h1>Weekly chart</h1></body></html>", "format": "html", "end_turn": true}))
+		s.v("SLUG", c.Slug)
+	})
+}

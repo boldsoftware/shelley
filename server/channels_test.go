@@ -1071,11 +1071,11 @@ func TestChannelChatSaysWhetherDeliveryFailed(t *testing.T) {
 		return claudetool.UserMessage{ID: id, SequenceID: 1, ExternalID: id}
 	}
 
-	if err := chat.Send(t.Context(), "hi", nil, texted("refuse")); err == nil || !strings.Contains(err.Error(), "refused") || !strings.Contains(err.Error(), "line_paused") {
+	if err := chat.Send(t.Context(), "hi", claudetool.FormatText, nil, texted("refuse")); err == nil || !strings.Contains(err.Error(), "refused") || !strings.Contains(err.Error(), "line_paused") {
 		t.Fatalf("refused send: %v", err)
 	}
 	for name, want := range map[string]string{"upstream": "may have been delivered", "internal": "may have been delivered", "upstream-refused": "refused"} {
-		if err := chat.Send(t.Context(), "hi", nil, texted(name)); err == nil || !strings.Contains(err.Error(), want) {
+		if err := chat.Send(t.Context(), "hi", claudetool.FormatText, nil, texted(name)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%s: %v, want %q", name, err, want)
 		}
 	}
@@ -1084,7 +1084,7 @@ func TestChannelChatSaysWhetherDeliveryFailed(t *testing.T) {
 	if err := chat.React(t.Context(), typed, "👍"); err != nil {
 		t.Fatalf("reaction to a UI message: %v", err)
 	}
-	if err := chat.Send(t.Context(), "hi", nil, typed); err != nil {
+	if err := chat.Send(t.Context(), "hi", claudetool.FormatText, nil, typed); err != nil {
 		t.Fatalf("reply to a UI message: %v", err)
 	}
 
@@ -1093,7 +1093,7 @@ func TestChannelChatSaysWhetherDeliveryFailed(t *testing.T) {
 		<-got
 		cancel()
 	}()
-	if err := chat.Send(ctx, "hi", nil, texted("hang")); err == nil || !strings.Contains(err.Error(), "may have been delivered") {
+	if err := chat.Send(ctx, "hi", claudetool.FormatText, nil, texted("hang")); err == nil || !strings.Contains(err.Error(), "may have been delivered") {
 		t.Fatalf("cancelled send: %v", err)
 	}
 }

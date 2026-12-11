@@ -100,6 +100,8 @@ export const SLACK_TOOLS = new Set(["send_to_thread", "send_to_channel", "add_re
 /** Input of a message_user call, as the model sent it. */
 export interface MessageUserInput {
   text?: string;
+  /** How text is written; absent means "text". */
+  format?: "text" | "markdown" | "html";
   reply_to?: number;
   reaction?: string;
   attachments?: string[];

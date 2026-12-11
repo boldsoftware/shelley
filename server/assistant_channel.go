@@ -61,13 +61,17 @@ func (c assistantChat) route(ctx context.Context, target claudetool.UserMessage)
 	return route, nil
 }
 
-func (c assistantChat) Send(ctx context.Context, text string, attachments []claudetool.MessageUserAttachment, target claudetool.UserMessage) error {
+func (c assistantChat) Send(ctx context.Context, text, format string, attachments []claudetool.MessageUserAttachment, target claudetool.UserMessage) error {
 	route, err := c.route(ctx, target)
 	if err != nil {
 		return err
 	}
 	if route == nil || route.Endpoint == "" {
 		return nil
+	}
+	// A phone would show markdown's or HTML's markup.
+	if format != claudetool.FormatText {
+		return claudetool.ChatCallError{Err: errors.New("this message answers a texted message, so it is texted to the user's phone, which shows only plain text: send it with format text, and any table or chart as an attached image; nothing was sent")}
 	}
 	return c.s.sendChannelChat(ctx, route.Endpoint, text, attachments, target)
 }
@@ -86,9 +90,9 @@ func (c assistantChat) React(ctx context.Context, target claudetool.UserMessage,
 	return c.s.reactChannelChat(ctx, route.Endpoint, target, emoji)
 }
 
-// Description implements claudetool.UserChatDescriber.
+// Description implements claudetool.UserChat.
 func (assistantChat) Description() string {
 	return assistantChatDescription
 }
 
-const assistantChatDescription = `Messages wrapped in external_message were texted from the user's phone (iMessage, RCS, or SMS). What answers one is texted back to its chat automatically: a message or reaction whose reply_to is its sequence_id, or one without reply_to while it is the latest message. Everything else stays in Shelley's UI. Keep texted replies short and few: after 5 without a reply, the chat takes no more until the user writes. Attach local images or files by path; texted, they are uploaded and sent with your text as one message.`
+const assistantChatDescription = `Messages wrapped in external_message were texted from the user's phone (iMessage, RCS, or SMS). What answers one is texted back to its chat automatically: a message or reaction whose reply_to is its sequence_id, or one without reply_to while it is the latest message. A phone shows only plain text, so a texted message must have format text and no markdown syntax; send a table or chart as an attached image. Everything else stays in Shelley's apps. Keep texted replies short and few: after 5 without a reply, the chat takes no more until the user writes. Attach local images or files by path; texted, they are uploaded and sent with your text as one message.`

@@ -1958,6 +1958,12 @@ func TestConversationListPreviewMessageUser(t *testing.T) {
 	agent(chat, 0, tool("message_user", map[string]any{"text": "sent"}), text("wrapping up"))
 	agent(chat, 1, text("let me check"), tool("bash", map[string]any{"command": "ls"}))
 
+	// An html message is a page, not text: it doesn't preview, so the
+	// reply before it does. Markdown previews as written.
+	paged := conv("preview-paged")
+	agent(paged, 0, tool("message_user", map[string]any{"text": "**chart** below", "format": "markdown"}))
+	agent(paged, 1, tool("message_user", map[string]any{"text": "<!doctype html><svg></svg>", "format": "html"}))
+
 	// message_user text is capped like any other preview.
 	long := conv("preview-long")
 	agent(long, 0, tool("message_user", map[string]any{"text": strings.Repeat("y", 5000)}))
@@ -1971,6 +1977,7 @@ func TestConversationListPreviewMessageUser(t *testing.T) {
 		trailing: {"wrapping up", "2026-11-20T21:00:00Z"},
 		chat:     {"sent", "2026-11-20T21:00:00Z"},
 		long:     {strings.Repeat("y", 300), "2026-11-20T21:00:00Z"},
+		paged:    {"**chart** below", "2026-11-20T21:00:00Z"},
 	}
 	check := func(name string, items []ConversationListItem) {
 		t.Helper()

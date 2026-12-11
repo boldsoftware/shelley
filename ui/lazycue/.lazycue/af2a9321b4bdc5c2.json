@@ -1,0 +1,67 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "A message_user message shows in the format the agent wrote it in. In the conversation /c/{{SLUG}} (message_user on), the agent sent three messages: \"Plain *text* stays plain.\" (no format, so text); \"**Standup** at 9\" followed by a table of two rows, with format markdown; and a page whose h1 reads \"Weekly chart\", with format html. \"The bubbles\" are the elements with data-testid \"message-user-bubble\"; \"the page\" is the frame \"[data-testid=\\\"message-user-html\\\"] iframe\". 1. Navigate to /c/{{SLUG}}. 2. There should be exactly 3 bubbles. 3. The first bubble's data-testid \"message-user-text\" should have exactly the text \"Plain *text* stays plain.\". 4. The second bubble's \"strong\" element should have exactly the text \"Standup\", and the second bubble should hold exactly 1 \"table\" element. 5. The third bubble must hold exactly 0 elements with data-testid \"message-user-text\": the html is not shown as text. 6. The page's \"h1\" should have exactly the text \"Weekly chart\".",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/c/{{SLUG}}"
+    },
+    {
+      "action": "assert_count",
+      "selector": "[data-testid='message-user-bubble']",
+      "count": 3
+    },
+    {
+      "action": "assert_text",
+      "within": {
+        "selector": "[data-testid='message-user-bubble']",
+        "nth": 0
+      },
+      "selector": "[data-testid='message-user-text']",
+      "text": "Plain *text* stays plain."
+    },
+    {
+      "action": "assert_text",
+      "within": {
+        "selector": "[data-testid='message-user-bubble']",
+        "nth": 1
+      },
+      "selector": "strong",
+      "text": "Standup"
+    },
+    {
+      "action": "assert_count",
+      "within": {
+        "selector": "[data-testid='message-user-bubble']",
+        "nth": 1
+      },
+      "selector": "table",
+      "count": 1
+    },
+    {
+      "action": "assert_count",
+      "within": {
+        "selector": "[data-testid='message-user-bubble']",
+        "nth": 2
+      },
+      "selector": "[data-testid='message-user-text']",
+      "count": 0
+    },
+    {
+      "action": "assert_text",
+      "frame": "[data-testid='message-user-html'] iframe",
+      "selector": "h1",
+      "text": "Weekly chart"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-11T22:56:21.907753136Z",
+    "hostname": "phil-dev",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 7558,
+    "output_tokens": 404,
+    "estimated_cost_usd": 0.034401,
+    "mode": "generated"
+  }
+}

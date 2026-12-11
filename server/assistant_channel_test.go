@@ -196,7 +196,7 @@ func TestAssistantChatAnswersLatestUserMessage(t *testing.T) {
 	a := newAssistantChannelTest(t)
 	a.text("debug-c", "hello")
 	chat := assistantChat{s: a.server, conversationID: a.assistantID}
-	if err := chat.Send(t.Context(), "answer", nil, claudetool.UserMessage{}); err != nil {
+	if err := chat.Send(t.Context(), "answer", claudetool.FormatText, nil, claudetool.UserMessage{}); err != nil {
 		t.Fatal(err)
 	}
 	notice := llm.Message{Role: llm.MessageRoleUser, Content: []llm.Content{{Type: llm.ContentTypeText, Text: "Background job finished"}}}
@@ -205,11 +205,33 @@ func TestAssistantChatAnswersLatestUserMessage(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := chat.Send(t.Context(), "job done", nil, claudetool.UserMessage{}); err != nil {
+	if err := chat.Send(t.Context(), "job done", claudetool.FormatText, nil, claudetool.UserMessage{}); err != nil {
 		t.Fatal(err)
 	}
 	if s := a.sent("debug-c"); !slices.Equal(s, []string{"out::answer"}) {
 		t.Fatalf("chat c = %q", s)
+	}
+}
+
+// A phone shows only plain text: a markdown or HTML message that would be
+// texted is refused, as the agent's mistake, and nothing goes out. One that
+// stays in the apps is not.
+func TestTextedMessagesArePlainText(t *testing.T) {
+	t.Parallel()
+	a := newAssistantChannelTest(t)
+	a.text("debug-f", messageUserText(t, claudetool.MessageUserInput{Text: "| a | b |", Format: claudetool.FormatMarkdown}))
+	chat := assistantChat{s: a.server, conversationID: a.assistantID}
+	for _, format := range []string{claudetool.FormatMarkdown, claudetool.FormatHTML} {
+		if err := chat.Send(t.Context(), "styled", format, nil, claudetool.UserMessage{}); !errors.As(err, new(claudetool.ChatCallError)) || !strings.Contains(err.Error(), "format text") {
+			t.Fatalf("texted %s: %v", format, err)
+		}
+	}
+	if err := chat.Send(t.Context(), "plain", claudetool.FormatText, nil, claudetool.UserMessage{}); err != nil {
+		t.Fatal(err)
+	}
+	a.typed(messageUserText(t, claudetool.MessageUserInput{Text: "**apps**", Format: claudetool.FormatMarkdown}))
+	if s := a.sent("debug-f"); !slices.Equal(s, []string{"out::plain"}) {
+		t.Fatalf("chat f = %q", s)
 	}
 }
 

@@ -86,7 +86,7 @@ func TestWorkspaceFlagLoadsTheWorkspace(t *testing.T) {
 	options := db.ParseConversationOptions(assistant.ConversationOptions)
 	if assistant.Slug == nil || *assistant.Slug != db.AssistantSlug ||
 		options.Profile != "Assistant" || options.SettingsEdited || options.ToolOverrides["message_user"] != "on" ||
-		!strings.Contains(options.SystemPrompt, "text-message exchange") {
+		!strings.Contains(options.SystemPrompt, "Treat the conversation as a chat") {
 		t.Fatalf("assistant did not start as the Assistant: slug %v, options %+v", assistant.Slug, options)
 	}
 	if setWorkspaceFlag(t, s, "true"); currentAssistant(t, s) != workspace.AssistantID {

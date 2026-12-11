@@ -46,11 +46,14 @@ type UserMessageFinder interface {
 // by the server package. Errors say whether the chat refused or delivery
 // is unknown.
 type UserChat interface {
-	// Send delivers text and local attachments as one message, optionally
-	// replying to target's external message.
-	Send(ctx context.Context, text string, attachments []MessageUserAttachment, target UserMessage) error
+	// Send delivers text, written in format, and local attachments as one
+	// message, optionally replying to target's external message.
+	Send(ctx context.Context, text, format string, attachments []MessageUserAttachment, target UserMessage) error
 	// React delivers a reaction to target, the user's message.
 	React(ctx context.Context, target UserMessage, emoji string) error
+	// Description tells the agent about the chat, in place of
+	// messageUserDescription's attachment line.
+	Description() string
 }
 
 // ChatCallError is a UserChat's error for a mistake in the call, which the
@@ -60,15 +63,20 @@ type ChatCallError struct{ Err error }
 func (e ChatCallError) Error() string { return e.Err.Error() }
 func (e ChatCallError) Unwrap() error { return e.Err }
 
-// UserChatDescriber is a UserChat that describes itself to the agent, in
-// place of messageUserChatDescription: one that takes only some messages.
-type UserChatDescriber interface {
-	Description() string
-}
+// Formats of message_user's text. Shelley's clients render each; a chat
+// may take only FormatText.
+const (
+	FormatText     = "text"
+	FormatMarkdown = "markdown"
+	FormatHTML     = "html"
+)
 
 // MessageUserInput is the message_user tool's input.
 type MessageUserInput struct {
 	Text string `json:"text,omitempty"`
+	// Format is how Text is written: FormatText (or empty), FormatMarkdown
+	// or FormatHTML.
+	Format string `json:"format,omitempty"`
 	// ReplyTo is Shelley's sequence_id, not the external chat's message ID.
 	ReplyTo     int64    `json:"reply_to,omitempty"`
 	Reaction    string   `json:"reaction,omitempty"`
@@ -104,20 +112,17 @@ type MessageUserAttachment struct {
 }
 
 const messageUserDescription = `Send a message to the user. The user sees their own messages and what you send with this tool; your other output is hidden from them.
-Write plain text, not markdown.
+Set format to how you wrote text: text (plain, the default), markdown (when lists, tables, or links help), or html (for what markdown can't show, such as a chart: one self-contained HTML document, shown in a sandboxed frame; if you set colors, set both background and text). Neither markdown nor html can show local files; attach them.
 To reply or react to a user message, set reply_to to its sequence_id shown in the message's wrapper.
 To react, set reaction to a single emoji and a reply target; text is then optional.
 Attach files by path.
 Set end_turn when you are done and waiting for the user; then call this tool alone.`
 
-// messageUserChatDescription replaces messageUserDescription's attachment
-// line when the user reads in a UserChat.
-const messageUserChatDescription = `The user is texting you from their phone (iMessage, RCS, or SMS) and sees nothing you write outside this tool: always answer with it. Keep messages short and send few: after 5 messages without a reply, the chat takes no more until the user writes. Attach local images or files by path; they are uploaded and sent with your text as one message.`
-
 const messageUserSchema = `{
   "type": "object",
   "properties": {
-    "text": {"type": "string", "description": "Plain-text message (no markdown)."},
+    "text": {"type": "string", "description": "The message, written in format."},
+    "format": {"type": "string", "enum": ["text", "markdown", "html"], "description": "How text is written; text if omitted."},
     "reply_to": {"type": "integer", "description": "Shelley sequence_id of the user message to reply or react to, as shown in its wrapper."},
     "reaction": {"type": "string", "description": "A single emoji to react to the reply target message with."},
     "attachments": {"type": "array", "items": {"type": "string"}, "description": "Paths of files to send."},
@@ -133,11 +138,7 @@ const targetExcerptRunes = 200
 func MessageUserTool(finder UserMessageFinder, chat UserChat, wd *MutableWorkingDir) *llm.Tool {
 	description := messageUserDescription
 	if chat != nil {
-		chatDescription := messageUserChatDescription
-		if d, ok := chat.(UserChatDescriber); ok {
-			chatDescription = d.Description()
-		}
-		description = strings.Replace(description, "Attach files by path.", chatDescription, 1)
+		description = strings.Replace(description, "Attach files by path.", chat.Description(), 1)
 	}
 	return &llm.Tool{
 		Name:        MessageUserName,
@@ -162,6 +163,13 @@ func runMessageUser(ctx context.Context, finder UserMessageFinder, chat UserChat
 	in.Reaction = strings.TrimSpace(in.Reaction)
 	if in.Text == "" && in.Reaction == "" && len(in.Attachments) == 0 {
 		return llm.ErrorfToolOut("nothing to send: set text, reaction, or attachments")
+	}
+	switch in.Format {
+	case "":
+		in.Format = FormatText
+	case FormatText, FormatMarkdown, FormatHTML:
+	default:
+		return llm.ErrorfToolOut("format must be text, markdown, or html, not %q; nothing was sent", in.Format)
 	}
 	if in.ReplyTo < 0 {
 		return llm.ErrorfToolOut("reply_to must be a positive sequence_id; nothing was sent")
@@ -224,7 +232,7 @@ func runMessageUser(ctx context.Context, finder UserMessageFinder, chat UserChat
 		}
 		hasMessage := in.Text != "" || len(display.Attachments) != 0
 		if hasMessage {
-			if err := chat.Send(ctx, in.Text, display.Attachments, target); err != nil {
+			if err := chat.Send(ctx, in.Text, in.Format, display.Attachments, target); err != nil {
 				return failed("sending to the user's chat failed: %w", err)
 			}
 		}

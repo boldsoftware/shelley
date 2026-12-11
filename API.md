@@ -111,7 +111,7 @@ Unless noted, results exclude **archived** conversations.
 | `subagent_count` | number of subagent conversations whose `parent_conversation_id` matches this row |
 | `running_background_jobs` | number of this conversation's background jobs still running |
 | `subagents_working` | number of subagents, at any depth, that are working or have a running background job, counted in the same read as the row's `working`. Lets clients listing only top-level rows show a conversation busy while its own turn has ended; the patch stream updates it as subagents start and stop. Absent from older servers |
-| `preview`, `preview_updated_at` | the start (300 chars) of the agent's latest reply to the user, and that message's time (RFC 3339): the last text block, or the trimmed `text` of a `message_user`, `send_to_thread` or `send_to_channel` call, in the newest agent message with one; with `message_user` on, text blocks don't count. Empty until there is one |
+| `preview`, `preview_updated_at` | the start (300 chars) of the agent's latest reply to the user, and that message's time (RFC 3339): the last text block, or the trimmed `text` of a `message_user` (except an `html` one), `send_to_thread` or `send_to_channel` call, in the newest agent message with one; with `message_user` on, text blocks don't count. Empty until there is one |
 | `last_attention_at` | Server timestamp for the latest qualifying reply, error or directed notice, in Unix milliseconds. Absent until one arrives. |
 
 #### Unread
@@ -621,7 +621,7 @@ Shelley pre-installs `Default` (the coding profile, initially selected) and
 work). Assistant enables `message_user`, the Slack tools (`send_to_thread`,
 `send_to_channel`, `add_reaction`), and `compact_in_place` with a
 130k-token compaction nudge, disables `llm_one_shot`, `output_html` and `output_iframe`,
-replies in plain text through `message_user`, compacts in place after 8 idle
+replies through `message_user` (in plain text to texts), compacts in place after 8 idle
 minutes and keeps the prompt cache warm until then, and turns
 notifications off. Both profiles use the
 server's default model. Profiles can be edited; a non-default

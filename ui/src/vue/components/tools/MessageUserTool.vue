@@ -71,7 +71,10 @@
   </div>
 
   <div v-else class="message message-agent-chat" data-testid="message-user-bubble">
-    <div class="message-content message-agent-chat-bubble">
+    <div
+      class="message-content message-agent-chat-bubble"
+      :class="{ 'message-agent-chat-bubble--wide': text && format === 'html' }"
+    >
       <button
         v-if="display.target_excerpt"
         type="button"
@@ -87,13 +90,31 @@
       >
         {{ display.target_excerpt }}
       </button>
-      <div
-        v-if="text"
-        class="message-agent-chat-text whitespace-pre-wrap"
-        data-testid="message-user-text"
-      >
-        <InlineText :text="text" rewrite-localhost-links />
-      </div>
+      <template v-if="text">
+        <McpAppFrame
+          v-if="format === 'html'"
+          :html="pageHtml"
+          title="Message"
+          sandbox="allow-scripts allow-forms allow-downloads"
+          allow="clipboard-write"
+          :options="pageOptions"
+          data-testid="message-user-html"
+        />
+        <MarkdownContent
+          v-else-if="format === 'markdown'"
+          class="message-agent-chat-text"
+          data-testid="message-user-text"
+          :text="text"
+          rewrite-localhost-links
+        />
+        <div
+          v-else
+          class="message-agent-chat-text whitespace-pre-wrap"
+          data-testid="message-user-text"
+        >
+          <InlineText :text="text" rewrite-localhost-links />
+        </div>
+      </template>
       <div v-if="attachments.length" class="message-user-attachments">
         <template v-for="a in attachments" :key="a.path">
           <a
@@ -139,7 +160,11 @@ import {
 } from "../../../utils/conversationView";
 import { messageUserContextKey } from "../messageUserContext";
 import InlineText from "../InlineText.vue";
+import MarkdownContent from "../MarkdownContent.vue";
+import McpAppFrame from "../McpAppFrame.vue";
 import ToolChevron from "./ToolChevron.vue";
+import { APP_BRIDGE_SOURCE } from "../../../appBridge/source";
+import { prependToPage } from "../../../services/mcpAppHost";
 
 const props = defineProps<{
   toolInput?: unknown;
@@ -148,6 +173,8 @@ const props = defineProps<{
   hasError?: boolean;
   display?: unknown;
   resultMessageId?: string;
+  toolUseId?: string;
+  conversationId?: string;
 }>();
 
 const isExpanded = ref(false);
@@ -156,6 +183,17 @@ const brokenImages = reactive(new Set<string>());
 const input = computed(() => messageUserInput(props.toolInput));
 const display = computed(() => messageUserDisplay(props.display));
 const text = computed(() => input.value.text?.trim() || "");
+const format = computed(() => input.value.format || "text");
+// An html message is a view, as output_html's are (OutputIframeTool.vue).
+const pageHtml = computed(() =>
+  prependToPage(text.value, `<script data-app-bridge>${APP_BRIDGE_SOURCE}<\/script>`),
+);
+const pageOptions = computed(() => ({
+  source: "message_user",
+  key: props.toolUseId ?? "",
+  conversationId: props.conversationId ?? "",
+  sandbox: { permissions: { clipboardWrite: {} }, csp: {} },
+}));
 const reaction = computed(() => input.value.reaction || "");
 const attachments = computed(() => display.value.attachments || []);
 const delivered = computed(() =>

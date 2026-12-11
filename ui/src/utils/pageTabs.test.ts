@@ -6,13 +6,18 @@ import { MAX_PAGE_TABS, frameURL, pageLinks, pageTabs, type PageLink } from "./p
 const agent = (...content: object[]): Message =>
   ({ type: "agent", llm_data: JSON.stringify({ Role: 1, Content: content }) }) as Message;
 
-test("pageLinks finds declared and mentioned links in text and message_user", () => {
+test("pageLinks finds declared and mentioned links in text and message_user, not html pages", () => {
   const messages = [
     agent({ Type: 2, Text: 'See [Draft](https://hub.exe.dev/d/1 "tab") and https://x.dev/a.' }),
     agent({
       Type: 5,
       ToolName: "message_user",
       ToolInput: { text: '[Site](https://vm.exe.xyz:3000/ "tab")' },
+    }),
+    agent({
+      Type: 5,
+      ToolName: "message_user",
+      ToolInput: { text: '<script src="https://cdn.dev/c.js"></script>', format: "html" },
     }),
     agent({ Type: 5, ToolName: "bash", ToolInput: { command: '[No](https://no.dev/ "tab")' } }),
     {

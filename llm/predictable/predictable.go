@@ -1513,7 +1513,7 @@ func (s *Service) makeToolSmorgasbordResponse(inputTokens uint64) *llm.Response 
 		ID:        fmt.Sprintf("tool_message_user_%d", (baseNano+20)%1000),
 		Type:      llm.ContentTypeToolUse,
 		ToolName:  "message_user",
-		ToolInput: json.RawMessage(`{"text":"On it.","reply_to":2,"reaction":"👍"}`),
+		ToolInput: json.RawMessage(`{"text":"On it: **building** now.","format":"markdown","reply_to":2,"reaction":"👍"}`),
 	})
 
 	// Slack tools

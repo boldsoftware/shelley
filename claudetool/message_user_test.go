@@ -80,9 +80,12 @@ func TestMessageUserSendsChatAttachments(t *testing.T) {
 	}
 }
 
-func (c *fakeChat) Send(_ context.Context, text string, attachments []MessageUserAttachment, target UserMessage) error {
+func (c *fakeChat) Send(_ context.Context, text, format string, attachments []MessageUserAttachment, target UserMessage) error {
 	if c.sendErr != nil {
 		return c.sendErr
+	}
+	if format != FormatText {
+		text = format + ":" + text
 	}
 	c.sent = append(c.sent, "send "+text+" reply-to "+target.ExternalID)
 	c.attachments = append(c.attachments, attachments...)
@@ -96,6 +99,8 @@ func (c *fakeChat) React(_ context.Context, target UserMessage, emoji string) er
 	c.sent = append(c.sent, "react "+emoji+" "+target.ExternalID)
 	return nil
 }
+
+func (*fakeChat) Description() string { return "Texted from the phone." }
 
 type oneMessage struct{ UserMessage }
 
@@ -127,6 +132,30 @@ func TestMessageUserStripsChatCitations(t *testing.T) {
 				t.Fatalf("sent %q, want %q", chat.sent, want)
 			}
 		})
+	}
+}
+
+// The chat gets each message's format, text if the agent named none; an
+// unknown format reaches no chat.
+func TestMessageUserFormat(t *testing.T) {
+	chat := &fakeChat{}
+	for _, in := range []MessageUserInput{
+		{Text: "plain"},
+		{Text: "plain", Format: FormatText},
+		{Text: "**bold**", Format: FormatMarkdown},
+		{Text: "<p>hi</p>", Format: FormatHTML},
+	} {
+		if out := runMessageUser(t.Context(), noMessages{}, chat, t.TempDir(), in); out.Error != nil {
+			t.Fatalf("%+v: %v", in, out.Error)
+		}
+	}
+	want := []string{"send plain reply-to ", "send plain reply-to ", "send markdown:**bold** reply-to ", "send html:<p>hi</p> reply-to "}
+	if !slices.Equal(chat.sent, want) {
+		t.Fatalf("sent %q, want %q", chat.sent, want)
+	}
+	out := runMessageUser(t.Context(), noMessages{}, chat, t.TempDir(), MessageUserInput{Text: "hi", Format: "rtf"})
+	if out.Error == nil || out.Display != nil || len(chat.sent) != len(want) {
+		t.Fatalf("unknown format: %+v, sent %q", out, chat.sent)
 	}
 }
 
@@ -211,7 +240,7 @@ func TestMessageUserSendsToChat(t *testing.T) {
 		t.Fatalf("‼️: %v, sent %q", out.Error, chat.sent)
 	}
 	tool := MessageUserTool(finder, chat, NewMutableWorkingDir(t.TempDir()))
-	if !strings.Contains(tool.Description, "phone") || !strings.Contains(tool.Description, "Attach local") {
+	if !strings.Contains(tool.Description, "Texted from the phone.") || strings.Contains(tool.Description, "Attach files by path.") {
 		t.Fatalf("description for a chat: %s", tool.Description)
 	}
 	if MessageUserTool(finder, nil, NewMutableWorkingDir(t.TempDir())).Description != messageUserDescription {
