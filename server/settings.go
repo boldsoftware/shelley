@@ -545,6 +545,7 @@ func (cm *ConversationManager) ApplySettings(ctx context.Context, models []Model
 	ctx = context.WithoutCancel(ctx)
 	marker, regenerate, reload := settingsMarker(opts, from, to, models)
 	reload = reload || to.ToolsDefaultOff != from.ToolsDefaultOff
+	reload = reload || (cm.role == roleTopLevel && from.Profile != to.Profile)
 	if marker != nil {
 		marker.Previous = &from
 	}
@@ -636,6 +637,13 @@ func (cm *ConversationManager) ApplySettings(ctx context.Context, models []Model
 			if stored, recordErr = cm.storeSystemPrompt(ctx, prompt); recordErr != nil {
 				return nil
 			}
+		} else if cm.server != nil && cm.role == roleTopLevel && from.Profile != to.Profile {
+			next := opts
+			to.applyTo(&next)
+			recordErr = cm.refreshProfilePromptExecutables(ctx, next)
+			if recordErr != nil {
+				return nil
+			}
 		}
 		recordErr = cm.recordSettingsChange(ctx, stored, marker)
 		return nil
@@ -644,6 +652,22 @@ func (cm *ConversationManager) ApplySettings(ctx context.Context, models []Model
 		return from, err
 	}
 	return to, recordErr
+}
+
+func (cm *ConversationManager) refreshProfilePromptExecutables(ctx context.Context, opts db.ConversationOptions) error {
+	defs, err := cm.server.profileExecutableTools(ctx, opts.Profile)
+	if err != nil {
+		return err
+	}
+	tools, err := claudetool.NewExecutableTools(permittedExecutableTools(defs, opts), cm.HostDir)
+	if err != nil {
+		return err
+	}
+	rows, err := cm.db.ListMessagesForContext(ctx, cm.conversationID)
+	if err != nil {
+		return err
+	}
+	return cm.refreshPromptExecutables(ctx, rows, tools)
 }
 
 // recordSettingsChange publishes a settings change: the new system prompt,

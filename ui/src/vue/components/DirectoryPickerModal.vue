@@ -6,7 +6,7 @@
 <template>
   <Modal
     :is-open="isOpen"
-    :title="vm ? `Select Directory on ${vm.name}` : 'Select Directory'"
+    :title="executablesOnly ? 'Select Executable' : vm ? `Select Directory on ${vm.name}` : 'Select Directory'"
     class-name="directory-picker-modal"
     @close="emit('close')"
   >
@@ -18,7 +18,7 @@
           type="text"
           v-model="inputPath"
           class="directory-picker-input"
-          placeholder="/path/to/directory"
+          :placeholder="executablesOnly ? '/path/to/executable' : '/path/to/directory'"
           @keydown="handleInputKeyDown"
         />
         <input
@@ -153,7 +153,7 @@
                 stroke-linecap="round"
                 stroke-linejoin="round"
                 :stroke-width="2"
-                d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"
+                :d="entry.is_dir ? 'M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z' : 'M8 5l7 7-7 7M15 19h4'"
               />
             </svg>
             <span class="directory-picker-entry-name">
@@ -247,7 +247,7 @@
             v-if="filteredEntries.length === 0 && !showParent && !isCreating"
             class="directory-picker-empty"
           >
-            {{ filterPrefix ? "No matching directories" : "No subdirectories" }}
+            {{ executablesOnly ? "No matching folders or executables" : filterPrefix ? "No matching directories" : "No subdirectories" }}
           </div>
         </div>
       </template>
@@ -295,6 +295,8 @@
       </template>
     </div>
 
+    <p v-if="executablesOnly">Read help runs the selected program on the Shelley host before saving. Only choose a program you trust.</p>
+
     <!-- Footer -->
     <template #footer>
       <button
@@ -320,7 +322,7 @@
       </button>
       <div class="directory-picker-footer-spacer"></div>
       <Button label="Cancel" text severity="secondary" @click="emit('close')" />
-      <Button label="Select" :disabled="loading || !!error || recentMode" @click="handleSelect" />
+      <Button :label="executablesOnly ? 'Read help' : 'Select'" :disabled="loading || !!error || recentMode || (executablesOnly && !selectedExecutable)" @click="handleSelect" />
     </template>
   </Modal>
 </template>
@@ -365,6 +367,7 @@ const props = defineProps<{
   isOpen: boolean;
   initialPath?: string;
   foldersOnly?: boolean;
+  executablesOnly?: boolean;
   /** Browse conversation conversationId's VM, named name, not this host. */
   vm?: { conversationId: string; name: string };
 }>();
@@ -409,7 +412,7 @@ async function loadDirectory(path: string): Promise<CachedDirectory> {
   const cached = cache.get(normalizedPath);
   if (cached) return cached;
 
-  const result = await api.listDirectory(path || undefined, props.vm?.conversationId);
+  const result = await api.listDirectory(path || undefined, props.vm?.conversationId, props.executablesOnly);
   if (result.error) throw new Error(result.error);
   const dirData: CachedDirectory = {
     path: result.path,
@@ -469,7 +472,7 @@ const directoryShortcuts = computed<DirectoryShortcut[]>(() => {
 const filteredEntries = computed(
   () =>
     displayDir.value?.entries.filter((entry) => {
-      if (props.foldersOnly && !entry.is_dir) return false;
+      if (props.foldersOnly && !props.executablesOnly && !entry.is_dir) return false;
       if (!filterPrefix.value) return true;
       return entry.name.toLowerCase().startsWith(filterPrefix.value.toLowerCase());
     }) || [],
@@ -485,12 +488,22 @@ const hiddenEntryCount = computed(() =>
   Math.max(0, filteredEntries.value.length - MAX_VISIBLE_ENTRIES),
 );
 
+const selectedExecutable = computed(() => {
+  if (!props.executablesOnly || !displayDir.value || inputPath.value.endsWith("/")) return false;
+  const { dirPath, prefix } = parseInputPath(inputPath.value);
+  return (dirPath || displayDir.value.path) === displayDir.value.path &&
+    displayDir.value.entries.some((entry) => !entry.is_dir && entry.name === prefix);
+});
+
 const showParent = computed(() => !!displayDir.value?.parent && displayDir.value.parent !== "");
 
 function handleEntryClick(entry: DirectoryEntry) {
   if (entry.is_dir) {
     const basePath = displayDir.value?.path || "";
     inputPath.value = basePath === "/" ? `/${entry.name}/` : `${basePath}/${entry.name}/`;
+  } else if (props.executablesOnly) {
+    const basePath = displayDir.value?.path || "";
+    inputPath.value = basePath === "/" ? `/${entry.name}` : `${basePath}/${entry.name}`;
   }
 }
 
@@ -538,11 +551,18 @@ function handleInputKeyDown(e: KeyboardEvent) {
   if (isImeComposing(e)) return;
   if (e.key === "Enter") {
     e.preventDefault();
-    handleSelect();
+    if (!props.executablesOnly) handleSelect();
   }
 }
 
 function handleSelect() {
+  if (props.executablesOnly) {
+    if (!selectedExecutable.value || loading.value || error.value || recentMode.value) return;
+    const base = displayDir.value!.path;
+    emit("select", base === "/" ? `/${filterPrefix.value}` : `${base}/${filterPrefix.value}`);
+    emit("close");
+    return;
+  }
   const { dirPath } = parseInputPath(inputPath.value);
   const selectedPath = inputPath.value.endsWith("/") ? (dirPath === "/" ? "/" : dirPath) : dirPath;
   emit("select", selectedPath || displayDir.value?.path || "");

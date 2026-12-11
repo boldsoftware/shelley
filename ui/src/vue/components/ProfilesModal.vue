@@ -62,13 +62,42 @@
             </div>
           </div>
         </ToolSettings>
+        <h3 class="advanced-settings-header profiles-section-title exec-section-title">Executable tools</h3>
+        <p class="profiles-hint">
+          These programs run on the Shelley host, even in VM conversations.
+        </p>
+        <div v-for="tool in executableTools" :key="tool.name" class="tool-override-row">
+          <div class="tool-override-info">
+            <span class="tool-override-name">{{ tool.name }}</span
+            ><span class="tool-override-summary">{{ tool.unavailable ? "Unavailable" : tool.hint }}</span>
+          </div>
+          <div class="tool-override-choices" role="radiogroup" :aria-label="tool.name">
+            <button
+              v-for="on in [true, false]"
+              :key="String(on)"
+              type="button"
+              role="radio"
+              :aria-checked="draft.enabledExecutableTools.includes(tool.name) === on"
+              :disabled="on && tool.unavailable"
+              :class="[
+                'tool-override-choice',
+                { active: draft.enabledExecutableTools.includes(tool.name) === on },
+              ]"
+              @click="setExecutable(tool.name, on)"
+            >
+              {{ on ? "On" : "Off" }}
+            </button>
+          </div>
+        </div>
       </section>
       <section class="profiles-section">
         <h3 class="advanced-settings-header profiles-section-title">Behavior</h3>
         <div class="profiles-row">
           <div class="profiles-row-text">
             <label for="profiles-idle">Compact when idle</label>
-            <span class="profiles-hint">Once, after this long idle. Needs auto compaction. 0 = off.</span>
+            <span class="profiles-hint"
+              >Once, after this long idle. Needs auto compaction. 0 = off.</span
+            >
           </div>
           <span class="profiles-num">
             <input
@@ -256,7 +285,7 @@ import Modal from "./Modal.vue";
 import ModelPicker from "./ModelPicker.vue";
 import SystemPromptEditor from "./SystemPromptEditor.vue";
 
-import { profilesApi } from "../../services/api";
+import { ApiError, executableToolsApi, profilesApi } from "../../services/api";
 import { settingsOf, toolOn, useProfiles } from "../composables/profiles";
 import { prettyModelLabels } from "../../utils/modelNames";
 import ToolSettings from "./ToolSettings.vue";
@@ -267,6 +296,7 @@ import type { Model, Profile, Settings, TemplateProblem } from "../../types";
 
 const props = defineProps<{
   isOpen: boolean;
+  initialProfile?: string;
   models: Model[];
   tools: { name: string; summary: string; default_on: boolean }[];
   /** The profile the settings in effect came from. */
@@ -282,7 +312,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ (e: "close"): void }>();
 
-type Draft = { isNew: boolean; name: string; settings: Settings; voicePrompt: string };
+type Draft = { isNew: boolean; name: string; settings: Settings; voicePrompt: string; enabledExecutableTools: string[]; baseExecutableTools: string[]; registryRevision?: string };
 
 // The server's limit, in characters.
 const VOICE_PROMPT_MAX = 4000;
@@ -292,6 +322,7 @@ const pending = ref<{ name: string; action: "delete" | "restore" } | null>(null)
 const error = ref("");
 const busy = ref(false);
 const draft = ref<Draft | null>(null);
+const grantConflict = ref(false);
 // A project's conversation neither leaves its project's profile nor joins another.
 const currentIsProject = computed(
   () => !!profiles.value.find((p) => p.name === props.current)?.project,
@@ -304,9 +335,11 @@ const labels = computed(() => prettyModelLabels(props.models));
 const title = computed(() =>
   !draft.value ? "Profiles" : draft.value.isNew ? "New profile" : `Profile: ${draft.value.name}`,
 );
+const executableTools = ref<{ name: string; hint?: string; unavailable: boolean }[]>([]);
 const canSave = computed(
   () =>
     !!draft.value &&
+    !grantConflict.value &&
     !promptProblem.value &&
     !generating.value &&
     Number.isInteger(draft.value.settings.idle_compaction_minutes) &&
@@ -320,18 +353,32 @@ const canSave = computed(
 
 watch(
   () => props.isOpen,
-  (open) => {
+  async (open, _, onCleanup) => {
     pending.value = null;
     if (!open) return;
     error.value = "";
     draft.value = null;
 
-    reloadProfiles().catch((err) => (error.value = String(err)));
+    const name = props.initialProfile;
+    let closed = false;
+    onCleanup(() => { closed = true; });
+    try {
+      await reloadProfiles();
+      if (!closed && name && !draft.value) {
+        const profile = profiles.value.find((p) => p.name === name);
+        if (profile) edit(profile);
+        else error.value = `Profile “${name}” no longer exists.`;
+      }
+    } catch (err) {
+      if (!closed) error.value = String(err);
+    }
   },
   { immediate: true },
 );
 watch(profiles, () => (pending.value = null));
-watch(draft, () => (error.value = ""), { deep: true });
+watch(draft, () => {
+  if (!grantConflict.value) error.value = "";
+}, { deep: true });
 
 function summarize(s: Settings): string {
   // Unset model and reasoning resolve to the server's and the model's
@@ -344,10 +391,8 @@ function summarize(s: Settings): string {
   if (s.tools_default_off) parts.push("tools default off");
   const tools = Object.entries(s.tool_overrides);
   if (tools.length) parts.push(tools.map(([name, v]) => `${name} ${v}`).join(", "));
-  if (
-    s.compact_nudge_tokens &&
-    toolOn(s.tool_overrides, COMPACT_IN_PLACE_TOOL, props.tools)
-  ) {
+
+  if (s.compact_nudge_tokens && toolOn(s.tool_overrides, COMPACT_IN_PLACE_TOOL, props.tools)) {
     parts.push(`compaction nudge ${s.compact_nudge_tokens / 1000}k`);
   }
   if (s.idle_compaction_minutes) parts.push(`idle compaction ${s.idle_compaction_minutes} min`);
@@ -366,7 +411,7 @@ async function restore(name: string) {
   if (await run(() => profilesApi.restore(name))) props.onSaved(name);
 }
 
-async function run(action: () => Promise<unknown>): Promise<boolean> {
+async function run(action: () => Promise<unknown>, grantEdit = false): Promise<boolean> {
   error.value = "";
   busy.value = true;
   try {
@@ -374,7 +419,12 @@ async function run(action: () => Promise<unknown>): Promise<boolean> {
     await reloadProfiles();
     return true;
   } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err);
+    if (err instanceof ApiError && err.status === 409 && grantEdit) {
+      grantConflict.value = true;
+      error.value = "Profile or executable tools changed. Close and reopen the editor to review your grants before saving.";
+    } else {
+      error.value = err instanceof Error ? err.message : String(err);
+    }
     return false;
   } finally {
     busy.value = false;
@@ -384,6 +434,8 @@ async function run(action: () => Promise<unknown>): Promise<boolean> {
 // Edits p, or a new profile starting from the default one's settings.
 function edit(p: Profile | null) {
   pending.value = null;
+  grantConflict.value = false;
+  executableTools.value = [];
   const from = p ?? profiles.value.find((candidate) => candidate.default);
   const settings = from ? settingsOf(from) : settingsOf(emptySettings());
 
@@ -393,7 +445,30 @@ function edit(p: Profile | null) {
     name: p?.name ?? "",
     settings: { ...settings, tool_overrides: { ...settings.tool_overrides } },
     voicePrompt: p?.voice_prompt ?? "",
+    enabledExecutableTools: [...(p?.enabled_executable_tools ?? [])],
+    baseExecutableTools: [...(p?.enabled_executable_tools ?? [])],
   };
+  const opened = draft.value;
+  executableToolsApi.list().then(({ tools, revision, unavailable }) => {
+    if (draft.value !== opened || !props.isOpen) return;
+    const available = tools.filter((tool) => !Object.prototype.hasOwnProperty.call(unavailable ?? {}, tool.name));
+    const availableNames = new Set(available.map((tool) => tool.name));
+    executableTools.value = [
+      ...available.map(({ name, hint }) => ({ name, hint, unavailable: false })),
+      ...opened.baseExecutableTools
+        .filter((name) => !availableNames.has(name))
+        .map((name) => ({ name, unavailable: true })),
+    ];
+    opened.registryRevision = revision;
+  }).catch((err) => {
+    if (draft.value === opened && props.isOpen) error.value = `Could not load executable tools: ${err}`;
+  });
+}
+
+function setExecutable(name: string, on: boolean) {
+  const d = draft.value!;
+  d.enabledExecutableTools = d.enabledExecutableTools.filter((n) => n !== name);
+  if (on) d.enabledExecutableTools.push(name);
 }
 
 function emptySettings(): Settings {
@@ -448,10 +523,15 @@ async function save() {
   const d = draft.value!;
   const name = d.name.trim();
   const voicePrompt = d.voicePrompt.trim();
+  const grantsChanged = d.isNew
+    ? d.enabledExecutableTools.length > 0
+    : d.enabledExecutableTools.length !== d.baseExecutableTools.length ||
+      d.enabledExecutableTools.some((name) => !d.baseExecutableTools.includes(name));
   const saved = await run(() =>
     d.isNew
-      ? profilesApi.create(name, d.settings, voicePrompt)
-      : profilesApi.update(name, d.settings, voicePrompt),
+      ? profilesApi.create(name, d.settings, voicePrompt, grantsChanged ? d.enabledExecutableTools : undefined, grantsChanged ? d.registryRevision : undefined)
+      : profilesApi.update(name, d.settings, voicePrompt, grantsChanged ? d.enabledExecutableTools : undefined, grantsChanged ? d.registryRevision : undefined, grantsChanged ? d.baseExecutableTools : undefined),
+    grantsChanged,
   );
   if (!saved) return;
   // Unless another edit has begun meanwhile.
@@ -461,5 +541,10 @@ async function save() {
 </script>
 
 <style scoped>
-.profiles-section-title small { font-weight: normal; }
+.exec-section-title {
+  margin-top: 1.25rem;
+}
+.profiles-section-title small {
+  font-weight: normal;
+}
 </style>

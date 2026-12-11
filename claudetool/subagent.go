@@ -29,6 +29,7 @@ type SubagentProfile struct {
 	Name, Snippet, ModelID string
 	ToolOverrides          map[string]string
 	ToolsDefaultOff        bool
+	ExecutableToolNames    []string
 }
 
 type subagentDispatchKey struct{}
@@ -151,6 +152,7 @@ out shared material. Have subagents read primary sources directly.`
 						names = append(names, name)
 					}
 				}
+				names = append(names, p.ExecutableToolNames...)
 				desc += "\n  - Tools available: " + strings.Join(append(names, "message_parent"), ", ")
 			}
 		}

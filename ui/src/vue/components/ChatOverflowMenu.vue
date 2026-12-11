@@ -170,6 +170,7 @@
         <i class="pi pi-server chat-menu-icon" aria-hidden="true" />
         {{ t("mcpServers") }}
       </button>
+
       <!-- Drag it to the bookmarks bar, or click for the modal. -->
       <a
         class="overflow-menu-item"
@@ -418,6 +419,7 @@ const emit = defineEmits<{
   (e: "edit-agents-md"): void;
   (e: "edit-file"): void;
   (e: "open-mcp-servers"): void;
+
   (e: "check-version"): void;
 }>();
 

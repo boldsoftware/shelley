@@ -99,6 +99,7 @@
           @edit-agents-md="showAgentsMdEditor = true"
           @edit-file="props.onOpenFileFinder?.()"
           @open-mcp-servers="props.onOpenMcpServersModal?.()"
+
           @check-version="openVersionModal"
         >
           <template v-if="isMobile" #models="{ hide }">
@@ -179,7 +180,6 @@
         </ChatOverflowMenu>
       </div>
     </div>
-
 
     <ProjectHeader
       :conversation-id="conversationId"
@@ -313,13 +313,17 @@
                   :key="sp?.key ?? block.modelBar.key"
                   :message="sp?.message"
                 >
-                <span v-if="index === 0 && conversationOptions.subagent_profile && conversationOptions.subagent_profile !== 'Default'" class="generation-context-item">
-                  <span class="generation-context-icon" aria-hidden="true">⚡</span>
-                  <span class="generation-context-copy">
-                    <span class="generation-context-label">Profile:</span>
-                    <span class="msg-modelchange-chip msg-modelchange-to">+{{ conversationOptions.subagent_profile }}</span>
+                <template v-if="index === 0 && conversationOptions.subagent_profile && conversationOptions.subagent_profile !== 'Default'" #profile>
+                  <span class="generation-context-item">
+                    <span class="generation-context-icon" aria-hidden="true">⚡</span>
+                    <span class="generation-context-copy">
+                      <span class="generation-context-label">Profile:</span>
+                      <button type="button" class="msg-modelchange-chip msg-modelchange-to profile-context-chip" @click="editProfiles(conversationOptions.subagent_profile)">
+                        +{{ conversationOptions.subagent_profile }}
+                      </button>
+                    </span>
                   </span>
-                </span>
+                </template>
                 <ModelBar
                   v-if="index === 0"
                   :key="block.modelBar.key"
@@ -805,6 +809,7 @@
     />
     <ProfilesModal
       :is-open="showProfilesModal"
+      :initial-profile="profileToEdit"
       :models="models"
       :tools="availableTools"
       :current="settingsInEffect.profile"
@@ -1266,6 +1271,7 @@ const props = withDefaults(
     cwdSyncTrigger?: number;
     onOpenModelsModal?: (mode?: "manage" | "add") => void;
     onOpenMcpServersModal?: () => void;
+
     onOpenFileFinder?: () => void;
     onOpenCommandPalette?: () => void;
     ephemeralTerminals: EphemeralTerminal[];
@@ -2049,7 +2055,9 @@ const streamingText = ref("");
 const streamingThinking = ref("");
 const showToolsModal = ref(false);
 const showProfilesModal = ref(false);
-function editProfiles() {
+const profileToEdit = ref<string>();
+function editProfiles(name?: string) {
+  profileToEdit.value = name;
   showProfilesModal.value = true;
 }
 const availableTools = ref<Array<{ name: string; summary: string; default_on: boolean }>>([]);
@@ -2674,7 +2682,12 @@ const knob = computed<SettingsKnob>(() => {
       availableTools.value,
     ).filter((c) => !(c.kind === "tool" && c.name === COMPACT_IN_PLACE_TOOL) && c.kind !== "nudge"),
     autoCompaction: {
-      on: toolOn(settings.tool_overrides, COMPACT_IN_PLACE_TOOL, availableTools.value, conversationNoTools.value),
+      on: toolOn(
+        settings.tool_overrides,
+        COMPACT_IN_PLACE_TOOL,
+        availableTools.value,
+        conversationNoTools.value,
+      ),
       nudge: settings.compact_nudge_tokens || DEFAULT_COMPACT_NUDGE_TOKENS,
       needed: settings.idle_compaction_minutes > 0,
     },
@@ -2682,7 +2695,12 @@ const knob = computed<SettingsKnob>(() => {
     // explicit "on" stays.
     setAutoCompaction: (on) =>
       changeToolSettings((s) =>
-        toolOn(s.tool_overrides, COMPACT_IN_PLACE_TOOL, availableTools.value, conversationNoTools.value) === on
+        toolOn(
+          s.tool_overrides,
+          COMPACT_IN_PLACE_TOOL,
+          availableTools.value,
+          conversationNoTools.value,
+        ) === on
           ? null
           : {
               tool_overrides: withTool(
@@ -7340,7 +7358,6 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-
 .rename-suggest {
   margin-right: auto;
 }

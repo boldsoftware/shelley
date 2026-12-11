@@ -12147,6 +12147,24 @@ kbd {
   display: contents;
 }
 
+.system-prompt-profile {
+  padding: 0.4rem 2.75rem 0 0.75rem;
+}
+
+.profile-context-chip {
+  cursor: pointer;
+}
+
+.profile-context-chip:hover {
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-tertiary));
+  text-decoration: underline;
+}
+
+.profile-context-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .system-prompt-header {
   grid-column: 2;
   background: transparent;

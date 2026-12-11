@@ -1,5 +1,6 @@
 <!-- Collapsible model-context metadata with expandable skill and tool cards. -->
 <template>
+  <div v-if="$slots.profile" class="system-prompt-profile"><slot name="profile" /></div>
   <div v-if="systemPromptText" class="system-prompt-view">
     <button
       type="button"
@@ -13,7 +14,7 @@
       <span class="generation-context-copy">
         <span class="generation-context-label">System Prompt:</span>
         <span class="generation-context-value">
-          {{ countLabel(tools.length, "tool") }}, {{ countLabel(skills.length, "skill") }}
+          {{ summary }}
         </span>
       </span>
       </span>
@@ -101,17 +102,17 @@
         </div>
       </section>
 
-      <section v-if="tools.length > 0" class="system-prompt-section system-prompt-tools">
-        <h3 class="system-prompt-section-label">🔧 Tools ({{ tools.length }})</h3>
+      <section v-for="group in toolGroups" :key="group.label" class="system-prompt-section system-prompt-tools">
+        <h3 class="system-prompt-section-label">{{ group.label }} ({{ group.tools.length }})</h3>
         <div class="system-prompt-card-grid">
           <ToolDescriptionCard
-            v-for="tool in tools"
+            v-for="tool in group.tools"
             :key="tool.name"
             v-model:expanded="expandedCards[cardKey('tool', tool.name)]"
             :name="tool.name"
             :description="tool.description"
             :preview="toolPreview(tool)"
-            :parameters="tool.parameters"
+            :parameters="tool.origin === 'Executable' ? undefined : tool.parameters"
           >
             <dl class="system-prompt-card-metadata">
               <div v-if="tool.source_path || tool.origin" class="system-prompt-card-meta-row">
@@ -216,4 +217,15 @@ const skills = computed(() =>
   extractSystemPromptSkills(systemPromptText.value, displayData.value.skills ?? []),
 );
 const tools = computed(() => displayData.value.tools ?? []);
+const normalTools = computed(() => tools.value.filter((tool) => tool.origin !== "Executable"));
+const executables = computed(() => tools.value.filter((tool) => tool.origin === "Executable"));
+const toolGroups = computed(() => [
+  { label: "🔧 Tools", tools: normalTools.value },
+  { label: "▸ Executables", tools: executables.value },
+].filter((group) => group.tools.length));
+const summary = computed(() => [
+  countLabel(normalTools.value.length, "tool"),
+  ...(executables.value.length ? [countLabel(executables.value.length, "executable")] : []),
+  countLabel(skills.value.length, "skill"),
+].join(", "));
 </script>

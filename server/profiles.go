@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
 )
@@ -33,14 +34,16 @@ type Profile struct {
 	// VoicePrompt is how the profile's voice calls speak; "" means no
 	// persona. It belongs to the profile, not its Settings: conversations
 	// don't copy it, and a call reads the current one.
-	VoicePrompt string `json:"voice_prompt"`
+	VoicePrompt            string   `json:"voice_prompt"`
+	EnabledExecutableTools []string `json:"enabled_executable_tools"`
 }
 
 // storedProfile is a profile's settings column: its Settings and voice prompt.
 type storedProfile struct {
 	Settings
-	VoicePrompt  string   `json:"voice_prompt,omitempty"`
-	AutoToolPins []string `json:"auto_tool_pins,omitempty"`
+	VoicePrompt            string   `json:"voice_prompt,omitempty"`
+	AutoToolPins           []string `json:"auto_tool_pins,omitempty"`
+	EnabledExecutableTools []string `json:"enabled_executable_tools,omitempty"`
 }
 
 const maxVoicePromptRunes = 4000
@@ -54,9 +57,14 @@ func voicePromptProblem(prompt string) string {
 }
 
 func (s *Server) registerProfileRoutes(api *http.ServeMux) {
+	api.HandleFunc("GET /api/executable-tools", s.handleGetExecutableTools)
+	api.HandleFunc("PUT /api/executable-tools", s.handlePutExecutableTools)
+	api.HandleFunc("POST /api/executable-tools/help", s.handleExecutableHelp)
+	api.HandleFunc("POST /api/executable-tools/refresh", s.handleRefreshExecutableTool)
 	api.HandleFunc("GET /api/profiles", s.handleListProfiles)
 	api.HandleFunc("POST /api/profiles", s.handleCreateProfile)
 	api.HandleFunc("PUT /api/profiles/{name}", s.handleUpdateProfile)
+	api.HandleFunc("PUT /api/profiles/{name}/executable-tools", s.handleSetProfileExecutableTool)
 	api.HandleFunc("POST /api/profiles/voice-prompt/generate", s.handleGenerateVoicePrompt)
 	api.HandleFunc("POST /api/profiles/{name}/default", s.handleSetDefaultProfile)
 	api.HandleFunc("POST /api/profiles/{name}/restore", s.handleRestoreProfile)
@@ -77,6 +85,10 @@ func profileFromRow(row generated.Profile) (Profile, error) {
 	stored.ToolOverrides = orEmpty(stored.ToolOverrides)
 	p.Settings = stored.Settings
 	p.VoicePrompt = stored.VoicePrompt
+	p.EnabledExecutableTools = stored.EnabledExecutableTools
+	if p.EnabledExecutableTools == nil {
+		p.EnabledExecutableTools = []string{}
+	}
 	return p, nil
 }
 
@@ -90,6 +102,46 @@ func (s *Server) getProfile(ctx context.Context, name string) (Profile, error) {
 		return Profile{}, err
 	}
 	return profileFromRow(row)
+}
+
+func (s *Server) profileExecutableTools(ctx context.Context, name string) ([]claudetool.ExecutableTool, error) {
+	if name == "" {
+		return nil, nil
+	}
+	return s.db.QueriesRes(ctx, func(q *generated.Queries) ([]claudetool.ExecutableTool, error) {
+		row, err := q.GetProfile(ctx, name)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		p, err := profileFromRow(row)
+		if err != nil || len(p.EnabledExecutableTools) == 0 {
+			return nil, err
+		}
+		defs, err := readExecutableRegistry(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		return availableExecutableGrants(defs, p.EnabledExecutableTools), nil
+	})
+}
+
+func availableExecutableGrants(defs []claudetool.ExecutableTool, names []string) []claudetool.ExecutableTool {
+	var grants []claudetool.ExecutableTool
+	for _, d := range defs {
+		if slices.Contains(names, d.Name) && executableToolProblem(d) == "" {
+			grants = append(grants, d)
+		}
+	}
+	return grants
+}
+
+func permittedExecutableTools(defs []claudetool.ExecutableTool, opts db.ConversationOptions) []claudetool.ExecutableTool {
+	return slices.DeleteFunc(defs, func(tool claudetool.ExecutableTool) bool {
+		return !claudetool.IsToolEnabled(tool.Name, opts.ToolOverrides, opts.DisableAllTools)
+	})
 }
 
 func (s *Server) getDefaultProfile(ctx context.Context) (Profile, error) {
@@ -173,8 +225,8 @@ func (e profileEcho) problem(p Profile) string {
 	)
 }
 
-func encodeProfile(st Settings, voicePrompt string) string {
-	b, err := json.Marshal(storedProfile{Settings: st, VoicePrompt: voicePrompt})
+func encodeProfile(st Settings, voicePrompt string, tools []string) string {
+	b, err := json.Marshal(storedProfile{Settings: st, VoicePrompt: voicePrompt, EnabledExecutableTools: tools})
 	if err != nil {
 		panic(err) // Settings always marshals.
 	}
@@ -188,7 +240,9 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 		profileEcho
 		Settings
-		VoicePrompt string `json:"voice_prompt"`
+		VoicePrompt                string   `json:"voice_prompt"`
+		EnabledExecutableTools     []string `json:"enabled_executable_tools"`
+		ExecutableRegistryRevision string   `json:"executable_registry_revision"`
 	}
 	if !decodeStrict(w, r, &body) {
 		return
@@ -210,9 +264,22 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	var row generated.Profile
 	err := s.db.QueriesTx(r.Context(), func(q *generated.Queries) (err error) {
-		row, err = q.CreateProfile(r.Context(), generated.CreateProfileParams{Name: body.Name, Settings: encodeProfile(body.Settings, body.VoicePrompt)})
+		if len(body.EnabledExecutableTools) > 0 {
+			if err := s.validateExecutableGrants(r.Context(), q, body.EnabledExecutableTools, nil, body.ExecutableRegistryRevision); err != nil {
+				return err
+			}
+		}
+		row, err = q.CreateProfile(r.Context(), generated.CreateProfileParams{Name: body.Name, Settings: encodeProfile(body.Settings, body.VoicePrompt, body.EnabledExecutableTools)})
 		return err
 	})
+	if errors.Is(err, errExecutableRegistryConflict) {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	if errors.Is(err, errExecutableGrant) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, fmt.Sprintf("profile %q already exists", body.Name), http.StatusConflict)
 		return
@@ -236,68 +303,90 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		profileEcho
 		Settings
-		ToolsDefaultOff *bool   `json:"tools_default_off"`
-		VoicePrompt     *string `json:"voice_prompt"`
+		ToolsDefaultOff            *bool     `json:"tools_default_off"`
+		VoicePrompt                *string   `json:"voice_prompt"`
+		EnabledExecutableTools     *[]string `json:"enabled_executable_tools"`
+		BaseExecutableTools        *[]string `json:"base_executable_tools"`
+		ExecutableRegistryRevision string    `json:"executable_registry_revision"`
 	}
 	if !decodeStrict(w, r, &body) {
 		return
 	}
+	ctx := r.Context()
 	name := r.PathValue("name")
-	st := body.Settings
-	existing, err := s.getProfile(r.Context(), name)
-	if errors.Is(err, sql.ErrNoRows) {
-		http.Error(w, fmt.Sprintf("profile %q not found", name), http.StatusNotFound)
-		return
-	}
-	if err != nil {
-		s.internalError(w, "Failed to load profile", err)
-		return
-	}
-	if body.Project != nil {
-		_, err := s.db.GetProject(r.Context(), name)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			s.internalError(w, "Failed to load project", err)
-			return
+	var updated Profile
+	var problem string
+	err := s.db.QueriesTx(ctx, func(q *generated.Queries) error {
+		row, err := q.GetProfile(ctx, name)
+		if err != nil {
+			return err
 		}
-		existing.Project = err == nil
-	}
-	if msg := body.problem(existing); msg != "" {
-		http.Error(w, msg, http.StatusBadRequest)
-		return
-	}
-	voicePrompt := existing.VoicePrompt
-	if body.VoicePrompt != nil {
-		voicePrompt = strings.TrimSpace(*body.VoicePrompt)
-	}
-	st.ToolsDefaultOff = existing.ToolsDefaultOff
-	if body.ToolsDefaultOff != nil {
-		st.ToolsDefaultOff = *body.ToolsDefaultOff
-	}
-	if body.ToolsDefaultOff != nil && st.ToolOverrides == nil && (st.ToolsDefaultOff != existing.ToolsDefaultOff || body.Settings.equal(Settings{})) {
-		st.ToolOverrides = existing.ToolOverrides
-	}
-	if msg := cmp.Or(voicePromptProblem(voicePrompt), st.validate(s.getModelList(), st.Model != existing.Model)); msg != "" {
-		http.Error(w, msg, http.StatusBadRequest)
-		return
-	}
-	if existing.Settings.equal(st) && existing.VoicePrompt == voicePrompt {
-		writeJSON(w, http.StatusOK, existing)
-		return
-	}
-	var row generated.Profile
-	err = s.db.QueriesTx(r.Context(), func(q *generated.Queries) (err error) {
-		row, err = q.UpdateProfile(r.Context(), generated.UpdateProfileParams{Name: name, Settings: encodeProfile(st, voicePrompt)})
+		existing, err := profileFromRow(row)
+		if err != nil {
+			return err
+		}
+		if body.Project != nil {
+			_, err := q.GetProject(ctx, name)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			existing.Project = err == nil
+		}
+		if problem = body.problem(existing); problem != "" {
+			return nil
+		}
+		tools := existing.EnabledExecutableTools
+		if body.EnabledExecutableTools != nil && (body.BaseExecutableTools != nil || !slices.Equal(*body.EnabledExecutableTools, tools)) {
+			if body.BaseExecutableTools == nil || !slices.Equal(*body.BaseExecutableTools, tools) {
+				return errExecutableRegistryConflict
+			}
+			tools = *body.EnabledExecutableTools
+			if err := s.validateExecutableGrants(ctx, q, tools, existing.EnabledExecutableTools, body.ExecutableRegistryRevision); err != nil {
+				return err
+			}
+		}
+		voicePrompt := existing.VoicePrompt
+		if body.VoicePrompt != nil {
+			voicePrompt = strings.TrimSpace(*body.VoicePrompt)
+		}
+		st := body.Settings
+		st.ToolsDefaultOff = existing.ToolsDefaultOff
+		if body.ToolsDefaultOff != nil {
+			st.ToolsDefaultOff = *body.ToolsDefaultOff
+		}
+		if body.ToolsDefaultOff != nil && st.ToolOverrides == nil && (st.ToolsDefaultOff != existing.ToolsDefaultOff || body.Settings.equal(Settings{})) {
+			st.ToolOverrides = existing.ToolOverrides
+		}
+		if problem = cmp.Or(voicePromptProblem(voicePrompt), st.validate(s.getModelList(), st.Model != existing.Model)); problem != "" {
+			return nil
+		}
+		if existing.Settings.equal(st) && existing.VoicePrompt == voicePrompt && slices.Equal(existing.EnabledExecutableTools, tools) {
+			updated = existing
+			return nil
+		}
+		row, err = q.UpdateProfile(ctx, generated.UpdateProfileParams{Name: name, Settings: encodeProfile(st, voicePrompt, tools)})
+		if err != nil {
+			return err
+		}
+		updated, err = profileFromRow(row)
 		return err
 	})
+	if problem != "" {
+		http.Error(w, problem, http.StatusBadRequest)
+		return
+	}
+	if errors.Is(err, errExecutableRegistryConflict) {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	if errors.Is(err, errExecutableGrant) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, fmt.Sprintf("profile %q not found", name), http.StatusNotFound)
 		return
 	}
-	if err != nil {
-		s.internalError(w, "Failed to update profile", err)
-		return
-	}
-	updated, err := profileFromRow(row)
 	if err != nil {
 		s.internalError(w, "Failed to update profile", err)
 		return

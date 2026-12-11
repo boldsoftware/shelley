@@ -31,7 +31,10 @@ func TestBuiltinProfilesUpgrade(t *testing.T) {
 			return err
 		}
 		_, err := q.SetDefaultProfile(t.Context(), "Writer")
-		return err
+		if err != nil {
+			return err
+		}
+		return q.SetProfileExecutableTools(t.Context(), generated.SetProfileExecutableToolsParams{Name: "Writer", Tools: `["reader"]`})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +42,8 @@ func TestBuiltinProfilesUpgrade(t *testing.T) {
 	for _, version := range []string{"v2", "v3"} {
 		settings := builtinSettings(t, writer.Settings, map[string]any{"system_prompt": version})
 		syncBuiltinVersion(t, db, map[string]string{"Writer": settings, "Default": `{"model":"` + version + `"}`})
-		if got := builtinProfile(t, db, "Writer"); got.Settings != settings || !got.IsDefault || got.UserEdited {
+		want := builtinSettings(t, settings, map[string]any{"enabled_executable_tools": []string{"reader"}})
+		if got := builtinProfile(t, db, "Writer"); builtinSettings(t, got.Settings, nil) != want || !got.IsDefault || got.UserEdited {
 			t.Fatalf("%s: Writer did not upgrade while retaining default selection: %+v", version, got)
 		}
 		if got := builtinProfile(t, db, "Default"); got.Settings != `{"model":"`+version+`"}` || got.IsDefault {

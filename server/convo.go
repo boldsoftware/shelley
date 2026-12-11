@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -54,6 +55,17 @@ func conversationRoleOf(conv generated.Conversation) conversationRole {
 		return roleWorker
 	default:
 		return roleSubagent
+	}
+}
+
+func (role conversationRole) executableProfile(opts db.ConversationOptions) string {
+	switch role {
+	case roleTopLevel:
+		return opts.Profile
+	case roleSubagent:
+		return opts.SubagentProfile
+	default:
+		return ""
 	}
 }
 
@@ -104,6 +116,7 @@ type ConversationManager struct {
 	listIntegrations    integrationLister
 	toolSet             *claudetool.ToolSet // created per-conversation when loop starts
 	turnToolConfig      claudetool.ToolSetConfig
+	turnExecutableTools []claudetool.ExecutableTool
 	profileMention      func(context.Context, string) (*Profile, error)
 	profileModelService func(string) (llm.Service, error)
 	profileTurn         bool // guarded by mu; the current turn has an override
@@ -1763,7 +1776,36 @@ func (cm *ConversationManager) finishPendingDrainPass(done chan struct{}) bool {
 // returns the service and model it followed to, or nil. It must precede the
 // lifecycle lock, which applying settings takes.
 func (cm *ConversationManager) takeProfileEdits(ctx context.Context) (llm.Service, string, error) {
-	return cm.server.followProfile(ctx, cm)
+	svc, model, err := cm.server.followProfile(ctx, cm)
+	if err != nil {
+		return svc, model, err
+	}
+	cm.mu.Lock()
+	role, running := cm.role, cm.agentWorking
+	opts := cm.conversationOptions
+	old := cm.turnExecutableTools
+	hasLoop := cm.loop != nil
+	cm.mu.Unlock()
+	if (role != roleTopLevel && role != roleSubagent) || running || !hasLoop {
+		return svc, model, nil
+	}
+	tools, err := cm.server.profileExecutableTools(ctx, role.executableProfile(opts))
+	if err != nil {
+		return nil, "", err
+	}
+	tools = permittedExecutableTools(tools, opts)
+	if !reflect.DeepEqual(old, tools) {
+		err = cm.resetLoopAfter(true, func() error {
+			if cm.IsAgentWorking() {
+				return errAgentWorking
+			}
+			return nil
+		})
+		if errors.Is(err, errAgentWorking) {
+			err = nil
+		}
+	}
+	return svc, model, err
 }
 
 // drainPendingMessagesOwned performs one drain pass. The caller owns draining.
@@ -2229,19 +2271,24 @@ func (cm *ConversationManager) systemPromptParams(prompt renderedSystemPrompt) d
 	}
 }
 
+type promptToolDesc struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Parameters  json.RawMessage `json:"parameters,omitempty"`
+	SourcePath  string          `json:"source_path,omitempty"`
+	Origin      string          `json:"origin"`
+	Type        string          `json:"type,omitempty"`
+	ServerSide  bool            `json:"server_side,omitempty"`
+}
+
+func executablePromptTool(tool *llm.Tool) promptToolDesc {
+	return promptToolDesc{Name: tool.Name, Description: tool.Description, Parameters: tool.InputSchema, Origin: "Executable"}
+}
+
 // systemPromptDisplayData builds the tool and skill metadata shown alongside a
 // persisted system prompt. Skill bodies stay out of display data; the card only
 // needs discovery metadata and the activation command.
-func systemPromptDisplayData(cfg claudetool.ToolSetConfig, promptSkills []skills.Skill) map[string]any {
-	type toolDesc struct {
-		Name        string          `json:"name"`
-		Description string          `json:"description"`
-		Parameters  json.RawMessage `json:"parameters,omitempty"`
-		SourcePath  string          `json:"source_path,omitempty"`
-		Origin      string          `json:"origin"`
-		Type        string          `json:"type,omitempty"`
-		ServerSide  bool            `json:"server_side,omitempty"`
-	}
+func systemPromptDisplayData(cfg claudetool.ToolSetConfig, promptSkills []skills.Skill, executables ...*llm.Tool) map[string]any {
 	type skillDesc struct {
 		SkillCatalogEntry
 		License       string            `json:"license,omitempty"`
@@ -2254,7 +2301,7 @@ func systemPromptDisplayData(cfg claudetool.ToolSetConfig, promptSkills []skills
 	ts := claudetool.NewToolSet(context.Background(), cfg)
 	defer ts.Cleanup()
 
-	toolDescs := make([]toolDesc, 0, len(ts.Tools()))
+	toolDescs := make([]promptToolDesc, 0, len(ts.Tools()))
 	for _, tool := range ts.Tools() {
 		var params json.RawMessage
 		if len(tool.InputSchema) > 0 && string(tool.InputSchema) != "null" {
@@ -2267,7 +2314,7 @@ func systemPromptDisplayData(cfg claudetool.ToolSetConfig, promptSkills []skills
 		} else if info, ok := claudetool.ToolInfoByName(tool.Name); ok {
 			sourcePath = info.SourcePath
 		}
-		toolDescs = append(toolDescs, toolDesc{
+		toolDescs = append(toolDescs, promptToolDesc{
 			Name:        tool.Name,
 			Description: tool.Description,
 			Parameters:  params,
@@ -2276,6 +2323,9 @@ func systemPromptDisplayData(cfg claudetool.ToolSetConfig, promptSkills []skills
 			Type:        tool.Type,
 			ServerSide:  tool.ServerSide,
 		})
+	}
+	for _, tool := range executables {
+		toolDescs = append(toolDescs, executablePromptTool(tool))
 	}
 
 	skillDescs := make([]skillDesc, 0, len(promptSkills))
@@ -2296,6 +2346,63 @@ func systemPromptDisplayData(cfg claudetool.ToolSetConfig, promptSkills []skills
 	}
 }
 
+// Refresh just the executable metadata. Grant edits don't change prompt text,
+// skills, or built-in tools.
+func (cm *ConversationManager) refreshPromptExecutables(ctx context.Context, rows []generated.Message, executables []*llm.Tool) error {
+	for i := len(rows) - 1; i >= 0; i-- {
+		row := rows[i]
+		if row.Type != string(db.MessageTypeSystem) {
+			continue
+		}
+		display := make(map[string]json.RawMessage)
+		if row.DisplayData != nil {
+			if err := json.Unmarshal([]byte(*row.DisplayData), &display); err != nil {
+				return err
+			}
+		}
+		var tools []promptToolDesc
+		if raw, ok := display["tools"]; ok {
+			if err := json.Unmarshal(raw, &tools); err != nil {
+				return err
+			}
+		}
+		next := slices.DeleteFunc(slices.Clone(tools), func(tool promptToolDesc) bool { return tool.Origin == "Executable" })
+		for _, tool := range executables {
+			next = append(next, executablePromptTool(tool))
+		}
+		if reflect.DeepEqual(next, tools) {
+			return nil
+		}
+		if display == nil {
+			display = make(map[string]json.RawMessage)
+		}
+		if next == nil {
+			next = []promptToolDesc{}
+		}
+		data, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		display["tools"] = data
+		var userData json.RawMessage
+		if row.UserData != nil {
+			userData = json.RawMessage(*row.UserData)
+		}
+		msg, err := cm.db.CreateMessage(ctx, db.CreateMessageParams{
+			ConversationID: cm.conversationID,
+			Type:           db.MessageTypeSystem,
+			LLMData:        json.RawMessage(derefString(row.LlmData)),
+			UserData:       userData,
+			DisplayData:    display,
+		})
+		if err != nil {
+			return err
+		}
+		return cm.publishCreated(ctx, *msg)
+	}
+	return nil
+}
+
 func (cm *ConversationManager) systemPromptDisplayData(ctx context.Context, opts db.ConversationOptions, promptSkills []skills.Skill) (map[string]any, error) {
 	cfg := cm.toolSetConfig
 	applyToolOptions(&cfg, opts)
@@ -2303,7 +2410,18 @@ func (cm *ConversationManager) systemPromptDisplayData(ctx context.Context, opts
 	cfg.UserMessageFinder = cm.userMessageFinder()
 
 	cfg.UserChat, cfg.Slack = cm.chats(opts)
-	return systemPromptDisplayData(cfg, promptSkills), nil
+	var executables []*llm.Tool
+	if profile := cm.role.executableProfile(opts); profile != "" && cm.server != nil {
+		defs, err := cm.server.profileExecutableTools(ctx, profile)
+		if err != nil {
+			return nil, err
+		}
+		executables, err = claudetool.NewExecutableTools(permittedExecutableTools(defs, opts), cm.HostDir)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return systemPromptDisplayData(cfg, promptSkills, executables...), nil
 }
 
 // renderSubagentSystemPrompt is renderSystemPrompt for subagents and
@@ -2606,6 +2724,16 @@ func (cm *ConversationManager) ensureLoopLocked(service llm.Service, modelID str
 	}
 	cm.mu.Unlock()
 
+	var executableTools []claudetool.ExecutableTool
+	executableProfile := role.executableProfile(conversationOpts)
+	if executableProfile != "" && cm.server != nil {
+		executableTools, err = cm.server.profileExecutableTools(context.Background(), executableProfile)
+		if err != nil {
+			return err
+		}
+		executableTools = permittedExecutableTools(executableTools, conversationOpts)
+	}
+
 	// Load conversation history fresh from the database. This is the canonical
 	// read — Hydrate only handles metadata and system prompt generation.
 	// Reading here ensures we always see messages added asynchronously
@@ -2622,6 +2750,15 @@ func (cm *ConversationManager) ensureLoopLocked(service llm.Service, modelID str
 	history, system, err := cm.partitionMessages(dbMessages)
 	if err != nil {
 		return fmt.Errorf("failed to prepare conversation history: %w", err)
+	}
+	if cm.server != nil && (role == roleTopLevel || role == roleSubagent) {
+		tools, err := claudetool.NewExecutableTools(executableTools, cm.HostDir)
+		if err != nil {
+			return err
+		}
+		if err := cm.refreshPromptExecutables(context.Background(), dbMessages, tools); err != nil {
+			return fmt.Errorf("failed to refresh system prompt executables: %w", err)
+		}
 	}
 	cm.logSystemPromptState(system, len(dbMessages))
 
@@ -2684,6 +2821,14 @@ func (cm *ConversationManager) ensureLoopLocked(service llm.Service, modelID str
 
 	toolSetConfig.UserChat, toolSetConfig.Slack = cm.chats(conversationOpts)
 	toolSet := claudetool.NewToolSet(processCtx, toolSetConfig)
+	if err := toolSet.AddExecutableTools(executableTools, toolSetConfig.Secrets); err != nil {
+		toolSet.Cleanup()
+		cancel()
+		return fmt.Errorf("profile executable tools: %w", err)
+	}
+	if cm.server != nil {
+		cm.server.guardExecutableTools(toolSet.Tools(), executableProfile, executableTools)
+	}
 	var nudger *contextNudger
 	if claudetool.IsToolEnabled(claudetool.CompactInPlaceName, toolSetConfig.ToolOverrides, toolSetConfig.DisableAllTools) &&
 		!conversationOpts.DisableCompactNudges {
@@ -2832,6 +2977,7 @@ func (cm *ConversationManager) ensureLoopLocked(service llm.Service, modelID str
 	cm.loopSourceRevision = sourceRevision
 	cm.toolSet = toolSet
 	cm.turnToolConfig = toolSetConfig
+	cm.turnExecutableTools = executableTools
 	// The cwd was read at the top of this function and baked into the toolset,
 	// but building one takes a while (DB reads, tool construction) and none of
 	// that happens under cm.mu — a SetCwd could have landed in between. It would

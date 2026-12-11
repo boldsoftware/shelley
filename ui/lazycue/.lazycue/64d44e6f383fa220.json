@@ -1,0 +1,159 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "To \"open the model picker\": wait for \".header\" to be visible; when the window is narrower than 768px, the picker is in the overflow menu: if \".chat-overflow-popover\" is not visible, click the button with aria-label exactly \"More options\", then click the visible \".model-picker.p-select\" inside \".chat-overflow-popover\"; on a wider window, click the visible \".model-picker.p-select\" inside \".status-bar\". The element clicked is \"the picker\"; its panel is \".model-picker-panel\". \n1. On /new, wait for [data-testid=\"message-input\"] to be visible. Open the model picker and click \"Edit profiles\" within [data-testid=\"model-picker-profiles\"]. Click Edit in the [data-testid=\"profile-row\"] containing \"E2E unavailable\".\n2. Wait for the text \"Unavailable\" in the row containing \"missing_tool\". Within [role=radiogroup][aria-label=\"missing_tool\"], verify the On radio has aria-checked=\"true\" and is disabled. Click its Off radio and save the profile.\n3. Reopen the same profile. Wait for [role=radiogroup][aria-label=\"ready_tool\"] to be visible. Assert there is no [role=radiogroup][aria-label=\"missing_tool\"].",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/new"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='message-input']"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".header"
+    },
+    {
+      "action": "click",
+      "selector": ".model-picker.p-select",
+      "within": {
+        "selector": ".status-bar"
+      },
+      "visible": true
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".model-picker-panel"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='model-picker-profiles']"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Edit profiles",
+      "within": {
+        "selector": "[data-testid='model-picker-profiles']"
+      }
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='profile-row']",
+      "has_text": "E2E unavailable"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Edit",
+      "within": {
+        "selector": "[data-testid='profile-row']",
+        "has_text": "E2E unavailable"
+      }
+    },
+    {
+      "action": "wait_text",
+      "text": "Unavailable",
+      "timeout": "15s"
+    },
+    {
+      "action": "assert_visible",
+      "selector": ".tool-override-row",
+      "has_text": "missing_tool"
+    },
+    {
+      "action": "assert_attribute",
+      "selector": "[role=radiogroup][aria-label='missing_tool'] [role=radio][aria-checked='true']",
+      "attribute": "aria-checked",
+      "value": "true"
+    },
+    {
+      "action": "assert_disabled",
+      "selector": "[role=radiogroup][aria-label='missing_tool'] [role=radio][aria-checked='true']"
+    },
+    {
+      "action": "click",
+      "selector": "[role=radiogroup][aria-label='missing_tool'] [role=radio]",
+      "has_text": "Off"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Save"
+    },
+    {
+      "action": "wait_text_gone",
+      "text": "Profile: E2E unavailable"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Close",
+      "within": {
+        "selector": "[role=dialog]"
+      }
+    },
+    {
+      "action": "wait_hidden",
+      "selector": ".p-dialog-mask",
+      "timeout": "10s"
+    },
+    {
+      "action": "click",
+      "selector": ".model-picker.p-select",
+      "within": {
+        "selector": ".status-bar"
+      },
+      "visible": true
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".model-picker-panel"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='model-picker-profiles']"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Edit profiles",
+      "within": {
+        "selector": "[data-testid='model-picker-profiles']"
+      }
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='profile-row']",
+      "has_text": "E2E unavailable"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Edit",
+      "within": {
+        "selector": "[data-testid='profile-row']",
+        "has_text": "E2E unavailable"
+      }
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[role=radiogroup][aria-label='ready_tool']"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": "[role=radiogroup][aria-label='missing_tool']"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-09T06:50:41.415459995Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 475991,
+    "output_tokens": 6818,
+    "estimated_cost_usd": 0.35688449999999994,
+    "mode": "generated"
+  }
+}

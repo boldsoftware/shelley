@@ -39,8 +39,12 @@ func profileToolConfig(p Profile) claudetool.ToolSetConfig {
 
 func (r *SubagentRunner) SubagentProfiles(ctx context.Context, parentID string) ([]claudetool.SubagentProfile, error) {
 	var rows []generated.Profile
+	var defs []claudetool.ExecutableTool
 	if err := r.server.db.Queries(ctx, func(q *generated.Queries) (err error) {
 		rows, err = q.ListProfiles(ctx)
+		if err == nil {
+			defs, err = readExecutableRegistry(ctx, q)
+		}
 		return err
 	}); err != nil {
 		return nil, err
@@ -63,7 +67,13 @@ func (r *SubagentRunner) SubagentProfiles(ctx context.Context, parentID string) 
 			}
 			model = inheritedModel
 		}
-		out = append(out, claudetool.SubagentProfile{Name: p.Name, Snippet: profileSnippet(p.SystemPrompt), ModelID: model, ToolOverrides: cfg.ToolOverrides, ToolsDefaultOff: cfg.DisableAllTools})
+		profile := claudetool.SubagentProfile{Name: p.Name, Snippet: profileSnippet(p.SystemPrompt), ModelID: model, ToolOverrides: cfg.ToolOverrides, ToolsDefaultOff: cfg.DisableAllTools}
+		for _, d := range availableExecutableGrants(defs, p.EnabledExecutableTools) {
+			if claudetool.IsToolEnabled(d.Name, cfg.ToolOverrides, false) {
+				profile.ExecutableToolNames = append(profile.ExecutableToolNames, d.Name)
+			}
+		}
+		out = append(out, profile)
 	}
 	return out, nil
 }

@@ -292,7 +292,16 @@ func (s *Service) Do(ctx context.Context, req *llm.Request) (*llm.Response, erro
 
 	case "tool smorgasbord":
 		// Return a response with all tool types for testing
-		return s.makeToolSmorgasbordResponse(inputTokens), nil
+		resp := s.makeToolSmorgasbordResponse(inputTokens)
+		for _, tool := range req.Tools {
+			if tool.Name == "read_logs" {
+				resp.Content = append(resp.Content, llm.Content{
+					ID: "demo-rollout-logs", Type: llm.ContentTypeToolUse,
+					ToolName: "read_logs", ToolInput: json.RawMessage(`{"args":["--rollout","42"]}`),
+				})
+			}
+		}
+		return resp, nil
 
 	case "app context?":
 		// What views asked the model to know with this message, as is.

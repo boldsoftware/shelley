@@ -134,6 +134,7 @@
           :cwd-sync-trigger="cwdSyncTrigger"
           :on-open-models-modal="(mode = 'manage') => (modelsModalMode = mode)"
           :on-open-mcp-servers-modal="() => (mcpServersModalOpen = true)"
+
           :on-open-file-finder="openFileFinder"
           :on-open-command-palette="() => (commandPaletteOpen = true)"
           :ephemeral-terminals="ephemeralTerminals"
@@ -209,6 +210,7 @@
             commandPaletteOpen = false;
           }
         "
+        @open-executable-tools-modal="executableToolsModalOpen = true"
         @open-mcp-servers-modal="
           () => {
             mcpServersModalOpen = true;
@@ -274,6 +276,16 @@
         @models-changed="modelsRefreshTrigger++"
       />
 
+      <ExecutableToolsModal
+        :is-open="executableToolsModalOpen"
+        @close="executableToolsModalOpen = false"
+        @open-profiles="
+          (name) => {
+            executableToolsModalOpen = false;
+            chatInterfaceRef?.editProfiles(name);
+          }
+        "
+      />
       <McpServersModal
         :is-open="mcpServersModalOpen"
         :login-result="mcpLoginResult"
@@ -414,6 +426,7 @@ import { comboMatches, hasOpenDialog, MENU_COMBOS, terminalOwnsKey } from "../ut
 import ConversationDrawer from "./components/ConversationDrawer.vue";
 import CommandPalette from "./components/CommandPalette.vue";
 import ModelsModal from "./components/ModelsModal.vue";
+import ExecutableToolsModal from "./components/ExecutableToolsModal.vue";
 import McpServersModal from "./components/McpServersModal.vue";
 import IntegrationsModal from "./components/IntegrationsModal.vue";
 import NotificationsModal from "./components/NotificationsModal.vue";
@@ -465,7 +478,11 @@ import { initialDrawerCollapsed, saveDrawerCollapsedPreference } from "../utils/
 import { perfCount } from "../utils/perf";
 import { storedSelectedCwd, storeSelectedCwd } from "../utils/selectedCwd";
 import { useI18n } from "./composables/i18n";
-import { ConversationsListKey, CurrentConversationIdKey, navigateToConversationSlug } from "./composables/subagentLive";
+import {
+  ConversationsListKey,
+  CurrentConversationIdKey,
+  navigateToConversationSlug,
+} from "./composables/subagentLive";
 import { UiUpdatedKey } from "./composables/uiUpdated";
 import {
   COMPOSER_ROW_ID,
@@ -693,6 +710,7 @@ const modelsModalMode = ref<"manage" | "add" | null>(null);
 // The MCP login callback redirects to /?mcp_login=NAME, with &mcp_error=MSG if
 // it failed (or only ?mcp_error=MSG): show that in the MCP Servers dialog.
 const mcpLoginResult = ref(takeMcpLoginResult());
+const executableToolsModalOpen = ref(false);
 const mcpServersModalOpen = ref(mcpLoginResult.value !== null);
 function takeMcpLoginResult() {
   const url = new URL(window.location.href);

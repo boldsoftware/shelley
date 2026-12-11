@@ -352,6 +352,9 @@ func TestFromLLMToolResponses(t *testing.T) {
 	}
 
 	rtool := fromLLMToolResponses(tool)
+	if rtool.Strict != nil {
+		t.Fatal("ordinary tool should use provider default")
+	}
 
 	if rtool.Type != "function" {
 		t.Errorf("expected type 'function', got %s", rtool.Type)
@@ -364,6 +367,21 @@ func TestFromLLMToolResponses(t *testing.T) {
 	}
 	if len(rtool.Parameters) == 0 {
 		t.Error("expected parameters to be set")
+	}
+}
+
+func TestResponsesToolPreservesOptionalFields(t *testing.T) {
+	fn := fromLLMToolResponses(&llm.Tool{Name: "read_logs", PreserveOptionalFields: true})
+	body, err := json.Marshal(fn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire map[string]json.RawMessage
+	if err := json.Unmarshal(body, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if string(wire["strict"]) != "false" {
+		t.Fatalf("expected explicit strict:false, got %s", body)
 	}
 }
 

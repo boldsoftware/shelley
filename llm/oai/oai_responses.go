@@ -194,6 +194,7 @@ type responsesTool struct {
 	Name        string                `json:"name,omitempty"`
 	Description string                `json:"description,omitempty"`
 	Parameters  json.RawMessage       `json:"parameters,omitempty"`
+	Strict      *bool                 `json:"strict,omitempty"`
 	Format      *responsesToolGrammar `json:"format,omitempty"`
 	Tools       []responsesTool       `json:"tools,omitempty"` // for namespace
 }
@@ -539,7 +540,11 @@ func fromLLMToolResponses(t *llm.Tool) responsesTool {
 			},
 		}
 	}
-	return responsesTool{Type: "function", Name: t.Name, Description: t.Description, Parameters: t.InputSchema}
+	fn := responsesTool{Type: "function", Name: t.Name, Description: t.Description, Parameters: t.InputSchema}
+	if t.PreserveOptionalFields {
+		fn.Strict = new(bool) // explicitly false; leave other tools' provider defaults alone
+	}
+	return fn
 }
 
 // responsesInstructionsFromLLMSystem converts llm.SystemContent to the

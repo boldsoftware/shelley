@@ -206,9 +206,17 @@ export interface LiveSettings {
   progress_updates: boolean;
 }
 
+export interface ExecutableTool {
+  name: string;
+  path: string;
+  hint?: string;
+  help: string;
+}
+
 /** A named Settings. Exactly one is the default. */
 export interface Profile extends Settings {
   name: string;
+  enabled_executable_tools?: string[];
   default: boolean;
   /** Built-in profiles can be restored to the current shipped defaults. */
   builtin: boolean;

@@ -794,6 +794,7 @@ class ApiService {
   async listDirectory(
     path?: string,
     conversationId?: string,
+    executablesOnly = false,
   ): Promise<{
     path: string;
     parent: string;
@@ -808,6 +809,7 @@ class ApiService {
     error?: string;
   }> {
     const params = machineParams(conversationId, path ? { path } : {});
+    if (executablesOnly) params.set("executables_only", "true");
     return apiJSON(`/api/list-directory?${params}`, "Failed to list directory");
   }
 
@@ -1584,13 +1586,50 @@ export const mcpServersApi = {
   },
 };
 
+export const executableToolsApi = {
+  async refresh(name: string): Promise<import("../types").ExecutableTool & { receipt: string }> {
+    return apiJSON("/api/executable-tools/refresh", "Failed to refresh executable", "POST", {
+      name,
+    });
+  },
+  async list(): Promise<{
+    tools: import("../types").ExecutableTool[];
+    revision: string;
+    unavailable?: Record<string, string>;
+  }> {
+    return apiJSON("/api/executable-tools", "Failed to load executable tools");
+  },
+  async help(
+    path: string,
+    hint: string,
+  ): Promise<import("../types").ExecutableTool & { receipt: string }> {
+    return apiJSON("/api/executable-tools/help", "Failed to read executable help", "POST", {
+      path,
+      hint,
+    });
+  },
+  async save(tools: { base_revision: string; keep: string[]; receipts: string[] }): Promise<void> {
+    await apiFetch(
+      "/api/executable-tools",
+      "Failed to save executable tools",
+      sendJSON("PUT", tools),
+    );
+  },
+};
+
 export const profilesApi = {
   async list(): Promise<Profile[]> {
     return apiJSON("/api/profiles", "Failed to load profiles");
   },
   /** voicePrompt, if given, is saved too; else a new profile has none and
    *  an updated one keeps its own. */
-  async create(name: string, settings: Settings, voicePrompt?: string): Promise<Profile> {
+  async create(
+    name: string,
+    settings: Settings,
+    voicePrompt?: string,
+    enabledExecutableTools?: string[],
+    executableRegistryRevision?: string,
+  ): Promise<Profile> {
     const response = await apiFetch(
       "/api/profiles",
       "Failed to save profile",
@@ -1598,15 +1637,43 @@ export const profilesApi = {
         name,
         ...settings,
         voice_prompt: voicePrompt,
+        enabled_executable_tools: enabledExecutableTools,
+        executable_registry_revision: executableRegistryRevision,
       }),
     );
     return response.json();
   },
-  async update(name: string, settings: Settings, voicePrompt?: string): Promise<Profile> {
+  async update(
+    name: string,
+    settings: Settings,
+    voicePrompt?: string,
+    enabledExecutableTools?: string[],
+    executableRegistryRevision?: string,
+    baseExecutableTools?: string[],
+  ): Promise<Profile> {
     const response = await apiFetch(
       `/api/profiles/${encodeURIComponent(name)}`,
       "Failed to save profile",
-      sendJSON("PUT", { ...settings, voice_prompt: voicePrompt }),
+      sendJSON("PUT", {
+        ...settings,
+        voice_prompt: voicePrompt,
+        enabled_executable_tools: enabledExecutableTools,
+        executable_registry_revision: executableRegistryRevision,
+        base_executable_tools: baseExecutableTools,
+      }),
+    );
+    return response.json();
+  },
+  async setExecutableTool(
+    name: string,
+    tool: string,
+    on: boolean,
+    revision: string,
+  ): Promise<string[]> {
+    const response = await apiFetch(
+      `/api/profiles/${encodeURIComponent(name)}/executable-tools`,
+      "Failed to change executable tool access",
+      sendJSON("PUT", { tool, on, executable_registry_revision: revision }),
     );
     return response.json();
   },

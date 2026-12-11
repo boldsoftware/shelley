@@ -407,6 +407,8 @@ type Tool struct {
 	Type        string
 	Description string
 	InputSchema json.RawMessage
+	// PreserveOptionalFields requests non-strict Responses function calling.
+	PreserveOptionalFields bool `json:"-"`
 	// CustomGrammar exposes this tool as an OpenAI custom tool whose raw input
 	// must match the supplied Lark grammar. Empty means a JSON function tool.
 	CustomGrammar string

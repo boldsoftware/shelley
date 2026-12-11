@@ -139,6 +139,7 @@ import BrowserAccessibilityTool from "./tools/BrowserAccessibilityTool.vue";
 import BrowserProfileTool from "./tools/BrowserProfileTool.vue";
 import ReadCodeTool from "./tools/ReadCodeTool.vue";
 import GenericToolWarning from "./tools/GenericToolWarning.vue";
+import GenericTool from "./tools/GenericTool.vue";
 import RunningToolTime from "./tools/RunningToolTime.vue";
 import KeywordSearchTool from "./tools/KeywordSearchTool.vue";
 import ChangeDirTool from "./tools/ChangeDirTool.vue";
@@ -244,7 +245,11 @@ const executionTime = computed(() => {
   return "";
 });
 
-const toolComponent = computed(() => TOOL_COMPONENTS[props.toolName] || null);
+const toolComponent = computed(() =>
+  (props.display as { kind?: string } | null)?.kind === "executable_tool"
+    ? GenericTool
+    : TOOL_COMPONENTS[props.toolName] || null,
+);
 
 const toolComponentProps = computed<Record<string, unknown>>(() => {
   const base: Record<string, unknown> = {
@@ -275,6 +280,10 @@ const toolComponentProps = computed<Record<string, unknown>>(() => {
   }
   if (toolComponent.value === SlackSendTool) {
     base.toolName = props.toolName;
+  }
+  if (toolComponent.value === GenericTool) {
+    base.toolName = props.toolName;
+    base.warnMissingUi = false;
   }
   return base;
 });

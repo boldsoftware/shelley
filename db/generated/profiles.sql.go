@@ -193,8 +193,27 @@ func (q *Queries) SetDefaultProfile(ctx context.Context, name string) (int64, er
 	return result.RowsAffected()
 }
 
+const setProfileExecutableTools = `-- name: SetProfileExecutableTools :exec
+UPDATE profiles
+SET settings = json_set(settings, '$.enabled_executable_tools', json(CAST(?1 AS TEXT)))
+WHERE name = ?2
+`
+
+type SetProfileExecutableToolsParams struct {
+	Tools string `json:"tools"`
+	Name  string `json:"name"`
+}
+
+func (q *Queries) SetProfileExecutableTools(ctx context.Context, arg SetProfileExecutableToolsParams) error {
+	_, err := q.db.ExecContext(ctx, setProfileExecutableTools, arg.Tools, arg.Name)
+	return err
+}
+
 const updateBuiltinProfile = `-- name: UpdateBuiltinProfile :exec
-UPDATE profiles SET settings = ?1
+UPDATE profiles SET settings = CASE
+    WHEN json_type(settings, '$.enabled_executable_tools') IS NULL THEN ?1
+    ELSE json_set(?1, '$.enabled_executable_tools', json_extract(settings, '$.enabled_executable_tools'))
+END
 WHERE name = ?2 AND builtin AND NOT user_edited AND settings != ?1
 `
 

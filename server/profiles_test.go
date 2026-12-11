@@ -951,6 +951,7 @@ func TestProfileRoundTrip(t *testing.T) {
 	e := newProfileEnv(t)
 	p := e.profiles()["Default"]
 	p.ThinkingLevel = "low"
+
 	body, err := json.Marshal(p)
 	if err != nil {
 		t.Fatal(err)

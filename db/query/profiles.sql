@@ -19,6 +19,11 @@ SET settings = ?, user_edited = TRUE
 WHERE name = ?
 RETURNING *;
 
+-- name: SetProfileExecutableTools :exec
+UPDATE profiles
+SET settings = json_set(settings, '$.enabled_executable_tools', json(CAST(sqlc.arg(tools) AS TEXT)))
+WHERE name = sqlc.arg(name);
+
 -- name: ClearDefaultProfile :exec
 UPDATE profiles SET is_default = FALSE WHERE is_default;
 
@@ -40,7 +45,10 @@ VALUES (?, ?, TRUE, FALSE)
 ON CONFLICT (name) DO NOTHING;
 
 -- name: UpdateBuiltinProfile :exec
-UPDATE profiles SET settings = sqlc.arg(settings)
+UPDATE profiles SET settings = CASE
+    WHEN json_type(settings, '$.enabled_executable_tools') IS NULL THEN sqlc.arg(settings)
+    ELSE json_set(sqlc.arg(settings), '$.enabled_executable_tools', json_extract(settings, '$.enabled_executable_tools'))
+END
 WHERE name = sqlc.arg(name) AND builtin AND NOT user_edited AND settings != sqlc.arg(settings);
 
 -- name: RestoreBuiltinProfile :one

@@ -180,6 +180,7 @@ const emit = defineEmits<{
   (e: "open-models-modal"): void;
   (e: "edit-profiles"): void;
   (e: "open-mcp-servers-modal"): void;
+  (e: "open-executable-tools-modal"): void;
   (e: "open-integrations-modal"): void;
   (e: "open-notifications-modal"): void;
   (e: "open-live-settings"): void;
@@ -535,6 +536,18 @@ const actionItems = computed<CommandItem[]>(() => {
       emit("close");
     },
     keywords: ["mcp", "server", "tools", "oauth", "login"],
+  });
+  items.push({
+    id: "executable-tools",
+    type: "action",
+    title: "Executable tools",
+    subtitle: "Manage local programs available to profiles",
+    icon: `${SVG_OPEN}<path d="m7 4 13 8-13 8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`,
+    action: () => {
+      emit("open-executable-tools-modal");
+      emit("close");
+    },
+    keywords: ["executable", "tools", "binary", "describe"],
   });
 
   if (window.__SHELLEY_INIT__?.is_exe_dev) {
