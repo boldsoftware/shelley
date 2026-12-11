@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bufio"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -191,126 +190,124 @@ func channelUserMessages(t *testing.T, database *db.DB, conversationID string) [
 // answers with on and notifications off. It takes the profile's edits, but
 // not its deletion.
 func TestChannelMessageAssistantProfile(t *testing.T) {
-	for _, web := range []bool{false, true} {
-		for _, tc := range []struct {
-			name      string
-			assistant bool
-		}{
-			{name: "Assistant", assistant: true},
-			{name: "deleted Assistant"},
-		} {
-			t.Run(fmt.Sprintf("web=%t/%s", web, tc.name), func(t *testing.T) {
-				t.Parallel()
-				e := newProfileEnv(t)
-				t.Cleanup(func() { stopActiveConversationLoops(e.srv) })
-				e.want(201, "POST", "/api/profiles", `{"name":"Other","model":"model-b","tools_default_off":false,"thinking_level":"low","tool_overrides":{"message_user":"off","bash":"off"},"compact_nudge_tokens":54321,"system_prompt":"Unrelated default profile."}`)
-				e.want(200, "POST", "/api/profiles/Other/default", "")
-				if tc.assistant {
-					e.want(200, "PUT", "/api/profiles/Assistant", `{"model":"model-b","thinking_level":"high","tool_overrides":{"message_user":"on","bash":"off","compact_in_place":"on"},"compact_nudge_tokens":12345,"system_prompt":"Channel assistant in {{.WorkingDirectory}}."}`)
-				} else {
-					e.want(204, "DELETE", "/api/profiles/Assistant", "")
-				}
+	for _, tc := range []struct {
+		name      string
+		assistant bool
+	}{
+		{name: "Assistant", assistant: true},
+		{name: "deleted Assistant"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := newProfileEnv(t)
+			t.Cleanup(func() { stopActiveConversationLoops(e.srv) })
+			e.want(201, "POST", "/api/profiles", `{"name":"Other","model":"model-b","tools_default_off":false,"thinking_level":"low","tool_overrides":{"message_user":"off","bash":"off"},"compact_nudge_tokens":54321,"system_prompt":"Unrelated default profile."}`)
+			e.want(200, "POST", "/api/profiles/Other/default", "")
+			if tc.assistant {
+				e.want(200, "PUT", "/api/profiles/Assistant", `{"model":"model-b","thinking_level":"high","tool_overrides":{"message_user":"on","bash":"off","compact_in_place":"on"},"compact_nudge_tokens":12345,"system_prompt":"Channel assistant in {{.WorkingDirectory}}."}`)
+			} else {
+				e.want(204, "DELETE", "/api/profiles/Assistant", "")
+			}
 
-				// Without the Assistant profile, the Assistant starts from
-				// the default one's settings, as its own, with the tools it
-				// answers with on and notifications off, labelled with the
-				// Assistant profile all the same.
-				want := ConversationSettings{Profile: "Assistant", Edited: true, Settings: Settings{
-					Model: "model-b", ThinkingLevel: "low",
-					ToolOverrides:        map[string]string{"message_user": "on", "send_to_thread": "on", "send_to_channel": "on", "add_reaction": "on", "bash": "off"},
-					CompactNudgeTokens:   54321,
-					SystemPrompt:         "Unrelated default profile.",
-					DisableNotifications: true,
+			// Without the Assistant profile, the Assistant starts from
+			// the default one's settings, as its own, with the tools it
+			// answers with on and notifications off, labelled with the
+			// Assistant profile all the same.
+			want := ConversationSettings{Profile: "Assistant", Edited: true, Settings: Settings{
+				Model: "model-b", ThinkingLevel: "low",
+				ToolOverrides:        map[string]string{"message_user": "on", "send_to_thread": "on", "send_to_channel": "on", "add_reaction": "on", "bash": "off"},
+				CompactNudgeTokens:   54321,
+				SystemPrompt:         "Unrelated default profile.",
+				DisableNotifications: true,
+			}}
+			promptText := "Unrelated default profile."
+			thinking := llm.ThinkingLevelLow
+			if tc.assistant {
+				want = ConversationSettings{Profile: "Assistant", Settings: Settings{
+					Model: "model-b", ThinkingLevel: "high",
+					ToolOverrides:      map[string]string{"message_user": "on", "bash": "off", "compact_in_place": "on"},
+					CompactNudgeTokens: 12345,
+					SystemPrompt:       "Channel assistant in {{.WorkingDirectory}}.",
 				}}
-				promptText := "Unrelated default profile."
-				thinking := llm.ThinkingLevelLow
-				if tc.assistant {
-					want = ConversationSettings{Profile: "Assistant", Settings: Settings{
-						Model: "model-b", ThinkingLevel: "high",
-						ToolOverrides:      map[string]string{"message_user": "on", "bash": "off", "compact_in_place": "on"},
-						CompactNudgeTokens: 12345,
-						SystemPrompt:       "Channel assistant in {{.WorkingDirectory}}.",
-					}}
-					promptText, thinking = "Channel assistant in ", llm.ThinkingLevelHigh
+				promptText, thinking = "Channel assistant in ", llm.ThinkingLevelHigh
+			}
+			tools := []string{"compact_in_place"}
+			notTools := []string{"bash"}
+			send := func(id string) {
+				t.Helper()
+				body, err := json.Marshal(channelEvent{Type: "message", ID: id, ChatID: "profile-chat", Text: "hello"})
+				if err != nil {
+					t.Fatal(err)
 				}
-				tools := []string{"compact_in_place"}
-				notTools := []string{"bash"}
-				send := func(id string) {
-					t.Helper()
-					body, err := json.Marshal(channelEvent{Type: "message", ID: id, ChatID: "profile-chat", Web: web, Text: "hello"})
-					if err != nil {
-						t.Fatal(err)
-					}
-					e.want(204, "POST", "/api/channels/messages", string(body))
+				e.want(204, "POST", "/api/channels/messages", string(body))
+			}
+			send("first")
+			assistantID := chatAssistant(t, e.srv, "profile-chat")
+			checkSettings := func() {
+				t.Helper()
+				stored, err := e.database.GetConversationByID(t.Context(), assistantID)
+				if err != nil {
+					t.Fatal(err)
 				}
-				send("first")
-				assistantID := chatAssistant(t, e.srv, "profile-chat")
-				checkSettings := func() {
-					t.Helper()
-					stored, err := e.database.GetConversationByID(t.Context(), assistantID)
-					if err != nil {
-						t.Fatal(err)
-					}
-					if got := conversationSettings(*stored); !reflect.DeepEqual(got, want) {
-						t.Errorf("persisted settings = %+v, want %+v", got, want)
-					}
+				if got := conversationSettings(*stored); !reflect.DeepEqual(got, want) {
+					t.Errorf("persisted settings = %+v, want %+v", got, want)
 				}
-				checkRequest := func(before int) {
-					t.Helper()
-					e.waitTurn(assistantID, before)
-					req := e.lastTurnRequest()
-					if !hasTool(req, claudetool.MessageUserName) {
-						t.Error("channel request must offer message_user")
-					}
-					for _, name := range tools {
-						if tc.assistant && !hasTool(req, name) {
-							t.Errorf("channel request lacks Assistant's %s", name)
-						}
-					}
-					for _, name := range notTools {
-						if tc.assistant && hasTool(req, name) {
-							t.Errorf("channel request has %s, which Assistant turns off", name)
-						}
-					}
-					if req.ThinkingLevel != thinking {
-						t.Errorf("request thinking = %v, want %v", req.ThinkingLevel, thinking)
-					}
-					if got := systemText(req); !strings.Contains(got, promptText) || strings.Contains(got, "{{.WorkingDirectory}}") {
-						t.Errorf("request prompt starts %.100q, want rendered %q", got, promptText)
+			}
+			checkRequest := func(before int) {
+				t.Helper()
+				e.waitTurn(assistantID, before)
+				req := e.lastTurnRequest()
+				if !hasTool(req, claudetool.MessageUserName) {
+					t.Error("channel request must offer message_user")
+				}
+				for _, name := range tools {
+					if tc.assistant && !hasTool(req, name) {
+						t.Errorf("channel request lacks Assistant's %s", name)
 					}
 				}
+				for _, name := range notTools {
+					if tc.assistant && hasTool(req, name) {
+						t.Errorf("channel request has %s, which Assistant turns off", name)
+					}
+				}
+				if req.ThinkingLevel != thinking {
+					t.Errorf("request thinking = %v, want %v", req.ThinkingLevel, thinking)
+				}
+				if got := systemText(req); !strings.Contains(got, promptText) || strings.Contains(got, "{{.WorkingDirectory}}") {
+					t.Errorf("request prompt starts %.100q, want rendered %q", got, promptText)
+				}
+			}
+			checkSettings()
+			checkRequest(0)
+			if !tc.assistant {
+				return
+			}
+			// Editing the profile changes the Assistant; deleting it
+			// does not.
+			for _, mutation := range []struct {
+				method string
+				status int
+				body   string
+			}{
+				{"PUT", 200, `{"model":"model-a","thinking_level":"low","tool_overrides":{"message_user":"on","bash":"on"},"compact_nudge_tokens":67890,"system_prompt":"Edited Assistant."}`},
+				{"DELETE", 204, ""},
+			} {
+				e.want(mutation.status, mutation.method, "/api/profiles/Assistant", mutation.body)
+				if mutation.method == "PUT" {
+					want.Settings = Settings{
+						Model: "model-a", ThinkingLevel: "low",
+						ToolOverrides:      map[string]string{"message_user": "on", "bash": "on"},
+						CompactNudgeTokens: 67890, SystemPrompt: "Edited Assistant.",
+					}
+					promptText, thinking = "Edited Assistant.", llm.ThinkingLevelLow
+					tools, notTools = []string{"bash"}, nil
+				}
+				before := len(listMessages(t, e.database, assistantID))
+				send(mutation.method)
 				checkSettings()
-				checkRequest(0)
-				if !tc.assistant {
-					return
-				}
-				// Editing the profile changes the Assistant; deleting it
-				// does not.
-				for _, mutation := range []struct {
-					method string
-					status int
-					body   string
-				}{
-					{"PUT", 200, `{"model":"model-a","thinking_level":"low","tool_overrides":{"message_user":"on","bash":"on"},"compact_nudge_tokens":67890,"system_prompt":"Edited Assistant."}`},
-					{"DELETE", 204, ""},
-				} {
-					e.want(mutation.status, mutation.method, "/api/profiles/Assistant", mutation.body)
-					if mutation.method == "PUT" {
-						want.Settings = Settings{
-							Model: "model-a", ThinkingLevel: "low",
-							ToolOverrides:      map[string]string{"message_user": "on", "bash": "on"},
-							CompactNudgeTokens: 67890, SystemPrompt: "Edited Assistant.",
-						}
-						promptText, thinking = "Edited Assistant.", llm.ThinkingLevelLow
-						tools, notTools = []string{"bash"}, nil
-					}
-					before := len(listMessages(t, e.database, assistantID))
-					send(mutation.method)
-					checkSettings()
-					checkRequest(before)
-				}
-			})
-		}
+				checkRequest(before)
+			}
+		})
 	}
 }
 
@@ -1098,75 +1095,6 @@ func TestChannelChatSaysWhetherDeliveryFailed(t *testing.T) {
 	}
 }
 
-// A web chat's messages go to the Assistant, which keeps message_user's
-// answers to them, and the web page reads them from the chat's stream: the
-// Assistant's.
-func TestWebChatRoundTrip(t *testing.T) {
-	t.Parallel()
-	server, database, h := channelTestServer(t, nil)
-	ts := httptest.NewServer(h)
-	t.Cleanup(ts.Close)
-	const chat = "web-usr123"
-
-	resp, err := http.Get(ts.URL + "/api/channels/messages/" + chat + "/stream")
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("stream before the first message: status %d, want 204", resp.StatusCode)
-	}
-
-	if w := postJSON(t, h, "/api/channels/messages", channelEvent{Type: "message", ID: "m1", ChatID: chat, Web: true, Text: `message_user: {"text":"hello from the VM"}`}); w.Code != http.StatusNoContent {
-		t.Fatalf("deliver: status %d: %s", w.Code, w.Body.String())
-	}
-	assistantID := chatAssistant(t, server, chat)
-	if route, err := database.LatestChannelRoute(t.Context(), chat); err != nil || route.Endpoint != "" {
-		t.Fatalf("route = %+v, %v, want no endpoint", route, err)
-	}
-	waitFor(t, 5*time.Second, func() bool {
-		c, err := database.GetConversationByID(t.Context(), assistantID)
-		return err == nil && !c.AgentWorking && c.QueuedMessages == "[]"
-	})
-	c := &compactTestConversation{t: t, database: database, id: assistantID}
-	if _, r := c.lastMessageUserResult(); r.ToolError {
-		t.Fatalf("message_user result = %+v", r)
-	}
-
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/channels/messages/"+chat+"/stream", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err = http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	scanner := bufio.NewScanner(resp.Body)
-	scanner.Buffer(nil, 1<<20)
-	for scanner.Scan() {
-		data, ok := strings.CutPrefix(scanner.Text(), "data: ")
-		if !ok {
-			continue
-		}
-		var sr StreamResponse
-		if err := json.Unmarshal([]byte(data), &sr); err != nil {
-			t.Fatal(err)
-		}
-		if sr.ConversationID != assistantID && len(sr.Messages) > 0 {
-			t.Fatalf("stream of conversation %s, want %s", sr.ConversationID, assistantID)
-		}
-		for _, m := range sr.Messages {
-			if m.LlmData != nil && strings.Contains(*m.LlmData, "hello from the VM") && m.Type == string(db.MessageTypeAgent) {
-				return
-			}
-		}
-	}
-	t.Fatalf("stream ended without the reply: %v", scanner.Err())
-}
-
 // turnRecordingService is the predictable model, recording the requests of
 // agent turns (which offer tools, unlike slug generation).
 type turnRecordingService struct {
@@ -1351,21 +1279,6 @@ func TestChannelFirstReplyRefused(t *testing.T) {
 	}
 	c := &compactTestConversation{t: t, database: database, id: assistantID}
 	if _, r := c.lastMessageUserResult(); !r.ToolError || !strings.Contains(r.ToolResult[0].Text, "line_paused") || !messageUserDisplay(t, r).ChatFailed {
-		t.Fatalf("result = %+v", r)
-	}
-}
-
-// A web chat's first message starts the Assistant with a first reply too,
-// kept in the conversation.
-func TestWebChatFirstReply(t *testing.T) {
-	t.Parallel()
-	server, database, _ := channelTestServer(t, nil)
-	ev := channelEvent{Type: "message", ID: "m1", ChatID: "web-first", Web: true, Text: "Hey", FirstReaction: "❤️", FirstReply: "Welcome"}
-	if err := server.receiveChannelEvent(t.Context(), "", ev); err != nil {
-		t.Fatal(err)
-	}
-	c := &compactTestConversation{t: t, database: database, id: chatAssistant(t, server, ev.ChatID)}
-	if _, r := c.lastMessageUserResult(); r.ToolError || r.ToolResult[0].Text != "Sent." {
 		t.Fatalf("result = %+v", r)
 	}
 }

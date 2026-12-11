@@ -158,7 +158,7 @@ func TestWorkspaceInstructions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"long-lived Assistant", "CREATE A TASK", "what's the weather today?", "create a new project", "catch-all", "POST $SHELLEY_API/api/conversations/new"} {
+	for _, want := range []string{"long-lived Assistant", "CREATE A TASK", "what's the weather today?", "create a new project", "catch-all", "POST $SHELLEY_API/api/conversations/new", "arrive in this conversation as external_message"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("Assistant instructions missing %q", want)
 		}

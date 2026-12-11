@@ -27,10 +27,10 @@ func (cm *ConversationManager) chats(opts db.ConversationOptions) (claudetool.Us
 
 // assistantChat is the Assistant's claudetool.UserChat. It is bound to no
 // chat: a message or reaction goes to a chat only when it answers a texted
-// message, to the chat that message came from. Answers to a web chat's
-// messages stay in the conversation, which the chat's page reads. Everything else (an
-// answer to a message typed in the UI, to a conversation's or subagent's report, or
-// to a scheduled wakeup) stays in the UI. The Slack tools answer Slack events.
+// message, to the chat that message came from. Everything else (an answer
+// to a message typed in the UI, to a conversation's or subagent's report,
+// to a scheduled wakeup, or to an old web chat's message, which has no
+// endpoint) stays in the UI. The Slack tools answer Slack events.
 type assistantChat struct {
 	s              *Server
 	conversationID string

@@ -3,7 +3,6 @@ package server
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,15 +23,14 @@ import (
 
 // A channel connects the Assistant to external chat services: the exe.dev
 // messages integration (the VM owner's iMessage, RCS, or SMS chat with
-// exe.dev), web chats, and exe.dev's Slack app (see slack_channel.go).
+// exe.dev) and exe.dev's Slack app (see slack_channel.go).
 // Every chat's messages go to the one Assistant, made on the first if
 // there is none yet (see ensureAssistant). Each delivered message records
 // the channel's id for it (external_message_id), and its chat and the
 // endpoint replies to it go to in channel_message_routes. The Assistant
 // answers texts with message_user, which texts only what answers a texted
 // message, to its chat (see assistantChat), and Slack events with the
-// Slack tools; a web chat's answers stay in the conversation, which its
-// page reads. The user follows the chat, so its messages send no
+// Slack tools. The user follows the chat, so its messages send no
 // notifications.
 //
 // The messages integration's endpoint speaks the exe.dev messages
@@ -58,11 +56,6 @@ type channelEvent struct {
 	Sender      string              `json:"sender"`
 	Text        string              `json:"text"`
 	Attachments []channelAttachment `json:"attachments"`
-	// Web marks a web chat: one shown on a web page that reads the
-	// Assistant's stream (GET /api/channels/messages/{chat}/stream) instead
-	// of taking replies. Its messages have no endpoint, so message_user's
-	// answers to them stay in the conversation.
-	Web bool `json:"web"`
 	// OptOut marks a message (like "STOP") with which the user opted out.
 	// exed recorded it and answered; replies are refused until they write
 	// again.
@@ -77,8 +70,8 @@ type channelEvent struct {
 }
 
 // handleChannelMessage serves POST /api/channels/messages: exed delivers an
-// event on one of the VM owner's chats with exe.dev, their messages chat or
-// a web chat. A non-2xx answer makes exed's provider retry the delivery.
+// event on the VM owner's messages chat with exe.dev. A non-2xx answer makes
+// exed's provider retry the delivery.
 func (s *Server) handleChannelMessage(w http.ResponseWriter, r *http.Request) {
 	var ev channelEvent
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&ev); err != nil {
@@ -98,11 +91,7 @@ func (s *Server) handleChannelMessage(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "Cannot determine exe.dev environment", err)
 		return
 	}
-	endpoint := env.IntegrationURL(messagesIntegration, false)
-	if ev.Web {
-		endpoint = ""
-	}
-	if err := s.receiveChannelEvent(r.Context(), endpoint, ev); err != nil {
+	if err := s.receiveChannelEvent(r.Context(), env.IntegrationURL(messagesIntegration, false), ev); err != nil {
 		if errors.Is(err, errInvalidChannelEvent) || errors.Is(err, errChannelEventNoID) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -115,27 +104,8 @@ func (s *Server) handleChannelMessage(w http.ResponseWriter, r *http.Request) {
 
 var errInvalidChannelEvent = errors.New("channel event has no chat_id")
 
-// handleChannelStream serves GET /api/channels/messages/{chat}/stream: the
-// stream of the Assistant, which takes the chat's messages, as GET
-// /api/conversation/{id}/stream serves it, or 204 No Content before the
-// chat's first message.
-func (s *Server) handleChannelStream(w http.ResponseWriter, r *http.Request) {
-	chatID := r.PathValue("chat")
-	route, err := s.db.LatestChannelRoute(r.Context(), chatID)
-	if errors.Is(err, sql.ErrNoRows) {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	if err != nil {
-		s.internalError(w, "Failed to look up chat conversation", err, "chat_id", chatID)
-		return
-	}
-	s.handleStreamConversation(w, r, route.ConversationID)
-}
-
 // receiveChannelEvent delivers ev, an event on the external chat whose
-// replies go to endpoint ("" for a web chat, whose replies stay in the
-// conversation), to the Assistant.
+// replies go to endpoint, to the Assistant.
 func (s *Server) receiveChannelEvent(ctx context.Context, endpoint string, ev channelEvent) error {
 	if ev.ChatID == "" {
 		return errInvalidChannelEvent
@@ -150,7 +120,7 @@ func (s *Server) receiveChannelEvent(ctx context.Context, endpoint string, ev ch
 		route:         db.ChannelRoute{ChatID: ev.ChatID, ExternalMessageID: ev.ID, Endpoint: endpoint},
 		text:          ev.Text,
 		attachments:   ev.Attachments,
-		typing:        endpoint != "",
+		typing:        true,
 		firstReaction: ev.FirstReaction,
 		firstReply:    ev.FirstReply,
 	})

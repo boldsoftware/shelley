@@ -2,8 +2,8 @@
 
 Behind the `secrets` feature flag (on by default). When the chat API
 (`POST /api/conversations/new`, `POST /api/conversation/ID/chat`) or a
-channel (`server/channels.go`: texts, web chats, Slack) delivers a message
-from the user, the server takes each secret out of it, stores it in
+channel (`server/channels.go`: texts, Slack) delivers a message from the
+user, the server takes each secret out of it, stores it in
 Shelley's secret store for 24 hours, and leaves a marker in its place:
 
     [Secret extracted by Shelley; shelley secret ID prints the path of a file holding it]

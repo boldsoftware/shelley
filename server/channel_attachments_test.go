@@ -32,7 +32,7 @@ func TestChannelAttachments(t *testing.T) {
 			model := predictable.NewService()
 			server, database, h := channelTestServer(t, model)
 			body := map[string]any{
-				"type": "message", "id": "photo-1", "chat_id": "photos", "web": true, "text": text,
+				"type": "message", "id": "photo-1", "chat_id": "photos", "text": text,
 				"attachments": []map[string]any{
 					{"url": media.URL + "/one.png?signature=secret", "filename": "../../one]\n.png", "mime_type": "image/png"},
 					{"url": media.URL + "/two.jpg?signature=secret", "mime_type": "image/jpeg"},
@@ -112,7 +112,7 @@ func TestChannelAttachmentFailureRetries(t *testing.T) {
 	t.Cleanup(media.Close)
 	server, database, h := channelTestServer(t, nil)
 	body := map[string]any{
-		"type": "message", "id": "photo-1", "chat_id": "retry-photos", "web": true, "text": "caption",
+		"type": "message", "id": "photo-1", "chat_id": "retry-photos", "text": "caption",
 		"first_reply": "received",
 		"attachments": []map[string]any{
 			{"url": media.URL + "/first.png", "filename": filename},

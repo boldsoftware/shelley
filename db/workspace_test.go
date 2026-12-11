@@ -57,7 +57,7 @@ func TestAssistantAtomicSingleton(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A web chat's conversation, with no endpoint, does not become the
+	// An old web chat's conversation, with no endpoint, does not become the
 	// Assistant (see TestPromotesTextedConversation).
 	channel, err := database.CreateChannelConversation(ctx, "external", "", model, ConversationOptions{})
 	if err != nil {

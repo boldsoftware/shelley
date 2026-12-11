@@ -239,30 +239,6 @@ func TestNextPromptSuggestionSkipsQueuedWork(t *testing.T) {
 	})
 }
 
-// A chat's messages, web chats' included, are answered in their chat, whose
-// composer offers no suggestion.
-func TestNextPromptSuggestionSkipsChannels(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		h := newSuggestionHarness(t, true)
-		defer stopActiveConversationLoops(h.server)
-		mux := http.NewServeMux()
-		h.server.RegisterRoutes(mux)
-		ev := channelEvent{Type: "message", ID: "m1", ChatID: "web-usr1", Web: true, Text: "echo: water the basil"}
-		if w := postJSON(t, mux, "/api/channels/messages", ev); w.Code != http.StatusNoContent {
-			t.Fatalf("deliver: status %d: %s", w.Code, w.Body.String())
-		}
-		synctest.Wait()
-
-		if route, err := h.db.LatestChannelRoute(t.Context(), "web-usr1"); err != nil || route.ConversationID != currentAssistant(t, h.server) {
-			t.Fatalf("web chat route: %+v %v", route, err)
-		}
-		if n := len(suggestionRequests(h)); n != 0 {
-			t.Fatalf("suggestion requests = %d, want 0", n)
-		}
-	})
-}
-
 // The Assistant's texted messages are answered by text, and typed ones in
 // its composer.
 func TestNextPromptSuggestionSkipsTextedAssistantTurns(t *testing.T) {

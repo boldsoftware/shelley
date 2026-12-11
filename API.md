@@ -632,7 +632,7 @@ count as edits. Restore defaults resets their settings and clears that flag.
 Deleted profiles and pre-existing custom profiles with the same name stay
 untouched. Restoring follows the same copy-on-write rule as edits.
 
-Texted and web chats go to the Assistant, a conversation with the
+Texted chats go to the Assistant, a conversation with the
 `Assistant` profile pinned as it (see Assistant below).
 
 A profile also has a `voice_prompt` (trimmed, up to 4000 characters; `""`
@@ -674,9 +674,9 @@ conversation names.
 
 ### Assistant
 
-Texted chats (the messages integration, Slack) and web chats go to the
-Assistant, whatever the `workspace` feature flag: the conversation pinned
-as it (capability `assistant-pin`). `GET /api/workspace` names it as
+Texted chats (the messages integration, Slack) go to the Assistant,
+whatever the `workspace` feature flag: the conversation pinned as it
+(capability `assistant-pin`). `GET /api/workspace` names it as
 `assistant_id` (`""` while there is none). It has the `Assistant`
 profile, but a conversation with that profile that isn't pinned, such as
 one an agent or a client creates, is an ordinary conversation.

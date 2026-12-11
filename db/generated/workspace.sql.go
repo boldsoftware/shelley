@@ -389,8 +389,8 @@ ORDER BY c.updated_at DESC LIMIT 1
 `
 
 // The most recent texted chat's conversation that can become the Assistant:
-// one with an endpoint (not a web chat's), top-level, unarchived, and in no
-// project.
+// one with an endpoint (not an old web chat's), top-level, unarchived, and
+// in no project.
 func (q *Queries) PromotableTextedConversation(ctx context.Context) (string, error) {
 	row := q.db.QueryRowContext(ctx, promotableTextedConversation)
 	var conversation_id string

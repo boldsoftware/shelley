@@ -1521,8 +1521,7 @@ const showUserEmails = computed(() => {
   return hasMultipleUsers(messages.value);
 });
 provide("showUserEmails", showUserEmails);
-// Only the workspace Assistant receives texted messages; web chats' messages
-// also carry external ids.
+// Only the workspace Assistant receives texted messages.
 provide(
   "isAssistantConversation",
   computed(() => !!props.isAssistant),

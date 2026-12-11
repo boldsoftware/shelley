@@ -117,8 +117,8 @@ UPDATE action_runs SET profile = sqlc.arg(to_profile) WHERE profile = sqlc.arg(f
 
 -- name: PromotableTextedConversation :one
 -- The most recent texted chat's conversation that can become the Assistant:
--- one with an endpoint (not a web chat's), top-level, unarchived, and in no
--- project.
+-- one with an endpoint (not an old web chat's), top-level, unarchived, and
+-- in no project.
 SELECT c.conversation_id FROM conversations c
 WHERE c.external_endpoint IS NOT NULL AND c.parent_conversation_id IS NULL AND NOT c.archived
   AND COALESCE(CASE WHEN json_valid(c.conversation_options) THEN json_extract(c.conversation_options, '$.profile') END, '')

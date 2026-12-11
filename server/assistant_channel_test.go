@@ -235,24 +235,6 @@ func TestTextedMessagesArePlainText(t *testing.T) {
 	}
 }
 
-// A web chat's messages go to the Assistant too, and the Assistant is told
-// where texts arrive.
-func TestWebChatGoesToAssistant(t *testing.T) {
-	t.Parallel()
-	a := newAssistantChannelTest(t)
-	ev := channelEvent{Type: "message", ID: "w1", ChatID: "web-x", Web: true, Text: "hi"}
-	if err := a.server.receiveChannelEvent(t.Context(), "", ev); err != nil {
-		t.Fatal(err)
-	}
-	if route, err := a.database.GetChannelRoute(t.Context(), a.assistantID, "w1"); err != nil || route.ChatID != "web-x" || route.Endpoint != "" {
-		t.Fatalf("web chat route = %+v, %v", route, err)
-	}
-	prompt, err := a.server.workspaceInstructions(t.Context(), a.assistantID)
-	if err != nil || !strings.Contains(prompt, "arrive in this conversation as external_message") {
-		t.Fatalf("Assistant prompt lacks texts: %v", err)
-	}
-}
-
 // A texted chat's conversation from before the Assistant becomes it,
 // instead of a new one, when the Assistant is first needed: at startup, or
 // for the first texted message, whatever the workspace flag. Its history
