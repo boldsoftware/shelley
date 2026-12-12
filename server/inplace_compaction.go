@@ -348,7 +348,7 @@ func (cm *ConversationManager) createInPlaceCompaction(ctx context.Context, c db
 		if err != nil {
 			return nil, fmt.Errorf("render system prompt: %w", err)
 		}
-		if prompt.text != "" && !(len(system) == 1 && system[0].Text == prompt.text) {
+		if promptDiffers(system, prompt) {
 			params = append(params, cm.systemPromptParams(prompt))
 		}
 	}

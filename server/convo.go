@@ -650,6 +650,10 @@ func (cm *ConversationManager) AcceptUserMessage(ctx context.Context, service ll
 	if err := cm.Hydrate(ctx); err != nil {
 		return false, err
 	}
+	if err := cm.refreshIdleSystemPrompt(ctx); err != nil {
+		// The turn goes on with the prompt it has.
+		cm.logger.Warn("failed to refresh system prompt", "error", err)
+	}
 
 	cm.mu.Lock()
 	hadLoop := cm.loop != nil

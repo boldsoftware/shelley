@@ -553,6 +553,10 @@ type Server struct {
 	// compaction is not worth a turn (see idleCompactionMinTokens). Zero
 	// means defaultIdleCompactionMinTokens. Tests set it to 1.
 	idleCompactionMinTokens int
+	// promptRefreshIdle overrides how long a conversation must sit idle
+	// before a turn refreshes its system prompt (see promptRefreshIdle).
+	// Zero means defaultPromptRefreshIdle.
+	promptRefreshIdle time.Duration
 	// idleCompactionMinGrowth overrides how much the compactable part must
 	// grow between idle compactions (see idleCompactionMinGrowth). Zero means
 	// defaultIdleCompactionMinGrowth. Tests set it to 1.
