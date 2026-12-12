@@ -1,7 +1,7 @@
 {
   "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
   "description": "The terminal menu copies and inserts the output. The test seeded a conversation at /c/term-menu, whose directory holds t.sh, which prints \"early-1\" to \"early-200\" (one per line), then \"menu-ready\", then waits reading input. \"The trigger\" is the button with aria-label exactly \"Terminal menu\" and \"the menu\" is \".overflow-menu-panel\". \"The clipboard\" is the text the eval `navigator.clipboard.readText()` returns. \"The input\" is [data-testid=\"message-input\"]. To choose a terminal menu item, click the button with aria-label exactly \"Terminal menu\", then the button with exactly that text inside \".overflow-menu-panel\" (two real clicks). \n1. Navigate to /c/term-menu. Fill the input with \"!bash t.sh\" and click [data-testid=\"send-button\"]. \".terminal-panel-tab-running\" should be visible.\n2. Click the trigger. The menu's buttons (role button inside the menu) should have exactly these texts, in order (assert_texts): [\"Copy visible screen\",\"Copy all output\",\"Insert visible screen into input\",\"Insert all output into input\",\"Show key shortcuts\",\"Render with ghostty\",\"Render with xterm.js\"].\n3. Click the trigger again. The menu should be hidden.\n4. Retry the following steps as one block until they pass (timeout 15s): choose the terminal menu item \"Copy visible screen\" (both clicks inside the block); then the clipboard must contain \"menu-ready\" (eval with expect true).\n5. The menu should be hidden, and the trigger should have the class \"terminal-panel-action-btn-feedback\". The clipboard must not contain \"early-1\" followed by a newline (check once).\n6. Choose the terminal menu item \"Copy all output\". The clipboard should come to contain \"early-1\" followed by a newline (eval with expect true, polled).\n7. Choose the terminal menu item \"Insert visible screen into input\". The input's value should match /menu-ready/, and must not match /early-1\\n/.\n8. Fill the input with \"\". Choose the terminal menu item \"Insert all output into input\". The input's value should match /early-1\\n[^]*menu-ready/ (eval with expect true).",
-  "version": 1,
+  "version": 2,
   "steps": [
     {
       "action": "navigate",
@@ -73,7 +73,13 @@
     },
     {
       "action": "wait_hidden",
-      "selector": ".overflow-menu-panel"
+      "selector": ".overflow-menu-panel",
+      "timeout": "15s"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "button[aria-label=\"Terminal menu\"].terminal-panel-action-btn-feedback",
+      "timeout": "15s"
     },
     {
       "action": "assert_visible",
@@ -138,12 +144,13 @@
     }
   ],
   "metadata": {
-    "created_at": "2026-11-21T04:55:47.492216317Z",
-    "hostname": "phil-dev",
+    "created_at": "2026-12-12T18:34:36.091586357Z",
+    "hostname": "exe-ci-04",
     "model": "claude-sonnet-4-6",
-    "input_tokens": 110325,
-    "output_tokens": 6389,
-    "estimated_cost_usd": 0.16702185,
-    "mode": "generated"
+    "input_tokens": 19832,
+    "output_tokens": 1599,
+    "estimated_cost_usd": 0.0657813,
+    "ci_run": "https://buildkite.com/bold-software/exe-kite-queue/builds/29613",
+    "mode": "healed"
   }
 }
