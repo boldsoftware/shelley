@@ -1086,8 +1086,6 @@ const customizationByConversation = computed(
 );
 const customizationFor = (id: string) => customizationByConversation.value.get(id);
 const rowError = ref("");
-// In workspace mode the Assistant is pinned above the lists, not in them.
-const pinnedAssistant = (id: string) => workspaceMode && workspace.isAssistant(id);
 // A VM framed over the Assistant is what's on screen, not the Assistant.
 const assistantActive = computed(
   () => !props.currentVm && workspace.isAssistant(props.currentConversationId),
@@ -1771,7 +1769,7 @@ function workingDirectory(c: Conversation): { text: string; title: string } | nu
 // --- Archive / unarchive / delete ---
 async function handleArchive(e: MouseEvent, conversationId: string) {
   e.stopPropagation();
-  if (workspace.isAssistant(conversationId)) return;
+  if (workspace.isPinnedAssistant(conversationId)) return;
   const nextConversation = neighborAfterRemoval(flatVisualOrder, conversationId);
   try {
     rowError.value = "";
@@ -1910,7 +1908,8 @@ function archive(e: MouseEvent, id: string) {
   void workspace.confirmArchive(id, () => handleArchive(e, id));
 }
 // Stock Shelley's ⋯ and right-click menu; workspace mode's rows have an
-// Archive button instead. The Assistant can only be renamed.
+// Archive button instead. Workspace mode's Assistant can only be renamed;
+// no Assistant can move to a project.
 function conversationActions(conversation: Conversation): MenuItem[] {
   const id = conversation.conversation_id;
   const rename: MenuItem = {
@@ -1928,7 +1927,7 @@ function conversationActions(conversation: Conversation): MenuItem[] {
           command: () => void markConversationUnread(id),
         },
       ];
-  if (workspace.isAssistant(id)) return [rename, ...markUnread];
+  if (workspace.isPinnedAssistant(id)) return [rename, ...markUnread];
   const note = workspace.archiveNote(id);
   const items: MenuItem[] = [
     {
@@ -1948,8 +1947,9 @@ function conversationActions(conversation: Conversation): MenuItem[] {
   const current = workspace.projectFor(id);
   const targets = workspace.data.value?.projects.filter((p) => p.name !== current?.name) ?? [];
   // The server moves only a person's own top-level conversations, while
-  // idle and without a running action (db.MoveConversation).
+  // idle and without a running action, nor the Assistant (db.MoveConversation).
   if (
+    !workspace.isAssistant(id) &&
     conversation.user_initiated &&
     !conversation.parent_conversation_id &&
     !conversation.external_conversation_id &&
@@ -2248,7 +2248,7 @@ const stableTopLevelConversations = computed(() => {
   void resortKey.value;
   const sorted = sortConversationsByBucket(
     props.conversations.filter(
-      (c) => !c.parent_conversation_id && !pinnedAssistant(c.conversation_id),
+      (c) => !c.parent_conversation_id && !workspace.isPinnedAssistant(c.conversation_id),
     ),
   );
   const { items, order } = applyStableOrder(sorted, topOrder);
@@ -2306,7 +2306,7 @@ const stableArchivedConversations = computed(() => {
   resetOrderRefsForResort();
   void resortKey.value;
   const sorted = sortConversationsByBucket(
-    archivedRows.value.filter((c) => !pinnedAssistant(c.conversation_id)),
+    archivedRows.value.filter((c) => !workspace.isPinnedAssistant(c.conversation_id)),
   );
   const { items, order } = applyStableOrder(sorted, archivedOrder);
   archivedOrder = order;
@@ -2387,7 +2387,7 @@ const displayedConversations = computed<(Conversation | ConversationWithState)[]
     return filterDrawerQuery(
       filterConversationsByParticipantQuery(
         filterConversationsByDay(
-          (searchResults.value ?? []).filter((c) => !pinnedAssistant(c.conversation_id)),
+          (searchResults.value ?? []).filter((c) => !workspace.isPinnedAssistant(c.conversation_id)),
           selectedDay.value,
         ),
         selectedUsers.value,
@@ -2405,7 +2405,7 @@ const displayedConversationIds = computed(
 );
 const selectableConversations = computed(() =>
   displayedConversations.value.filter(
-    (c) => c.conversation_id !== COMPOSER_ROW_ID && !workspace.isAssistant(c.conversation_id),
+    (c) => c.conversation_id !== COMPOSER_ROW_ID && !workspace.isPinnedAssistant(c.conversation_id),
   ),
 );
 const selectableIds = computed(
@@ -2425,6 +2425,7 @@ const canMoveSelection = computed(
     !!workspace.data.value?.projects.length &&
     selectedConversations.value.every(
       (c) =>
+        !workspace.isAssistant(c.conversation_id) &&
         c.user_initiated &&
         !c.parent_conversation_id &&
         !c.external_conversation_id &&
@@ -2597,13 +2598,13 @@ const tagFilterPool = computed<ConversationWithParticipants[]>(() => {
   if (isSearching.value)
     return filterConversationsByParticipantQuery(
       filterConversationsByDay(
-        filterUnread(searchResults.value ?? []).filter((c) => !pinnedAssistant(c.conversation_id)),
+        filterUnread(searchResults.value ?? []).filter((c) => !workspace.isPinnedAssistant(c.conversation_id)),
         selectedDay.value,
       ),
       selectedUsers.value,
       parsedQuery.value.includeUnattributed,
     );
-  const pool = filterUnread(listPool.value).filter((c) => !pinnedAssistant(c.conversation_id));
+  const pool = filterUnread(listPool.value).filter((c) => !workspace.isPinnedAssistant(c.conversation_id));
   return filterConversationsByParticipantQuery(
     filterConversationsByDay(pool, selectedDay.value),
     selectedUsers.value,
@@ -2824,7 +2825,7 @@ const projectGroups = computed(() => {
     conversations: [] as Conversation[],
   };
   for (const conversation of displayedConversations.value) {
-    if (pinnedAssistant(conversation.conversation_id)) continue;
+    if (workspace.isPinnedAssistant(conversation.conversation_id)) continue;
     const project =
       memberships.get(conversation.conversation_id) ??
       props.composerProjects.get(conversation.conversation_id) ??

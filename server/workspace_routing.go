@@ -226,7 +226,10 @@ func (s *Server) allowConversationMutation(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "The conversation is starting; wait for its first message to be accepted", http.StatusConflict)
 		return false
 	}
-	if operation == "archive" || operation == "delete" {
+	// Workspace mode pins the Assistant at /. Elsewhere nothing shows it or
+	// makes another conversation the Assistant, so it goes like any other;
+	// the next text makes a new one.
+	if (operation == "archive" || operation == "delete") && s.workspaceMode() {
 		assistant, err := s.isAssistant(r.Context(), id)
 		if err != nil {
 			s.internalError(w, "Failed to check for the Assistant", err)

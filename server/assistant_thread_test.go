@@ -51,7 +51,7 @@ func workspaceChanged(t *testing.T, s *Server, change func()) bool {
 // Texts go to the new Assistant from then on, it is named like any
 // conversation, and clients are told. The old Assistant is an ordinary
 // conversation that still answers the texts it took, and can be archived
-// and deleted; the Assistant can't be.
+// and deleted; in workspace mode the Assistant can't be.
 func TestNewAssistantThread(t *testing.T) {
 	for _, workspace := range []bool{false, true} {
 		t.Run(map[bool]string{false: "default", true: "workspace"}[workspace], func(t *testing.T) {
@@ -156,13 +156,54 @@ func TestNewAssistantThread(t *testing.T) {
 			}
 
 			// The Assistant stays; the old one can go.
-			call(t, h, http.StatusConflict, "POST", "/api/conversation/"+newID+"/archive", "")
-			call(t, h, http.StatusConflict, "POST", "/api/conversation/"+newID+"/delete", "")
+			if workspace {
+				call(t, h, http.StatusConflict, "POST", "/api/conversation/"+newID+"/archive", "")
+				call(t, h, http.StatusConflict, "POST", "/api/conversation/"+newID+"/delete", "")
+			}
 			call(t, h, http.StatusOK, "POST", "/api/conversation/"+newID+"/rename", `{"slug":"my-assistant"}`)
 			call(t, h, http.StatusOK, "POST", "/api/conversation/"+old+"/archive", "")
 			call(t, h, http.StatusOK, "POST", "/api/conversation/"+old+"/delete", "")
 			if got := currentAssistant(t, server); got != newID {
 				t.Fatalf("Assistant = %q after the old one went, want %q", got, newID)
+			}
+		})
+	}
+}
+
+// Outside workspace mode nothing in the UI shows the Assistant or makes
+// another conversation the Assistant, so the Assistant archives and deletes
+// like any conversation; clients are told, and the next text makes a new one.
+func TestRemoveAssistantOutsideWorkspace(t *testing.T) {
+	for _, operation := range []string{"archive", "delete"} {
+		t.Run(operation, func(t *testing.T) {
+			t.Parallel()
+			server, database, h, _ := debugChannelTestServer(t)
+			t.Cleanup(func() { stopActiveConversationLoops(server) })
+			a := &assistantChannelTest{t: t, server: server, database: database, h: h}
+			// receive texts, and returns the Assistant it went to once idle.
+			receive := func(text string) string {
+				t.Helper()
+				body := map[string]string{"text": messageUserText(t, claudetool.MessageUserInput{Text: text})}
+				if w := postJSON(t, h, "/api/debug/channels/debug-p/receive", body); w.Code != http.StatusOK {
+					t.Fatalf("receive: status %d: %s", w.Code, w.Body.String())
+				}
+				a.assistantID = chatAssistant(t, server, "debug-p")
+				a.waitIdle()
+				return a.assistantID
+			}
+			old := receive("hi")
+
+			if !workspaceChanged(t, server, func() {
+				call(t, h, http.StatusOK, "POST", "/api/conversation/"+old+"/"+operation, "")
+			}) {
+				t.Fatalf("no workspace_changed for the %sd Assistant", operation)
+			}
+			if got := currentAssistant(t, server); got != "" {
+				t.Fatalf("Assistant = %q after it was %sd, want none", got, operation)
+			}
+
+			if got := receive("again"); got == old {
+				t.Fatalf("the next text went to the %sd Assistant %s", operation, old)
 			}
 		})
 	}
@@ -286,8 +327,8 @@ func TestAssistantLabelChangesTools(t *testing.T) {
 }
 
 // The Assistant profile can't be the default, which every new
-// conversation would take, and the Assistant can't switch away from it, as
-// it can't be archived; earlier ones can. Without the profile, a new
+// conversation would take, and the Assistant can't switch away from it;
+// earlier ones can. Without the profile, a new
 // Assistant starts from the default's settings, as its own.
 func TestAssistantProfileRules(t *testing.T) {
 	t.Parallel()
@@ -379,8 +420,8 @@ func TestAssistantProfileRules(t *testing.T) {
 
 // PUT /api/workspace/assistant makes an idle conversation the Assistant,
 // labelled with the Assistant profile, so its next turn has the texting and
-// Slack tools, and clients are told. The Assistant it replaces can then be
-// archived.
+// Slack tools, and clients are told. Archived, an Assistant is one no
+// longer.
 func TestPinAssistant(t *testing.T) {
 	t.Parallel()
 	e := newProfileEnv(t)
@@ -420,7 +461,6 @@ func TestPinAssistant(t *testing.T) {
 	slack(true)
 	e.want(204, "PUT", "/api/workspace/assistant", `{"conversation_id":"`+id+`"}`)
 
-	e.want(409, "POST", "/api/conversation/"+id+"/archive", "")
 	e.want(200, "POST", "/api/conversation/"+old+"/archive", "")
 	// Neither an archived conversation nor a project's can be pinned.
 	e.want(409, "PUT", "/api/workspace/assistant", `{"conversation_id":"`+old+`"}`)
@@ -432,20 +472,16 @@ func TestPinAssistant(t *testing.T) {
 		t.Fatalf("Assistant = %q, want %q", got, id)
 	}
 
-	// Archived all the same, as by a race, it is no Assistant until it's
-	// unarchived.
-	if _, err := e.database.ArchiveConversation(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
-	if got := currentAssistant(t, e.srv); got != "" {
-		t.Fatalf("archived Assistant = %q, want none", got)
-	}
+	// Archived, it is no Assistant, even once unarchived: it may then move
+	// to a project, as the Assistant can't.
 	if !workspaceChanged(t, e.srv, func() {
-		e.want(200, "POST", "/api/conversation/"+id+"/unarchive", "")
+		e.want(200, "POST", "/api/conversation/"+id+"/archive", "")
 	}) {
-		t.Fatal("no workspace_changed for the unarchived Assistant")
+		t.Fatal("no workspace_changed for the archived Assistant")
 	}
-	if got := currentAssistant(t, e.srv); got != id {
-		t.Fatalf("Assistant = %q, want the unarchived %q", got, id)
+	e.want(200, "POST", "/api/conversation/"+id+"/unarchive", "")
+	if got := currentAssistant(t, e.srv); got != "" {
+		t.Fatalf("Assistant = %q after it was archived and unarchived, want none", got)
 	}
+	e.want(200, "PUT", "/api/conversation/"+id+"/project", `{"project":"Mine"}`)
 }

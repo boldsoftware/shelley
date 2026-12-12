@@ -9,6 +9,10 @@ SELECT assistant_id FROM workspace_assistant;
 INSERT INTO pinned_assistant (singleton, conversation_id) VALUES (1, ?)
 ON CONFLICT (singleton) DO UPDATE SET conversation_id = excluded.conversation_id;
 
+-- name: UnpinAssistant :exec
+-- Lets the conversation go as the Assistant, should it be.
+DELETE FROM pinned_assistant WHERE conversation_id = ?;
+
 -- name: GetWorkspaceConversation :one
 SELECT * FROM workspace_conversations WHERE conversation_id = ?;
 

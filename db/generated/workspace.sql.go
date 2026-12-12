@@ -502,6 +502,16 @@ func (q *Queries) UnbindChatConversation(ctx context.Context, conversationID str
 	return err
 }
 
+const unpinAssistant = `-- name: UnpinAssistant :exec
+DELETE FROM pinned_assistant WHERE conversation_id = ?
+`
+
+// Lets the conversation go as the Assistant, should it be.
+func (q *Queries) UnpinAssistant(ctx context.Context, conversationID string) error {
+	_, err := q.db.ExecContext(ctx, unpinAssistant, conversationID)
+	return err
+}
+
 const workspaceMode = `-- name: WorkspaceMode :one
 SELECT CAST(EXISTS (SELECT 1 FROM feature_flags WHERE name = 'workspace' AND trim(value) = 'true') AS BOOLEAN)
 `

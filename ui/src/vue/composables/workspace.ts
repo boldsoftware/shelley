@@ -143,6 +143,7 @@ export function createWorkspaceState(t: Translate, onRunFinished: (run: ActionRu
     archiveConfirmation.value = null;
     pending?.answer(confirmed);
   }
+  const isAssistant = (id: string | null | undefined) => !!id && id === data.value?.assistant_id;
   return {
     data,
     error,
@@ -179,7 +180,11 @@ export function createWorkspaceState(t: Translate, onRunFinished: (run: ActionRu
     newProjectConversation: (project = "") => {
       newConversationRequest.value = { project };
     },
-    isAssistant: (id: string | null | undefined) => !!id && id === data.value?.assistant_id,
+    isAssistant,
+    /** Whether id is workspace mode's Assistant, pinned at / and above the
+     * drawer's lists. It can't be archived or deleted; elsewhere the
+     * Assistant goes like any conversation. */
+    isPinnedAssistant: (id: string | null | undefined) => workspaceMode && isAssistant(id),
     vmFor,
     archiveNote,
     archiveConfirmation,

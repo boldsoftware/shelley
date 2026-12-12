@@ -3726,22 +3726,16 @@ func (s *Server) handleArchiveConversation(w http.ResponseWriter, r *http.Reques
 // handleUnarchiveConversation handles POST /conversation/<id>/unarchive
 func (s *Server) handleUnarchiveConversation(w http.ResponseWriter, r *http.Request, conversationID string) {
 	ctx := r.Context()
-	member, err := s.inProject(ctx, conversationID)
-	if err != nil {
-		s.internalError(w, "Failed to load conversation's project", err, "conversationID", conversationID)
-		return
-	}
 	conversation, err := s.db.UnarchiveConversation(ctx, conversationID)
 	if err != nil {
 		s.internalError(w, "Failed to unarchive conversation", err, "conversationID", conversationID)
 		return
 	}
-	if !member {
-		// The Assistant, should it have been archived, is again.
-		if member, err = s.inProject(ctx, conversationID); err != nil {
-			s.internalError(w, "Failed to load conversation's project", err, "conversationID", conversationID)
-			return
-		}
+	// Read after unarchiving, so a concurrent move into a project is seen.
+	member, err := s.inProject(ctx, conversationID)
+	if err != nil {
+		s.internalError(w, "Failed to load conversation's project", err, "conversationID", conversationID)
+		return
 	}
 	if member {
 		s.notifyWorkspaceChanged() // and stop deleting the conversation's VM, if it has one

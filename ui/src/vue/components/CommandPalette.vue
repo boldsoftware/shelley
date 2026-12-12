@@ -705,7 +705,11 @@ const actionItems = computed<CommandItem[]>(() => {
   });
 
   // Archive current conversation
-  if (props.currentConversation && !props.isAssistant && !props.currentConversation.archived) {
+  if (
+    props.currentConversation &&
+    !(workspaceMode && props.isAssistant) &&
+    !props.currentConversation.archived
+  ) {
     const conv = props.currentConversation;
     items.push({
       id: "archive-conversation",

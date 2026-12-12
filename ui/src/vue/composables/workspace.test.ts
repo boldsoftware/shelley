@@ -69,6 +69,7 @@ test("idle snapshots are SSE-driven and identical snapshots preserve references"
   const first = workspace.data.value;
   assert.equal(workspace.isAssistant("assistant"), true);
   assert.equal(workspace.isAssistant(null), false);
+  assert.equal(workspace.isPinnedAssistant("assistant"), false, "only workspace mode pins it");
   assert.equal(workspace.projectFor("task")?.name, "Blog");
   assert.equal(workspace.projectFor("assistant"), undefined);
   t.mock.timers.tick(10_000);

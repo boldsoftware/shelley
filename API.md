@@ -707,10 +707,10 @@ one an agent or a client creates, is an ordinary conversation.
   that these tools use. A new Assistant without the profile starts from
   the default profile's settings, as its own, with these tools on and
   notifications off, labelled `Assistant` all the same.
-- The Assistant can't be archived, deleted, or switched to another profile
-  (`409`); make another conversation the Assistant first. Earlier ones
-  can be. Should it be archived or deleted all the same, there is no
-  Assistant until one is made as above. The `Assistant` profile can't be
+- The Assistant can't be switched to another profile, nor, in workspace
+  mode, archived or deleted (`409`); make another conversation the
+  Assistant first. Earlier ones can be. Once it is archived or deleted,
+  even if unarchived, there is no Assistant until one is made as above. The `Assistant` profile can't be
   the default (`409`), and no project can be named `Assistant` (`400`).
 - When the Assistant changes, `/api/stream2` sends
   `{"workspace_changed": true}`.

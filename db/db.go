@@ -2478,9 +2478,13 @@ func (db *DB) SearchArchivedConversations(ctx context.Context, query string, lim
 	})
 }
 
-// ArchiveConversation archives a conversation
+// ArchiveConversation archives a conversation. Should it be the Assistant,
+// it is no longer, even once unarchived.
 func (db *DB) ArchiveConversation(ctx context.Context, conversationID string) (*generated.Conversation, error) {
 	conversation, err := db.QueriesTxRes(ctx, func(q *generated.Queries) (generated.Conversation, error) {
+		if err := q.UnpinAssistant(ctx, conversationID); err != nil {
+			return generated.Conversation{}, err
+		}
 		return q.ArchiveConversation(ctx, conversationID)
 	})
 	return &conversation, err

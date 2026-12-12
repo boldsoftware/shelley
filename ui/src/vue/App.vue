@@ -545,8 +545,7 @@ const initialIsNew = isNewPath() || (!getSlugFromPath() && hasPendingNewDraft())
 function updateUrlWithSlug(conversation: Conversation | undefined) {
   const currentSlug = getSlugFromPath();
   // In workspace mode the Assistant lives at "/".
-  const assistant =
-    workspaceMode && !!conversation && workspace.isAssistant(conversation.conversation_id);
+  const assistant = !!conversation && workspace.isPinnedAssistant(conversation.conversation_id);
   let newSlug: string | null = null;
   if (assistant) {
     newSlug = null;
@@ -573,7 +572,7 @@ function updateUrlWithSlug(conversation: Conversation | undefined) {
 
 // The path conversation's page lives at: in workspace mode the Assistant's is "/".
 function conversationPath(conversation: Conversation) {
-  return workspaceMode && workspace.isAssistant(conversation.conversation_id)
+  return workspace.isPinnedAssistant(conversation.conversation_id)
     ? "/"
     : `/c/${conversation.slug && !isGeneratedId(conversation.slug) ? conversation.slug : conversation.conversation_id}`;
 }
@@ -1022,7 +1021,7 @@ const markShownUnread = computed(() => {
     drawerCurrentConversationId.value === c.conversation_id &&
     !c.is_draft &&
     !c.archived &&
-    !(workspaceMode && workspace.isAssistant(c.conversation_id)) &&
+    !workspace.isPinnedAssistant(c.conversation_id) &&
     !readMarks.unreadTime(c)
     ? async () => {
         try {
@@ -1431,7 +1430,7 @@ function handleConversationRenamed(conversation: Conversation) {
 }
 
 async function archiveFromChat(conversationId: string) {
-  if (workspace.isAssistant(conversationId)) throw new Error("Assistant cannot be archived");
+  if (workspace.isPinnedAssistant(conversationId)) throw new Error("Assistant cannot be archived");
   await workspace.confirmArchive(conversationId, async () => {
     await api.archiveConversation(conversationId);
     handleConversationRemoved(conversationId);
@@ -1439,7 +1438,7 @@ async function archiveFromChat(conversationId: string) {
 }
 
 async function archiveFromPalette(conversationId: string) {
-  if (workspace.isAssistant(conversationId)) return;
+  if (workspace.isPinnedAssistant(conversationId)) return;
   try {
     await workspace.confirmArchive(conversationId, async () => {
       await api.archiveConversation(conversationId);

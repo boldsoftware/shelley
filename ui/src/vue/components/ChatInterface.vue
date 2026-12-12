@@ -74,14 +74,7 @@
           :show-directory="isMobile && !isAssistant"
           :cwd="currentConversation?.cwd || selectedCwd"
           :links="links"
-          :can-archive="
-            !!(
-              conversationId &&
-              onArchiveConversation &&
-              !currentConversation?.archived &&
-              !isAssistant
-            )
-          "
+          :can-archive="canArchive"
           :can-mark-unread="!!onMarkUnread"
           :archive-note="workspace.archiveNote(conversationId)"
           :can-export="!!(conversationId && messages.length > 0)"
@@ -2986,6 +2979,14 @@ const showPlace = computed(
 const hasCwd = computed(() => !!(props.currentConversation?.cwd || selectedCwd.value));
 // Workspace mode's Assistant works on no repository: no diffs or git graph.
 const gitActions = computed(() => hasCwd.value && !(workspaceMode && props.isAssistant));
+// Workspace mode's Assistant is pinned at /; it can't be archived.
+const canArchive = computed(
+  () =>
+    !!props.conversationId &&
+    !!props.onArchiveConversation &&
+    !props.currentConversation?.archived &&
+    !(workspaceMode && props.isAssistant),
+);
 const proxyURL = computed(() => `https://${hostname}/`);
 // On exe.dev hosts the welcome message advertises the proxy features; off
 // exe.dev those don't apply, so show a shorter variant without proxy details.
@@ -5218,7 +5219,7 @@ function openExport() {
   window.open(`/export/${props.conversationId}`, "_blank", "noopener");
 }
 async function archiveFromMenu() {
-  if (!props.conversationId || !props.onArchiveConversation || props.isAssistant) return;
+  if (!canArchive.value || !props.conversationId || !props.onArchiveConversation) return;
   try {
     await props.onArchiveConversation(props.conversationId);
   } catch (err) {
@@ -5262,14 +5263,7 @@ function handleMenuShortcut(e: KeyboardEvent) {
       if (!e.repeat) focusOrOpenTerminal();
       break;
     case "archive":
-      if (
-        !props.conversationId ||
-        !props.onArchiveConversation ||
-        props.currentConversation?.archived ||
-        props.isAssistant
-      )
-        return;
-      void archiveFromMenu();
+      if (canArchive.value) void archiveFromMenu();
       break;
     case "export":
       if (!props.conversationId || messages.value.length === 0) return;
