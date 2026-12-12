@@ -1801,7 +1801,7 @@ const modelUpgrade = computed(() => {
   return { from, to };
 });
 
-const upgradeAllDone = ref(!!window.__SHELLEY_INIT__?.model_upgrade_prompt_done);
+
 // The switch just made, to repeat on other chats. Held in a ref because the
 // upgrade itself is gone once the switch lands.
 const upgradeAllPair = ref<{
@@ -1818,13 +1818,13 @@ const upgradeAllResult = ref<{ conversationId: string; text: string; detail?: st
 const upgradeAllResultShown = computed(() =>
   upgradeAllResult.value?.conversationId === props.conversationId ? upgradeAllResult.value : null,
 );
-// Offered once ever, in the chat just switched once the server accepted it,
+// Offered once per destination, in the chat just switched once the server accepted it,
 // and only when some other chat is still on the old model.
 const upgradeAllOffer = computed(() => {
   const pair = upgradeAllPair.value;
   return (
-    !upgradeAllDone.value &&
     !!pair &&
+    !models.value.find((m) => m.id === pair.to)?.upgrade_prompt_done &&
     pair.conversationId === props.conversationId &&
     conversations.value.some(
       (c) => c.model === pair.from && c.conversation_id !== props.conversationId && !c.archived,
@@ -1853,7 +1853,7 @@ async function upgradeAllOthers() {
   const { conversationId, from, to, fromName, toName } = upgradeAllPair.value!;
   try {
     const { upgraded: n, skipped } = await api.upgradeAllModels(from, to);
-    upgradeAllDone.value = true;
+    markUpgradeAnswered(to);
     const chats = (k: number) => `${k} ${k === 1 ? "chat" : "chats"}`;
     upgradeAllResult.value = {
       conversationId,
@@ -1868,10 +1868,17 @@ async function upgradeAllOthers() {
   }
 }
 
+function markUpgradeAnswered(to: string) {
+  const model = models.value.find((m) => m.id === to);
+  if (model) model.upgrade_prompt_done = true;
+  if (upgradeAllPair.value?.to === to) upgradeAllPair.value = null;
+}
+
 async function dismissUpgradeOffer() {
-  upgradeAllDone.value = true;
+  const { to } = upgradeAllPair.value!;
   try {
-    await api.dismissUpgradePrompt();
+    await api.dismissUpgradePrompt(to);
+    markUpgradeAnswered(to);
   } catch (err) {
     error.value = err instanceof Error ? err.message : "Failed to record the answer";
   }

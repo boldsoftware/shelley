@@ -345,10 +345,12 @@ class ApiService {
     );
   }
 
-  async dismissUpgradePrompt(): Promise<void> {
-    await apiFetch("/api/model-upgrade/prompt-dismissed", "Failed to record the answer", {
-      method: "POST",
-    });
+  async dismissUpgradePrompt(to: string): Promise<void> {
+    await apiFetch(
+      "/api/model-upgrade/prompt-dismissed",
+      "Failed to record the answer",
+      sendJSON("POST", { to }),
+    );
   }
 
   async refreshModels(): Promise<AvailableModel[]> {

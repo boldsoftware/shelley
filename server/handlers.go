@@ -653,11 +653,7 @@ func (s *Server) serveIndexWithInit(w http.ResponseWriter, r *http.Request, fs h
 	// Note: AGENTS.md content is NOT embedded in init data. It is fetched fresh
 	// via /api/user-agents-md when the editor modal opens so that reopening
 	// after a save shows current disk state, not stale page-load content.
-	promptDone, err := s.db.GetSetting(r.Context(), upgradePromptKey)
-	if err != nil {
-		s.internalError(w, "Failed to read settings", err)
-		return
-	}
+
 	devProdTabs, err := s.devProdTabs(r.Context())
 	if err != nil {
 		s.internalError(w, "Failed to read feature flags", err)
@@ -669,7 +665,6 @@ func (s *Server) serveIndexWithInit(w http.ResponseWriter, r *http.Request, fs h
 		"dev_prod_tabs":              devProdTabs,
 		"models":                     modelList,
 		"model_discovery_incomplete": discoveryIncomplete,
-		"model_upgrade_prompt_done":  promptDone != "",
 		"default_model":              defaultModel,
 		"hostname":                   hostname,
 		"default_cwd":                defaultCwd,
@@ -2994,6 +2989,7 @@ type ModelInfo struct {
 	// don't know about this field simply ignore it.
 	Tier              int           `json:"tier,omitempty"`
 	Upgrade           *ModelUpgrade `json:"upgrade,omitempty"`
+	UpgradePromptDone bool          `json:"upgrade_prompt_done,omitempty"`
 	SupportsImages    bool          `json:"supports_images"`
 	SupportsReasoning bool          `json:"supports_reasoning"`
 	ReasoningLevels   []string      `json:"reasoning_levels,omitempty"`
@@ -3410,17 +3406,18 @@ func upgradeDismissedKey(from, to string) string {
 	return upgradeDismissedKeyPrefix + from + ":" + to
 }
 
-// upgradePromptKey records that the "upgrade your other conversations too?"
-// offer has been answered, so it is never made again.
-const upgradePromptKey = "model_upgrade_prompt_done"
+func upgradePromptKey(to string) string {
+	return "model_upgrade_prompt_done:" + to
+}
 
-// hideDismissedUpgrades drops only the exact upgrade pairs the user dismissed.
+// Individual upgrades are dismissed per pair; "Switch all" is answered per destination.
 func (s *Server) hideDismissedUpgrades(ctx context.Context, modelList []ModelInfo) error {
 	settings, err := s.db.GetAllSettings(ctx)
 	if err != nil {
 		return err
 	}
 	for i := range modelList {
+		modelList[i].UpgradePromptDone = settings[upgradePromptKey(modelList[i].ID)] != ""
 		if u := modelList[i].Upgrade; u != nil && settings[upgradeDismissedKey(modelList[i].ID, u.To)] != "" {
 			modelList[i].Upgrade = nil
 		}
@@ -3496,19 +3493,31 @@ func (s *Server) handleUpgradeAllModels(w http.ResponseWriter, r *http.Request) 
 		}
 		upgraded++
 	}
-	if err := s.db.SetSetting(ctx, upgradePromptKey, "1"); err != nil {
+	if err := s.db.SetSetting(ctx, upgradePromptKey(req.To), "1"); err != nil {
 		s.internalError(w, "Failed to record the offer", err)
 		return
 	}
+	s.notifyModelsChanged()
 	writeJSON(w, http.StatusOK, map[string]int{"upgraded": upgraded, "skipped": skipped})
 }
 
 // handleDismissUpgradePrompt spends the offer without moving anything.
 func (s *Server) handleDismissUpgradePrompt(w http.ResponseWriter, r *http.Request) {
-	if err := s.db.SetSetting(r.Context(), upgradePromptKey, "1"); err != nil {
+	var req struct {
+		To string `json:"to"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if models.ByID(req.To) == nil {
+		http.Error(w, "to must be a built-in model id", http.StatusBadRequest)
+		return
+	}
+	if err := s.db.SetSetting(r.Context(), upgradePromptKey(req.To), "1"); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	s.notifyModelsChanged()
 	w.WriteHeader(http.StatusNoContent)
 }
 

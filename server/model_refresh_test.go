@@ -515,6 +515,26 @@ func TestModelUpgradeDismissedPerPair(t *testing.T) {
 	}
 }
 
+func TestUpgradePromptPerDestination(t *testing.T) {
+	s := &Server{db: testDB(t)}
+	ctx := context.Background()
+	if err := s.db.SetSetting(ctx, "model_upgrade_prompt_done", "1"); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s.handleDismissUpgradePrompt(rec, httptest.NewRequest(http.MethodPost, "/api/model-upgrade/prompt-dismissed", strings.NewReader(`{"to":"claude-opus-4.8"}`)))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("dismiss: %d %s", rec.Code, rec.Body)
+	}
+	list := []ModelInfo{{ID: "claude-opus-4.8"}, {ID: "claude-opus-5.5"}}
+	if err := s.hideDismissedUpgrades(ctx, list); err != nil {
+		t.Fatal(err)
+	}
+	if !list[0].UpgradePromptDone || list[1].UpgradePromptDone {
+		t.Fatalf("only the answered destination should be marked: %+v", list)
+	}
+}
+
 func TestUpgradeAllMovesOtherConversations(t *testing.T) {
 	mgr, err := models.NewManager(&models.Config{
 		Models: []models.Built{
@@ -583,7 +603,7 @@ func TestUpgradeAllMovesOtherConversations(t *testing.T) {
 	if derefString(untouched.Model) != "claude-opus-4.8" {
 		t.Fatalf("other model = %q", derefString(untouched.Model))
 	}
-	if done, err := s.db.GetSetting(ctx, upgradePromptKey); err != nil || done == "" {
+	if done, err := s.db.GetSetting(ctx, upgradePromptKey("claude-opus-5.5")); err != nil || done == "" {
 		t.Fatalf("prompt key = %q, %v", done, err)
 	}
 }

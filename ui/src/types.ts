@@ -147,6 +147,7 @@ export interface Model {
   tier?: number;
   // Ready model that replaces this one; kind is "version" or "generation".
   upgrade?: { to: string; kind: "version" | "generation"; line: string };
+  upgrade_prompt_done?: boolean;
   // Reasoning level applied when a conversation carries no explicit
   // thinking_level override. Empty when the provider picks its own default.
   default_reasoning_level?: string;
@@ -334,9 +335,7 @@ export interface InitData {
   workspace?: boolean;
   // workspace mode's sidebar dev/prod tabs: see services/exeVms.ts.
   dev_prod_tabs?: boolean;
-  // True once the "upgrade your other conversations too?" offer has been
-  // answered, so it is never made again.
-  model_upgrade_prompt_done?: boolean;
+
   banner?: string; // If set, shown as a top-of-page banner (e.g. to mark demo instances)
 }
 
