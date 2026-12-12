@@ -75,6 +75,27 @@ func convertToolSchemas(tools []*llm.Tool) ([]gemini.FunctionDeclaration, error)
 	return decls, nil
 }
 
+// skipThoughtSignatureValidator is the signature Gemini documents for a
+// function call it did not sign: https://aistudio.google.com/docs/thought-signatures?generate-content=true#faqs
+const skipThoughtSignatureValidator = "skip_thought_signature_validator"
+
+// skipUnsignedFunctionCallValidation marks the first function call in parts
+// when nothing up to it carries a thought signature. Gemini signs only the
+// first call of a step and answers 400 when a step of the current turn comes
+// back without it, as happens once in-place compaction hides the signed call
+// of a parallel batch, or when another provider made the calls.
+func skipUnsignedFunctionCallValidation(parts []gemini.Part) {
+	for i := range parts {
+		if parts[i].ThoughtSignature != "" {
+			return
+		}
+		if parts[i].FunctionCall != nil {
+			parts[i].ThoughtSignature = skipThoughtSignatureValidator
+			return
+		}
+	}
+}
+
 // buildGeminiRequest converts Sketch's llm.Request to Gemini's request format
 func (s *Service) buildGeminiRequest(req *llm.Request) (*gemini.Request, error) {
 	var err error
@@ -268,6 +289,7 @@ func (s *Service) buildGeminiRequest(req *llm.Request) (*gemini.Request, error) 
 			}
 		}
 
+		skipUnsignedFunctionCallValidation(content.Parts)
 		if len(content.Parts) > 0 {
 			gemReq.Contents = append(gemReq.Contents, content)
 		}

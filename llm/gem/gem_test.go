@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1096,5 +1097,36 @@ func TestThinkingConfigRequestOverride(t *testing.T) {
 				t.Errorf("includeThoughts = %v, want %v (thought summaries are only returned when requested)", tc.IncludeThoughts, wantThoughts)
 			}
 		})
+	}
+}
+
+// Gemini signs only the first call of a parallel batch and rejects the current
+// turn when a step's first call is unsigned. Steps whose signed call was hidden
+// by compaction, or that another provider wrote, replay with the skip sentinel.
+func TestBuildGeminiRequestUnsignedFunctionCalls(t *testing.T) {
+	call := func(id, sig string) llm.Content {
+		return llm.Content{ID: id, Type: llm.ContentTypeToolUse, ToolName: "bash", ToolInput: json.RawMessage(`{}`), Signature: sig}
+	}
+	gemOrigin := &llm.MessageOrigin{Provider: "gemini", Transport: "gemini-generate-content", Model: "gemini-4-carbon"}
+	req, err := (&Service{Model: "gemini-4-carbon"}).buildGeminiRequest(&llm.Request{Messages: []llm.Message{
+		{Role: llm.MessageRoleAssistant, Origin: gemOrigin, Content: []llm.Content{call("a", "real"), call("b", "")}},
+		{Role: llm.MessageRoleAssistant, Origin: gemOrigin, Content: []llm.Content{call("c", ""), call("d", "")}},
+		{Role: llm.MessageRoleAssistant, Origin: gemOrigin, Content: []llm.Content{{Type: llm.ContentTypeThinking, Thinking: "t", Signature: "thought"}, call("e", "")}},
+		{Role: llm.MessageRoleAssistant, Origin: &llm.MessageOrigin{Provider: "anthropic", Transport: "anthropic-messages", Model: "claude"}, Content: []llm.Content{call("f", "foreign")}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, content := range req.Contents {
+		for _, part := range content.Parts {
+			if part.FunctionCall != nil {
+				got = append(got, part.FunctionCall.ID+"="+part.ThoughtSignature)
+			}
+		}
+	}
+	want := []string{"a=real", "b=", "c=skip_thought_signature_validator", "d=", "e=", "f=skip_thought_signature_validator"}
+	if !slices.Equal(got, want) {
+		t.Errorf("function call signatures = %q, want %q", got, want)
 	}
 }
