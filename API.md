@@ -369,7 +369,8 @@ directory's contents, and background jobs stay where they are.
 2. `POST /api/conversations/import-bundle` on the target, with the bundle as
    the body, adds the conversation and its subagents with their ids,
    history, title (a taken slug gets a suffix), tags, model, and options
-   (profile label included), unarchived, idle, and not unread. Each keeps its
+   (profile label included; end-of-turn hooks are dropped), unarchived,
+   idle, and not unread. Each keeps its
    directory if that exists here, else takes the home directory. `201
    {"conversation_id", "slug", "cwd", "cwd_kept"}`: the top-level
    conversation's slug and directory here, and whether that is the source's.

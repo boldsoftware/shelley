@@ -111,6 +111,15 @@ func TestTransferConversation(t *testing.T) {
 	ctx := t.Context()
 	parent, child := newTransferSource(t, source)
 	id := parent.ConversationID
+	// Its end-of-turn hooks are the source's; they stay behind.
+	withoutHooks := parent.ConversationOptions
+	if _, err := source.db.RegisterConversationHook(ctx, id, db.ConversationHook{URL: "http://notify.int.exe.xyz/"}); err != nil {
+		t.Fatal(err)
+	}
+	parent, err := source.db.GetConversationByID(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	export := source.call("GET", "/api/conversation/"+id+"/export", "")
 	if export.Code != http.StatusOK {
@@ -123,7 +132,8 @@ func TestTransferConversation(t *testing.T) {
 	}
 
 	// The conversation and its subagent arrive as they were, idle and
-	// unarchived, but for the subagent's directory, which isn't here.
+	// unarchived, but for the subagent's directory, which isn't here, and
+	// the hooks.
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatal(err)
@@ -136,6 +146,8 @@ func TestTransferConversation(t *testing.T) {
 		wantRow := *c
 		if c == child {
 			wantRow.Cwd = &home
+		} else {
+			wantRow.ConversationOptions = withoutHooks
 		}
 		wantRow.CreatedAt, wantRow.UpdatedAt = wantRow.CreatedAt.Truncate(time.Second), wantRow.UpdatedAt.Truncate(time.Second)
 		if !reflect.DeepEqual(*got, wantRow) {
@@ -231,6 +243,21 @@ func TestTransferConversationRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	refuse(target, "POST", "/api/conversations/import-bundle", string(strayBody), http.StatusBadRequest, "is not "+id+"'s")
+	// An id that can't be used here, e.g. one that would add lines to
+	// the SSH configuration a VM conversation's id reaches.
+	renamed := bundle
+	renamed.Subagents = []db.ImportedConversation{bundle.Subagents[0]}
+	sub := &renamed.Subagents[0]
+	sub.Conversation.ConversationID = "chelper\nMatch all"
+	sub.Messages = append([]generated.Message(nil), sub.Messages...)
+	for i := range sub.Messages {
+		sub.Messages[i].ConversationID = sub.Conversation.ConversationID
+	}
+	renamedBody, err := json.Marshal(renamed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refuse(target, "POST", "/api/conversations/import-bundle", string(renamedBody), http.StatusBadRequest, "not a single path element of printable UTF-8")
 	refuse(target, "POST", "/api/conversations/import-bundle", `{"conversation":{}}`, http.StatusBadRequest, "not a top-level user conversation")
 	refuse(target, "POST", "/api/conversations/import-bundle", `[]`, http.StatusBadRequest, "Invalid bundle")
 	if _, err := target.db.GetConversationByID(t.Context(), id); err == nil {

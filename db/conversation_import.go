@@ -3,10 +3,14 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"shelley.exe.dev/db/generated"
 )
@@ -135,7 +139,7 @@ func transferable(ctx context.Context, q *generated.Queries, id string) error {
 // ImportConversationBundle adds a conversation exported by another Shelley
 // (see ExportConversation) with its messages and subagents exactly as they
 // were, unarchived and idle, keeping its ids and settings (profile label
-// included). Their directories are as given. ErrConflict if its id is taken.
+// included), but not end-of-turn hooks. Their directories are as given. ErrConflict if its id is taken.
 func (db *DB) ImportConversationBundle(ctx context.Context, c ImportedConversation) error {
 	if !c.Conversation.UserInitiated || c.Conversation.ParentConversationID != nil {
 		return fmt.Errorf("%w: %s is not a top-level user conversation", ErrInvalid, c.Conversation.ConversationID)
@@ -151,6 +155,14 @@ func (c *ImportedConversation) SetCwds(cwd func(*string) *string) {
 	for i := range c.Subagents {
 		c.Subagents[i].SetCwds(cwd)
 	}
+}
+
+// importableID reports whether an imported conversation's id is one Shelley
+// can use. Someone may have renamed it, so any id goes that's printable and
+// names a single directory (see vmScratchDir).
+func importableID(id string) bool {
+	return id != "" && utf8.ValidString(id) && !strings.ContainsFunc(id, unicode.IsControl) &&
+		!strings.Contains(id, "/") && id != "." && id != ".."
 }
 
 // ImportConversation is an imported top-level conversation and the title (slug) it
@@ -169,7 +181,8 @@ type ImportConversation struct {
 // project's directory, since the source host's may not exist here, and in a VM
 // project are bound to the project's VM, as new conversations would be; a VM
 // project still setting up its base refuses them. Messages drop their
-// channel ids, which belong to the source host's chats.
+// channel ids, which belong to the source host's chats, and conversations
+// their end-of-turn hooks, the source host's endpoints.
 func (db *DB) ImportConversations(ctx context.Context, name string, imports []ImportConversation) error {
 	return db.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
 		q := generated.New(tx.Conn())
@@ -208,8 +221,8 @@ func (db *DB) ImportConversations(ctx context.Context, name string, imports []Im
 
 func importConversation(ctx context.Context, q *generated.Queries, c ImportedConversation, slug string) error {
 	conv := c.Conversation
-	if conv.ConversationID == "" {
-		return fmt.Errorf("%w: conversation without an id", ErrInvalid)
+	if !importableID(conv.ConversationID) {
+		return fmt.Errorf("%w: conversation id %q is not a single path element of printable UTF-8", ErrInvalid, conv.ConversationID)
 	}
 	exists, err := found(q.GetConversation(ctx, conv.ConversationID))
 	if err != nil {
@@ -237,6 +250,15 @@ func importConversation(ctx context.Context, q *generated.Queries, c ImportedCon
 		if slugArg == nil {
 			return fmt.Errorf("could not allocate a unique slug for %s", slug)
 		}
+	}
+	// End-of-turn hooks are the source host's endpoints, not this one's.
+	if opts := ParseConversationOptions(conv.ConversationOptions); len(opts.EndOfTurnHooks) > 0 {
+		opts.EndOfTurnHooks = nil
+		b, err := json.Marshal(opts)
+		if err != nil {
+			return err
+		}
+		conv.ConversationOptions = string(b)
 	}
 	at := func(t time.Time) string { return t.UTC().Format(time.DateTime) }
 	if err := q.ImportConversation(ctx, generated.ImportConversationParams{

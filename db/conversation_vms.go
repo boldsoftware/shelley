@@ -1,6 +1,7 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -197,9 +198,13 @@ func insertConversationVM(ctx context.Context, q *generated.Queries, conversatio
 	if vm.NeedsBase() {
 		return fmt.Errorf("%w: the project has no base VM yet", ErrConflict)
 	}
+	name, err := conversationVMName(vm, conversationID)
+	if err != nil {
+		return err
+	}
 	now := formatTime(time.Now())
 	return q.CreateConversationVM(ctx, generated.CreateConversationVMParams{
-		ConversationID: conversationID, VmName: ConversationVMName(vm, conversationID), BaseVm: vm.Base, Integration: vm.Integration,
+		ConversationID: conversationID, VmName: name, BaseVm: vm.Base, Integration: vm.Integration,
 		Shared: vm.SharedVM != "", Status: ConversationVMPending, Dir: dir, CreatedAt: now, UpdatedAt: now,
 	})
 }
@@ -238,15 +243,18 @@ func (p *Project) VMDir() string {
 	return p.Cwd
 }
 
-// ConversationVMName is the VM name a conversation in a project with vm gets.
-func ConversationVMName(vm ProjectVM, conversationID string) string {
-	switch {
-	case vm.SharedVM != "":
-		return vm.SharedVM
-	case vm.Base == "":
-		return "shelley-" + strings.ToLower(conversationID)
+// conversationVMName is the VM name a conversation in a project with vm gets.
+// An own VM's name comes from the conversation's id, which an imported
+// conversation's may not make an exe.dev VM name of.
+func conversationVMName(vm ProjectVM, conversationID string) (string, error) {
+	if vm.SharedVM != "" {
+		return vm.SharedVM, nil
 	}
-	return vm.Base + "-" + strings.ToLower(conversationID)
+	name := cmp.Or(vm.Base, "shelley") + "-" + strings.ToLower(conversationID)
+	if !ValidVMName(name) {
+		return "", fmt.Errorf("%w: conversation %q can't have its own VM: %q is not an exe.dev VM name", ErrInvalid, conversationID, name)
+	}
+	return name, nil
 }
 
 // BindConversationVM records the VM a conversation in a VM project uses,
@@ -406,12 +414,12 @@ func (db *DB) ChangeConversationVM(ctx context.Context, conversationID string, v
 	})
 }
 
-// unusedConversationVMName is ConversationVMName, numbered for an own VM
+// unusedConversationVMName is conversationVMName, numbered for an own VM
 // whose name an earlier one (e.g. the conversation's previous VM) took.
 func unusedConversationVMName(ctx context.Context, q *generated.Queries, vm ProjectVM, conversationID string) (string, error) {
-	name := ConversationVMName(vm, conversationID)
-	if vm.SharedVM != "" {
-		return name, nil
+	name, err := conversationVMName(vm, conversationID)
+	if err != nil || vm.SharedVM != "" {
+		return name, err
 	}
 	for n := 1; ; n++ {
 		candidate := name

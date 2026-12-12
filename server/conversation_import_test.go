@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -108,7 +109,31 @@ func newImportSource(t *testing.T, path string) (source *db.DB, parent, child *g
 }
 
 func importBody(path, project, id string) string {
-	return `{"source_db":"` + path + `","project":"` + project + `","conversations":[{"id":"` + id + `","title":"short title"}]}`
+	body, err := json.Marshal(map[string]any{"source_db": path, "project": project, "conversations": []map[string]string{{"id": id, "title": "short title"}}})
+	if err != nil {
+		panic(err)
+	}
+	return string(body)
+}
+
+// renameSourceConversation gives a conversation of the source database at
+// path another id, as someone editing it by hand might.
+func renameSourceConversation(t *testing.T, path, from, to string) {
+	t.Helper()
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	for _, stmt := range []string{
+		"UPDATE conversations SET conversation_id = ? WHERE conversation_id = ?",
+		"UPDATE conversations SET parent_conversation_id = ? WHERE parent_conversation_id = ?",
+		"UPDATE messages SET conversation_id = ? WHERE conversation_id = ?",
+	} {
+		if _, err := raw.Exec(stmt, to, from); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestImportConversations(t *testing.T) {
@@ -186,14 +211,17 @@ func TestImportConversations(t *testing.T) {
 }
 
 // Into a project with a directory: no VM, the project's directory, and
-// messages without the source host's channel ids. The source may be a live
-// database, its latest writes still in its WAL.
+// neither the source host's channel ids nor its end-of-turn hooks. The
+// source may be a live database, its latest writes still in its WAL.
 func TestImportConversationsIntoDirectoryProject(t *testing.T) {
 	t.Parallel()
 	s, database, _, _ := newActionFixture(t, "true", false)
 	project := "Commands"
 	path := filepath.Join(t.TempDir(), "source.db")
-	_, parent, child := newImportSource(t, path)
+	source, parent, child := newImportSource(t, path)
+	if _, err := source.RegisterConversationHook(t.Context(), parent.ConversationID, db.ConversationHook{URL: "http://notify.int.exe.xyz/"}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := os.Stat(path + "-wal"); err != nil {
 		t.Fatalf("source has no WAL: %v", err)
 	}
@@ -205,7 +233,7 @@ func TestImportConversationsIntoDirectoryProject(t *testing.T) {
 	wantAttention(t, database, nil, parent.ConversationID, child.ConversationID)
 	for _, id := range []string{parent.ConversationID, child.ConversationID} {
 		conversation, err := database.GetConversationByID(t.Context(), id)
-		if err != nil || *conversation.Cwd != p.Cwd {
+		if err != nil || *conversation.Cwd != p.Cwd || len(db.ParseConversationOptions(conversation.ConversationOptions).EndOfTurnHooks) != 0 {
 			t.Fatalf("imported %s: %+v %v", id, conversation, err)
 		}
 		if _, err := database.GetConversationVM(t.Context(), id); !errors.Is(err, sql.ErrNoRows) {
@@ -270,4 +298,57 @@ func TestImportConversationsRefused(t *testing.T) {
 	}
 	workspaceResponse[map[string]any](t, workspaceAPI(s, "POST", "/api/conversations/import", importBody(path, project, parent.ConversationID)), http.StatusCreated)
 	wantAttention(t, database, nil, parent.ConversationID, child.ConversationID)
+}
+
+// Conversation ids someone renamed import, unless they aren't printable
+// UTF-8 or a single path element. An own VM's name comes
+// from its conversation's id, so a VM project refuses ids that don't make
+// an exe.dev VM name.
+func TestImportConversationsRenamed(t *testing.T) {
+	t.Parallel()
+	s, database, _, _ := newActionFixture(t, "true", false)
+	s.conversationVMs.exe = (&fakeExeDev{vms: map[string]string{}}).exec
+	vmProject := workspaceResponse[db.Project](t, workspaceAPI(s, "POST", "/api/projects",
+		`{"name":"Remote","cwd":"/home/exedev/repo","vm":{"base":"repo-base","integration":"me-exe"}}`), 201).Name
+	source := func(parent, child string) (path string) {
+		t.Helper()
+		path = filepath.Join(t.TempDir(), "source.db")
+		src, p, c := newImportSource(t, path)
+		src.Close()
+		renameSourceConversation(t, path, p.ConversationID, parent)
+		renameSourceConversation(t, path, c.ConversationID, child)
+		return path
+	}
+	refuse := func(name, path, project, id, reason string) {
+		t.Helper()
+		response := workspaceAPI(s, "POST", "/api/conversations/import", importBody(path, project, id))
+		if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), reason) {
+			t.Fatalf("%s: %d %s", name, response.Code, response.Body.String())
+		}
+		if _, err := database.GetConversationByID(t.Context(), id); err == nil {
+			t.Fatalf("%s: imported anyway", name)
+		}
+	}
+	const unusable = "not a single path element of printable UTF-8"
+	refuse("newline", source("cabc\nMatch all", "chelper"), "Commands", "cabc\nMatch all", unusable)
+	refuse("tab in subagent", source("cparent", "c\thelper"), "Commands", "cparent", unusable)
+	refuse("DEL in subagent", source("cparent", "chelper\x7f"), "Commands", "cparent", unusable)
+	refuse("invalid UTF-8 in subagent", source("cparent", "c\xffhelper"), "Commands", "cparent", unusable)
+	refuse("slash", source("../../escape", "chelper"), "Commands", "../../escape", unusable)
+	refuse("dot-dot subagent", source("cparent", ".."), "Commands", "cparent", unusable)
+	refuse("empty subagent", source("cparent", ""), "Commands", "cparent", unusable)
+
+	path := source("My Task 1", "My Task 1 helper")
+	refuse("VM project", path, vmProject, "My Task 1", `"repo-base-my task 1" is not an exe.dev VM name`)
+	workspaceResponse[map[string]any](t, workspaceAPI(s, "POST", "/api/conversations/import", importBody(path, "Commands", "My Task 1")), http.StatusCreated)
+	for _, id := range []string{"My Task 1", "My Task 1 helper"} {
+		if _, err := database.GetConversationByID(t.Context(), id); err != nil {
+			t.Fatalf("imported %q: %v", id, err)
+		}
+	}
+	// Nor can it move to a VM project later.
+	if err := database.ChangeConversationVM(t.Context(), "My Task 1", &db.ProjectVM{Integration: "me-exe"}, "/home/exedev"); !errors.Is(err, db.ErrInvalid) ||
+		!strings.Contains(err.Error(), `"shelley-my task 1" is not an exe.dev VM name`) {
+		t.Fatalf("moving to an empty VM: %v", err)
+	}
 }
