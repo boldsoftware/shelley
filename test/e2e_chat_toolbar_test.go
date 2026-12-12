@@ -149,8 +149,8 @@ func chatToolbarOpen(mobile bool, tool string) string {
 	return `click More options, then click the button in the menu whose name contains "` + tool + `"`
 }
 
-func TestE2EChatToolbarCompact320(t *testing.T)  { chatToolbarCompact(t, useful(1), 0) }
-func TestE2EChatToolbarCompact393(t *testing.T)  { chatToolbarCompact(t, useful(1), 1) }
+func TestE2EChatToolbarCompact320(t *testing.T)  { chatToolbarCompact(t, useful(2), 0) }
+func TestE2EChatToolbarCompact393(t *testing.T)  { chatToolbarCompact(t, useful(2), 1) }
 func TestE2EChatToolbarCompact768(t *testing.T)  { chatToolbarCompact(t, useful(0), 2) }
 func TestE2EChatToolbarCompact1280(t *testing.T) { chatToolbarCompact(t, useful(0), 3) }
 

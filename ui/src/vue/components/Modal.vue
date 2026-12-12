@@ -15,13 +15,15 @@
     :close-on-escape="false"
     :show-header="false"
     append-to="body"
-    :pt="{ root: { class: 'modal-dialog-root' }, mask: { class: 'modal-overlay' } }"
-    :aria-labelledby="titleId"
+    :pt="{ root: { class: 'modal-dialog-root' }, mask: { class: ['modal-overlay', maskClass, { 'modal-open': isOpen }] } }"
+    :aria-labelledby="$slots.panel ? undefined : titleId"
+    :aria-label="$slots.panel ? title : undefined"
     @update:visible="onVisibleChange"
     @show="onShow"
   >
     <template #container>
-      <div ref="panelRef" :class="['modal', className]" role="document" tabindex="-1">
+      <slot v-if="$slots.panel" name="panel" />
+      <div v-else ref="panelRef" :class="['modal', className]" role="document" tabindex="-1">
         <div class="modal-header">
           <h2 :id="titleId" class="modal-title">{{ title }}</h2>
           <div v-if="$slots['title-right']" class="modal-title-right">
@@ -65,6 +67,7 @@ const props = defineProps<{
   isOpen: boolean;
   title: string;
   className?: string;
+  maskClass?: string;
 }>();
 const emit = defineEmits<{ (e: "close"): void }>();
 

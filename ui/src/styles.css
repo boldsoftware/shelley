@@ -5096,10 +5096,31 @@ diffs-container {
 }
 
 /* Modal */
+/* One backdrop below PrimeVue's dialogs, independent of panel transitions. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1099;
+  pointer-events: none;
+  transition: background-color var(--p-mask-transition-duration, 150ms) ease;
+}
+
+body:has(> .modal-overlay.modal-open)::before {
+  background-color: var(--p-mask-background, rgba(0, 0, 0, 0.5));
+}
+
+.modal-overlay ~ .modal-overlay:not(.modal-open),
+.modal-overlay:has(~ .modal-overlay.modal-open) > .modal-dialog-root {
+  visibility: hidden;
+  pointer-events: none !important;
+}
+
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.5);
+  animation: none !important;
+  background: transparent !important;
   z-index: 50;
   display: flex;
   align-items: center;
@@ -10515,13 +10536,7 @@ svg {
 
 /* Command Palette */
 .command-palette-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  z-index: 100;
-  display: flex;
   align-items: flex-start;
-  justify-content: center;
   padding-top: 15vh;
 }
 
@@ -18378,7 +18393,8 @@ kbd {
   pointer-events: none !important;
 }
 
-.modal-dialog-root > .modal {
+.modal-dialog-root > .modal,
+.modal-dialog-root > .command-palette {
   pointer-events: auto;
 }
 

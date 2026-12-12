@@ -35,8 +35,15 @@
          (e: "next-user-message"): void                       // onNextUserMessage
          (e: "previous-user-message"): void                   // onPreviousUserMessage -->
 <template>
-  <div v-if="isOpen" class="command-palette-overlay" @click="emit('close')">
-    <div class="command-palette" @click.stop>
+  <Modal
+    v-if="isOpen"
+    :is-open="isOpen"
+    :title="t('searchPlaceholder')"
+    mask-class="command-palette-overlay"
+    @close="emit('close')"
+  >
+    <template #panel>
+    <div class="command-palette">
       <div class="command-palette-input-wrapper">
         <svg
           class="command-palette-search-icon"
@@ -80,7 +87,7 @@
             :class="`command-palette-item ${index === selectedIndex ? 'selected' : ''}`"
             @click="onItemClick($event, item)"
             @auxclick="onItemAuxClick($event, item)"
-            @mouseenter="selectedIndex = index"
+            @mousemove="selectedIndex = index"
           >
             <div class="command-palette-item-icon" v-html="item.icon"></div>
             <div class="command-palette-item-content">
@@ -119,11 +126,13 @@
         <span> <kbd>esc</kbd> {{ t("toClose") }} </span>
       </div>
     </div>
-  </div>
+    </template>
+  </Modal>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import Modal from "./Modal.vue";
 import type { ConversationWithState } from "../../types";
 import type { Locale, TranslationKeys } from "../../i18n/types";
 import { api } from "../../services/api";
@@ -996,12 +1005,16 @@ const displayItems = computed<CommandItem[]>(() => {
   return [...filteredActions, ...conversationItems];
 });
 
-// Reset selection when items change.
-watch(displayItems, () => {
-  selectedIndex.value = 0;
+// Keep an exact action selected as conversation results arrive.
+watch(displayItems, (items) => {
+  const title = query.value.trim().toLowerCase();
+  const exact = items.findIndex((item) => item.type === "action" && item.title.toLowerCase() === title);
+  selectedIndex.value = Math.max(0, exact);
 });
 
-// Focus input when opened.
+// Focus as soon as the dialog mounts so fast typing reaches the search box.
+watch(inputRef, (input) => input?.focus(), { flush: "post" });
+
 watch(
   () => props.isOpen,
   (open) => {
@@ -1009,7 +1022,7 @@ watch(
       query.value = "";
       selectedIndex.value = 0;
       searchResults.value = [];
-      setTimeout(() => inputRef.value?.focus(), 0);
+
     }
   },
 );
@@ -1038,10 +1051,7 @@ function handleKeyDown(e: KeyboardEvent) {
         displayItems.value[selectedIndex.value].action();
       }
       break;
-    case "Escape":
-      e.preventDefault();
-      emit("close");
-      break;
+
   }
 }
 

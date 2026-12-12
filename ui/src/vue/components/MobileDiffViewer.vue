@@ -1953,7 +1953,7 @@ watch(
 
 // --- Keyboard shortcuts (capture phase) ---
 function handleKeyDown(e: KeyboardEvent) {
-  if (props.reviewOpen) return;
+  if (props.reviewOpen || document.querySelector(".modal-overlay.modal-open")) return;
   if (editingReviewComment.value) {
     if (e.key === "Escape") {
       e.stopPropagation();

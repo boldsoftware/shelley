@@ -224,7 +224,7 @@ func TestE2EMobileDiffEOFDeletionRuler(t *testing.T) {
 }
 
 func TestE2EMobileReviewKeepsCheckout(t *testing.T) {
-	e2e(t, useful(0), `On a phone, continue reviewing the worktree from an inline commit, then start a fresh review in the chat workspace. Use condition waits, never sleep steps. Use the supplied selectors directly.
+	e2e(t, useful(1), `On a phone, continue reviewing the worktree from an inline commit, then start a fresh review in the chat workspace. Use condition waits, never sleep steps. Use the supplied selectors directly.
 1. Navigate to /c/{{SLUG}}. Click ".msg-diff-link" in the ".message-gitinfo" containing "Commit from B"; wait for ".diff-viewer-rethink".
 2. Click ".diff-viewer-rethink .commit-picker-trigger". Wait for ".git-graph-container": the Checkout combobox (".git-graph-checkout-picker") has title {{B}}.
 3. Click the ".git-graph-row" containing "Working changes". Wait for ".diff-viewer-rethink" to show "only-in-B.txt".

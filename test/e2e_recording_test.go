@@ -655,7 +655,7 @@ func TestE2ERecordingIgnoresRepeatedComposingConsumedShortcuts(t *testing.T) {
 }
 
 func TestE2ERecordingNotBehindAnotherDialog(t *testing.T) {
-	e2e(t, useful(0), `Recording does not start behind another dialog. `+recMocks+recShortcuts+recPalette+`"The dialog" is the one visible element with role "dialog"; there must be exactly one. `+recIDs+`
+	e2e(t, useful(1), `Recording does not start behind another dialog. `+recMocks+recShortcuts+recPalette+`"The dialog" is the one visible element with role "dialog"; there must be exactly one. `+recIDs+`
 1. Navigate to /new. The voice button should be enabled.
 2. Open the recording palette, then fill its input with "Notification Settings" and click the element whose text is exactly "Notification Settings".
 3. The dialog should be visible.

@@ -1554,7 +1554,7 @@ async function handleFirstMessage(
 const chatInterfaceRef = ref<InstanceType<typeof ChatInterface> | null>(null);
 function beginRecording(mode: RecordingMode) {
   // The palette can open over another modal; don't hide a live recorder behind it.
-  if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+  if (document.querySelector(':is([role="dialog"], [role="alertdialog"]):not(.command-palette-overlay *)')) return;
   commandPaletteOpen.value = false;
   void chatInterfaceRef.value?.beginRecording(mode);
 }
@@ -1574,6 +1574,14 @@ function clearChord() {
   }
 }
 const isMac = navigator.platform.toUpperCase().includes("MAC");
+
+// Intercept Escape before fullscreen viewers' window capture handlers.
+function capturePaletteEscape(e: KeyboardEvent) {
+  if (!commandPaletteOpen.value || e.key !== "Escape" || isImeComposing(e)) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  onCommandPaletteClose();
+}
 
 function handleKeyDown(e: KeyboardEvent) {
   if (e.defaultPrevented || isImeComposing(e) || terminalOwnsKey(e)) {
@@ -1815,6 +1823,7 @@ onMounted(() => {
     },
   });
 
+  window.addEventListener("keydown", capturePaletteEscape, true);
   document.addEventListener("keydown", handleKeyDown);
   document.addEventListener("click", openSecretPill);
   window.addEventListener("popstate", handlePopState);
@@ -1831,6 +1840,7 @@ onUnmounted(() => {
   terminalsHydrationCancel?.();
   globalStreamHandle?.close();
   globalStreamHandle = null;
+  window.removeEventListener("keydown", capturePaletteEscape, true);
   document.removeEventListener("keydown", handleKeyDown);
   document.removeEventListener("click", openSecretPill);
   window.removeEventListener("popstate", handlePopState);
