@@ -35,13 +35,13 @@ watchEffect((onCleanup) => {
 </script>
 
 <style scoped>
-.executable-profile-badges { position:relative; display:flex; align-items:center; gap:.35rem; min-width:0; }
+.executable-profile-badges { position:relative; display:flex; align-items:center; gap:.5rem; min-width:0; }
 .badge, .collapse { cursor:pointer; font:inherit; font-size:var(--font-size-12); background:transparent; }
-.badge { box-sizing:border-box; height:1.375rem; line-height:1.25rem; flex:none; padding:0 .45rem; border:1px solid var(--accent); border-radius:999px; color:var(--accent); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.badge { box-sizing:border-box; height:1.375rem; line-height:1.25rem; flex:none; padding:0 .45rem; border:1px solid var(--accent, #6366f1); border-radius:999px; color:var(--accent, #6366f1); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .badge:hover, .collapse:hover { text-decoration:underline; }
 .collapse { color:var(--text-secondary); border:0; padding:0; text-align:start; text-decoration:underline; text-underline-offset:.15em; }
 .executable-profile-badges:has(.expanded-badges) { flex-direction:column; align-items:flex-start; }
-.expanded-badges { display:flex; flex-wrap:wrap; gap:.35rem; max-width:100%; }
+.expanded-badges { display:flex; flex-wrap:wrap; gap:.25rem; max-width:100%; }
 .probe-clip { position:absolute; inset:0; overflow:hidden; visibility:hidden; pointer-events:none; }
-.badge-probe { display:flex; gap:.35rem; width:max-content; }
+.badge-probe { display:flex; gap:.5rem; width:max-content; }
 </style>

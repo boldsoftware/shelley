@@ -12,16 +12,11 @@
     <ul v-if="tools.length" class="exec-registry" aria-label="Executable tools">
       <li v-for="row in tools" :key="row.id" class="exec-registry-row">
         <button type="button" class="exec-tool-name models-cell-name" @click="openDetails(row)">{{ row.saved!.name }}</button>
-        <div class="models-cell-actions">
-          <template v-if="deleting === row.id"><Button size="small" severity="danger" label="Delete" @click="remove(row)" /><Button size="small" text label="Cancel" @click="deleting = null" /></template>
-          <template v-else>
-            <Button size="small" text class="exec-details" aria-label="Details" @click="openDetails(row)"><span class="exec-details-label">Details</span><i class="pi pi-chevron-right exec-details-arrow" aria-hidden="true" /></Button>
-            <Button class="btn-icon btn-danger exec-desktop-delete" text severity="danger" :aria-label="`Delete ${row.saved!.name}`" @click="deleting = row.id"><i class="pi pi-trash" /></Button>
-          </template>
-        </div>
+        <button type="button" class="exec-details text-link" aria-label="Details" @click="openDetails(row)"><span class="exec-details-label">Details</span><span class="exec-details-arrow" aria-hidden="true">›</span></button>
         <div class="exec-row-meta">
-          <span class="exec-row-hint">{{ unavailable[row.saved!.name] || row.hint }}</span>
+          <span class="exec-row-hint">{{ unavailable[row.saved!.name] || row.hint || row.path }}</span>
           <div v-if="usage[row.saved!.name]?.length" class="exec-profile-column">
+            <span class="exec-profile-label">Profiles</span>
             <ExecutableProfileBadges :names="usage[row.saved!.name]" @open-profile="emit('open-profiles', $event)" />
           </div>
         </div>
@@ -75,7 +70,7 @@
     </div>
     <template #footer>
       <div class="review-actions">
-        <Button v-if="detail?.saved && !detail.receipt" class="exec-mobile-delete" text severity="danger" :label="deleting === detail.id ? 'Confirm delete' : 'Delete tool'" :disabled="busy || detail.discovering" @click="deleting === detail.id ? remove(detail) : deleting = detail.id" />
+        <Button v-if="detail?.saved && !detail.receipt" class="exec-delete" text severity="danger" :label="deleting === detail.id ? 'Confirm delete' : 'Delete tool'" :disabled="busy || detail.discovering" @click="deleting === detail.id ? remove(detail) : deleting = detail.id" />
         <Button text severity="secondary" :label="detail?.isNew || detail?.receipt ? 'Cancel' : 'Close'" @click="closeDetail" />
         <Button v-if="detail?.isNew && !detail.receipt && !detail.discovering" :label="detail.helpError ? 'Retry' : 'Update preview'" @click="readHelp(detail)" />
         <Button v-if="detail?.receipt && !detail.discovering" :label="detail?.isNew ? 'Add tool' : 'Save'" :loading="busy" @click="persist()" />
@@ -251,13 +246,14 @@ async function persist(removed?: Draft) {
 .detail-hint { white-space:pre-wrap; overflow-wrap:anywhere; }
 .exec-rule { width:100%; margin:.25rem 0 0; border:0; border-top:1px solid var(--border); }
 .exec-registry { list-style:none; margin:0; padding:0; min-height:0; overflow:auto; }
-.exec-registry-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:.15rem .7rem; padding:.5rem 1rem; }
+.exec-registry-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:.15rem .7rem; padding:.55rem 1rem; }
 .exec-registry-row + .exec-registry-row { border-top:1px solid var(--border); }
 .exec-tool-name { min-width:0; overflow:hidden; text-overflow:ellipsis; text-align:start; color:inherit; background:none; border:0; padding:0; font-size:inherit; cursor:pointer; }
 .exec-tool-name:hover { text-decoration:underline; }
-.exec-row-meta { grid-column:1 / -1; display:grid; grid-template-columns:minmax(0,1fr) clamp(9rem,30%,16rem); align-items:start; gap:.65rem; }
+.exec-row-meta { grid-column:1 / -1; display:grid; grid-template-columns:minmax(0,1fr) clamp(13rem,30%,16rem); align-items:start; gap:.65rem; }
 .exec-row-hint { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--font-size-13); color:var(--text-secondary); }
-.exec-profile-column { grid-column:2; padding-inline-start:.65rem; border-inline-start:1px solid var(--border); }
+.exec-profile-column { grid-column:2; display:grid; grid-template-columns:auto minmax(0,1fr); gap:.6rem; padding-inline-start:.65rem; border-inline-start:1px solid var(--border); }
+.exec-profile-label { font-size:var(--font-size-12); font-weight:500; line-height:1.375rem; color:var(--text-secondary); }
 .exec-row-meta:not(:has(.exec-profile-column)) .exec-row-hint:empty { display:none; }
 .exec-details-arrow { display:none; }
 
@@ -270,12 +266,13 @@ async function persist(removed?: Draft) {
 .review-hint { width:100%; }
 .review-actions { display:flex; justify-content:flex-end; gap:.5rem; width:100%; }
 .help-text { padding:.7rem; background:var(--bg-tertiary); overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; max-height:17rem; border-radius:.4rem; }
-.exec-mobile-delete { display:none; }
+.exec-details { appearance:none; background:none; border:0; padding:0; font:inherit; font-size:var(--font-size-13); cursor:pointer; }
+.exec-delete { margin-inline-end:auto; }
 @media (max-width: 640px) {
-  .exec-mobile-delete { display:inline-flex; margin-inline-end:auto; }
-  .exec-desktop-delete, .exec-details-label { display:none; }
-  .exec-details-arrow { display:inline; }
-  .exec-row-meta { grid-template-columns:minmax(0,1fr); gap:.25rem; }
+  .exec-details { grid-column:2; grid-row:1 / 3; min-width:44px; min-height:44px; text-decoration:none; }
+  .exec-details-label { display:none; }
+  .exec-details-arrow { display:inline; font-size:1.2rem; }
+  .exec-row-meta { grid-column:1; grid-template-columns:minmax(0,1fr); gap:.15rem; }
   .exec-row-hint:empty { display:none; }
   .exec-profile-column { grid-column:1; padding:0; border:0; }
 }
