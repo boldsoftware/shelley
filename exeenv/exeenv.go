@@ -16,6 +16,25 @@ import (
 
 const metadataURL = "http://169.254.169.254/"
 
+// BoxHostEnv names the environment variable that says Shelley runs on
+// exe.dev and in which environment: the box hostname, such as exe.xyz. An
+// exe.dev VM has /exe.dev and a metadata service instead. A machine that
+// has neither, such as one registered with exe.dev, is told this way by
+// whoever starts Shelley there.
+const BoxHostEnv = "EXE_DEV_BOX_HOST"
+
+// OnExeDev reports whether Shelley runs on exe.dev: on an exe.dev VM, or
+// where BoxHostEnv is set.
+func OnExeDev() bool { return onExeDev("/exe.dev") }
+
+func onExeDev(markerPath string) bool {
+	if os.Getenv(BoxHostEnv) != "" {
+		return true
+	}
+	_, err := os.Stat(markerPath)
+	return err == nil
+}
+
 // Environment describes the scheme and base domain used by exe.dev services.
 type Environment struct {
 	scheme  string
@@ -104,12 +123,16 @@ func Configure(env Environment) {
 	configured.Store(&env)
 }
 
-// Current resolves the environment once from VM metadata. Off exe.dev it does
-// not query the link-local IP, which may be another cloud's metadata service.
-// On exe.dev, unavailable or old metadata falls back to prod for this process.
+// Current is the environment BoxHostEnv names, or else resolves it once from
+// VM metadata. Off exe.dev it does not query the link-local IP, which may be
+// another cloud's metadata service. On an exe.dev VM, unavailable or old
+// metadata falls back to prod for this process.
 func Current() (Environment, error) {
 	if env := configured.Load(); env != nil {
 		return *env, nil
+	}
+	if host := os.Getenv(BoxHostEnv); host != "" {
+		return New("https", host)
 	}
 	return currentOnVM("/exe.dev", defaultResolver)
 }

@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -539,7 +538,8 @@ func integrationAPIType(model IntegrationModel) (models.APIType, bool) {
 // can't silently drop the integration.
 const integrationDiscoveryTimeout = 30 * time.Second
 
-var exeDevMarkerPath = "/exe.dev"
+// onExeDev is replaced in tests.
+var onExeDev = exeenv.OnExeDev
 
 // IntegrationModel is one entry from an LLM integration's models.json catalog.
 type IntegrationModel struct {
@@ -697,7 +697,7 @@ func DiscoverLLMIntegrations(ctx context.Context, httpc *http.Client, logger *sl
 	if logger == nil {
 		logger = slog.Default()
 	}
-	if _, err := os.Stat(exeDevMarkerPath); err != nil {
+	if !onExeDev() {
 		return LLMIntegrationDiscoveryResult{}
 	}
 	env, err := exeenv.Current()

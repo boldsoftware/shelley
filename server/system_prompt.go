@@ -1120,10 +1120,7 @@ func findSubdirGuidanceFiles(root string) []string {
 	return found
 }
 
-func isExeDev() bool {
-	_, err := os.Stat("/exe.dev")
-	return err == nil
-}
+func isExeDev() bool { return exeenv.OnExeDev() }
 
 // exeDevDefaultPort returns the live HTTP proxy port for this VM, fetched
 // via the default "reflection" integration. Returns 0 if unavailable

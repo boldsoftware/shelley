@@ -239,3 +239,35 @@ func TestWebURLIsProductionOnly(t *testing.T) {
 		t.Fatalf("ShelleyHost = %q", got)
 	}
 }
+
+// A machine that is not an exe.dev VM, such as one registered with exe.dev,
+// has no /exe.dev and no metadata service. Whoever starts Shelley there
+// names the environment in EXE_DEV_BOX_HOST.
+func TestBoxHostVariableNamesTheEnvironment(t *testing.T) {
+	old := configured.Load()
+	configured.Store(nil)
+	t.Cleanup(func() { configured.Store(old) })
+	missing := filepath.Join(t.TempDir(), "missing-exe-dev-marker")
+
+	t.Setenv(BoxHostEnv, "")
+	if onExeDev(missing) {
+		t.Error("with no marker and no variable, Shelley took itself to be on exe.dev")
+	}
+
+	t.Setenv(BoxHostEnv, "exe-staging.xyz")
+	if !onExeDev(missing) {
+		t.Error("with the variable set, Shelley did not take itself to be on exe.dev")
+	}
+	env, err := Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := env.ReflectionURL(), "https://reflection.int.exe-staging.xyz"; got != want {
+		t.Errorf("ReflectionURL() = %q, want %q", got, want)
+	}
+
+	t.Setenv(BoxHostEnv, "not a host")
+	if _, err := Current(); err == nil {
+		t.Error("a box host that is no hostname was taken")
+	}
+}

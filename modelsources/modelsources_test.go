@@ -1069,9 +1069,9 @@ func TestDiscoverLLMIntegrationsFallbackUsesEnvironmentURLs(t *testing.T) {
 }
 
 func TestDiscoverLLMIntegrationsDoesNotProbeOutsideExeVM(t *testing.T) {
-	oldMarkerPath := exeDevMarkerPath
-	exeDevMarkerPath = t.TempDir() + "/missing"
-	t.Cleanup(func() { exeDevMarkerPath = oldMarkerPath })
+	old := onExeDev
+	onExeDev = func() bool { return false }
+	t.Cleanup(func() { onExeDev = old })
 
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		t.Fatalf("unexpected discovery request outside exe VM: %s", req.URL.String())
