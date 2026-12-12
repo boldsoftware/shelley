@@ -1490,3 +1490,44 @@ func TestSystemPromptListsExeDevIntegrations(t *testing.T) {
 		t.Fatalf("MCP servers: %+v", servers)
 	}
 }
+
+func TestSudoAskURL(t *testing.T) {
+	t.Parallel()
+	if got := sudoAskURL("https://exe.dev"); got != "https://exe.dev/sudo/ask?q=" {
+		t.Errorf("sudoAskURL(prod) = %q", got)
+	}
+	if got := sudoAskURL(""); got != "" {
+		t.Errorf("sudoAskURL(unknown) = %q", got)
+	}
+}
+
+// The default prompt tells an agent on exe.dev to ask sudo for what it
+// can't do; nothing else does: not off exe.dev, nor the Assistant (sudo).
+func TestSystemPromptAsksSudo(t *testing.T) {
+	t.Parallel()
+	const ask = "https://exe.dev/sudo/ask?q=<request>"
+	assistant, err := newProfileEnv(t).srv.getProfile(t.Context(), db.AssistantProfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name string
+		data SystemPromptData
+		want bool
+	}{
+		{"exe.dev", SystemPromptData{IsExeDev: true, Hostname: "blue-fox.exe.xyz", SudoAskURL: "https://exe.dev/sudo/ask?q="}, true},
+		{"exe.dev, website unknown", SystemPromptData{IsExeDev: true, Hostname: "blue-fox.exe.xyz"}, false},
+		{"elsewhere", SystemPromptData{}, false},
+		{"the Assistant", SystemPromptData{IsExeDev: true, Hostname: "blue-fox.exe.xyz", SudoAskURL: "https://exe.dev/sudo/ask?q=", template: assistant.SystemPrompt}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := renderSystemPrompt(&tt.data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(got, ask) != tt.want || strings.Contains(got, "/sudo/ask") != tt.want {
+				t.Errorf("asks sudo: %v, want %v:\n%s", !tt.want, tt.want, got)
+			}
+		})
+	}
+}

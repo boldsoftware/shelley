@@ -41,6 +41,7 @@ type SystemPromptData struct {
 	IsSudoAvailable  bool
 	Hostname         string // For exe.dev, the public hostname (e.g., "vmname.exe.xyz")
 	DefaultPort      int    // For exe.dev, the auto-routed HTTP port, 0 if unknown
+	SudoAskURL       string // On exe.dev, a link asking sudo for something, but for its URL-encoded request; "" if unknown
 	SkillsXML        string // XML block for available skills
 	Skills           []skills.Skill
 	UserEmail        string          // The exe.dev auth email of the user, if known
@@ -68,6 +69,7 @@ var systemPromptVariables = []SystemPromptVariable{
 	{".IsExeDev", "Whether Shelley runs on an exe.dev VM."},
 	{".Hostname", "On exe.dev, the VM's public hostname (vmname.exe.xyz)."},
 	{".DefaultPort", "On exe.dev, the port served at the hostname; 0 if unknown."},
+	{".SudoAskURL", "On exe.dev, a link that opens sudo (the user's exe.dev agent) with a request as a draft, but for the URL-encoded request at its end; empty if unknown."},
 	{".IsSudoAvailable", "Whether passwordless sudo works."},
 	{".Codebase.InjectFiles", "Paths of the root guidance files (AGENTS.md, CLAUDE.md, …). .Codebase is nil if they couldn't be read."},
 	{".Codebase.InjectFileContents", "Map from guidance file path to its contents."},
@@ -96,6 +98,7 @@ func validateSystemPromptTemplate(tmpl string) *TemplateProblem {
 		IsSudoAvailable:    true,
 		Hostname:           "vm.exe.xyz",
 		DefaultPort:        8000,
+		SudoAskURL:         "https://exe.dev/sudo/ask?q=",
 		SkillsXML:          "<available_skills></available_skills>",
 		Skills:             []skills.Skill{{Name: "skill", Description: "A skill."}},
 		UserEmail:          "user@example.com",
@@ -937,6 +940,9 @@ func collectSystemData(workingDir string, integrationSkills []skills.Skill, opts
 			data.Hostname = hostname
 		}
 		data.DefaultPort = exeDevDefaultPort()
+		if env, err := exeenv.Current(); err == nil {
+			data.SudoAskURL = sudoAskURL(env.WebURL())
+		}
 	}
 
 	wg.Wait()
@@ -1121,6 +1127,18 @@ func findSubdirGuidanceFiles(root string) []string {
 }
 
 func isExeDev() bool { return exeenv.OnExeDev() }
+
+// sudoAskURL is a link asking sudo, the user's agent on exe.dev's website
+// (webURL), for something the agent can't do, but for the URL-encoded
+// request at its end; "" where the website is unknown. exehome opens sudo
+// with the request as a draft for the user to send
+// (exehome/web/src/lib/sudoAsk.ts).
+func sudoAskURL(webURL string) string {
+	if webURL == "" {
+		return ""
+	}
+	return webURL + "/sudo/ask?q="
+}
 
 // exeDevDefaultPort returns the live HTTP proxy port for this VM, fetched
 // via the default "reflection" integration. Returns 0 if unavailable
