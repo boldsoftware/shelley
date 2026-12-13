@@ -49,6 +49,7 @@ func TestFind(t *testing.T) {
 }
 
 func testFind(t *testing.T) {
+	var wk Walker
 	root := tree(t,
 		"AGENTS.md",
 		"b/agents.md",
@@ -61,7 +62,7 @@ func testFind(t *testing.T) {
 		"node_modules/p/AGENTS.md",
 		"vendor/p/AGENTS.md",
 	)
-	got := rel(t, root, Find(context.Background(), root, isAgentsMD))
+	got := rel(t, root, wk.Find(context.Background(), root, isAgentsMD))
 	// filepath.WalkDir's order: b/A/ before b/agents.md, b/c/ after it.
 	want := []string{"AGENTS.md", "a/AGENTS.md", "a/x/y/AGENTS.md", "b/A/AGENTS.md", "b/agents.md", "b/c/AGENTS.md"}
 	if !slices.Equal(got, want) {
@@ -75,8 +76,9 @@ func TestFindHiddenRoot(t *testing.T) {
 }
 
 func testFindHiddenRoot(t *testing.T) {
+	var wk Walker
 	root := filepath.Join(tree(t, ".config/vendor/AGENTS.md"), ".config", "vendor")
-	if got := rel(t, root, Find(context.Background(), root, isAgentsMD)); !slices.Equal(got, []string{"AGENTS.md"}) {
+	if got := rel(t, root, wk.Find(context.Background(), root, isAgentsMD)); !slices.Equal(got, []string{"AGENTS.md"}) {
 		t.Errorf("Find = %q", got)
 	}
 }
@@ -119,6 +121,7 @@ func workers() int {
 func restoreReadDir(t *testing.T) { t.Cleanup(func() { readDir = os.ReadDir }) }
 
 func TestFindMovesOnFromStalledDirectory(t *testing.T) {
+	var wk Walker
 	restoreReadDir(t)
 	synctest.Test(t, func(t *testing.T) {
 		root := tree(t, "a/AGENTS.md", "b/AGENTS.md", "b/c/AGENTS.md", "c/AGENTS.md")
@@ -129,7 +132,7 @@ func TestFindMovesOnFromStalledDirectory(t *testing.T) {
 		defer cancel()
 
 		start := time.Now()
-		got := rel(t, root, Find(ctx, root, isAgentsMD))
+		got := rel(t, root, wk.Find(ctx, root, isAgentsMD))
 		if want := []string{"a/AGENTS.md", "c/AGENTS.md"}; !slices.Equal(got, want) {
 			t.Errorf("Find = %q, want %q", got, want)
 		}
@@ -140,7 +143,7 @@ func TestFindMovesOnFromStalledDirectory(t *testing.T) {
 		// While b's listing hangs, other walks skip b without waiting, and
 		// without another listing stuck behind the first.
 		start = time.Now()
-		got = rel(t, root, Find(ctx, root, isAgentsMD))
+		got = rel(t, root, wk.Find(ctx, root, isAgentsMD))
 		if want := []string{"a/AGENTS.md", "c/AGENTS.md"}; !slices.Equal(got, want) {
 			t.Errorf("second Find = %q, want %q", got, want)
 		}
@@ -154,12 +157,10 @@ func TestFindMovesOnFromStalledDirectory(t *testing.T) {
 		// Once the user answers, walks list b again.
 		release()
 		synctest.Wait()
-		listingsMu.Lock()
-		if len(listings) != 0 {
-			t.Errorf("listings = %v after b's listing returned; want none", listings)
+		if n := wk.started.Len(); n != 0 {
+			t.Errorf("%d listings under way after b's listing returned; want none", n)
 		}
-		listingsMu.Unlock()
-		got = rel(t, root, Find(ctx, root, isAgentsMD))
+		got = rel(t, root, wk.Find(ctx, root, isAgentsMD))
 		if want := []string{"a/AGENTS.md", "b/AGENTS.md", "b/c/AGENTS.md", "c/AGENTS.md"}; !slices.Equal(got, want) {
 			t.Errorf("Find after release = %q, want %q", got, want)
 		}
@@ -169,6 +170,7 @@ func TestFindMovesOnFromStalledDirectory(t *testing.T) {
 // TestFindSharesListing: walks that reach a directory at once, as the
 // guidance and skills walks of a new conversation do, list it once.
 func TestFindSharesListing(t *testing.T) {
+	var wk Walker
 	for _, tt := range []struct {
 		name  string
 		delay time.Duration // of b's listing; 0 stalls it
@@ -188,7 +190,7 @@ func TestFindSharesListing(t *testing.T) {
 				var wg sync.WaitGroup
 				for range 2 {
 					wg.Go(func() {
-						got := rel(t, root, Find(context.Background(), root, isAgentsMD))
+						got := rel(t, root, wk.Find(context.Background(), root, isAgentsMD))
 						if !slices.Equal(got, tt.want) {
 							t.Errorf("Find = %q, want %q", got, tt.want)
 						}
@@ -198,11 +200,12 @@ func TestFindSharesListing(t *testing.T) {
 				if n := count(b); n != 1 {
 					t.Errorf("b listed %d times; want 1", n)
 				}
-				// Only the listing of b, if it's stalled, outlives the walks.
+				// Only the listing of b, if it's stalled, outlives the walks,
+				// with the worker that joined it waiting on it.
 				synctest.Wait()
 				want := 0
 				if tt.delay == 0 {
-					want = 1
+					want = 2
 				}
 				if n := workers(); n != want {
 					t.Errorf("%d workers left; want %d", n, want)
@@ -215,6 +218,7 @@ func TestFindSharesListing(t *testing.T) {
 // TestFindWaitsOnLastListing: with no other directory to list, Find waits
 // on a slow one until ctx is done.
 func TestFindWaitsOnLastListing(t *testing.T) {
+	var wk Walker
 	for _, tt := range []struct {
 		name  string
 		files []string
@@ -243,7 +247,7 @@ func TestFindWaitsOnLastListing(t *testing.T) {
 				}
 
 				start := time.Now()
-				got := rel(t, root, Find(ctx, root, isAgentsMD))
+				got := rel(t, root, wk.Find(ctx, root, isAgentsMD))
 				if !slices.Equal(got, tt.want) {
 					t.Errorf("Find = %q, want %q", got, tt.want)
 				}
@@ -258,6 +262,7 @@ func TestFindWaitsOnLastListing(t *testing.T) {
 // TestFindJoinsStalledLastListing: a walk that reaches a stalled listing
 // with no other directory to list waits on it too.
 func TestFindJoinsStalledLastListing(t *testing.T) {
+	var wk Walker
 	restoreReadDir(t)
 	synctest.Test(t, func(t *testing.T) {
 		root := tree(t, "b/AGENTS.md")
@@ -270,7 +275,7 @@ func TestFindJoinsStalledLastListing(t *testing.T) {
 				time.Sleep(after)
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer cancel()
-				got := rel(t, root, Find(ctx, root, isAgentsMD))
+				got := rel(t, root, wk.Find(ctx, root, isAgentsMD))
 				if want := []string{"b/AGENTS.md"}; !slices.Equal(got, want) {
 					t.Errorf("Find from %v = %q, want %q", after, got, want)
 				}
@@ -286,6 +291,7 @@ func TestFindJoinsStalledLastListing(t *testing.T) {
 // TestFindWaitsOnSlowListings: only a listing that takes stallAfter is left
 // out, however the slower ones fall between Find's checks.
 func TestFindWaitsOnSlowListings(t *testing.T) {
+	var wk Walker
 	restoreReadDir(t)
 	synctest.Test(t, func(t *testing.T) {
 		root := tree(t, "a/AGENTS.md", "b/AGENTS.md", "c/AGENTS.md")
@@ -294,7 +300,7 @@ func TestFindWaitsOnSlowListings(t *testing.T) {
 			filepath.Join(root, "b"): stallAfter - 1,
 			filepath.Join(root, "c"): stallAfter - 1,
 		})
-		got := rel(t, root, Find(context.Background(), root, isAgentsMD))
+		got := rel(t, root, wk.Find(context.Background(), root, isAgentsMD))
 		if want := []string{"a/AGENTS.md", "b/AGENTS.md", "c/AGENTS.md"}; !slices.Equal(got, want) {
 			t.Errorf("Find = %q, want %q", got, want)
 		}
@@ -302,6 +308,7 @@ func TestFindWaitsOnSlowListings(t *testing.T) {
 }
 
 func TestFindReturnsAtDeadline(t *testing.T) {
+	var wk Walker
 	restoreReadDir(t)
 	synctest.Test(t, func(t *testing.T) {
 		root := tree(t, "a/AGENTS.md", "b/AGENTS.md")
@@ -311,7 +318,7 @@ func TestFindReturnsAtDeadline(t *testing.T) {
 		defer cancel()
 
 		start := time.Now()
-		got := rel(t, root, Find(ctx, root, isAgentsMD))
+		got := rel(t, root, wk.Find(ctx, root, isAgentsMD))
 		if want := []string{"a/AGENTS.md"}; !slices.Equal(got, want) {
 			t.Errorf("Find = %q, want %q", got, want)
 		}
@@ -322,17 +329,57 @@ func TestFindReturnsAtDeadline(t *testing.T) {
 }
 
 func TestFindDoneContext(t *testing.T) {
+	var wk Walker
 	restoreReadDir(t)
 	synctest.Test(t, func(t *testing.T) {
 		root := tree(t, "AGENTS.md")
 		_, count := fakeReadDir(nil)
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		if got := Find(ctx, root, isAgentsMD); got != nil {
+		if got := wk.Find(ctx, root, isAgentsMD); got != nil {
 			t.Errorf("Find = %q, want nothing", got)
 		}
 		if n := count(root); n != 0 {
 			t.Errorf("root listed %d times; want 0", n)
 		}
 	})
+}
+
+// TestFindJoinsListingFromAnotherBubble: a walk can join a listing started
+// in a synctest bubble it isn't in, as server tests' walks of their shared
+// working directory do.
+func TestFindJoinsListingFromAnotherBubble(t *testing.T) {
+	restoreReadDir(t)
+	root := tree(t, "b/AGENTS.md")
+	b := filepath.Join(root, "b")
+	release, count := fakeReadDir(map[string]time.Duration{b: 0})
+	want := []string{"b/AGENTS.md"}
+	outside := make(chan []string)
+	go func() {
+		for count(b) == 0 {
+			runtime.Gosched()
+		}
+		go func() { outside <- rel(t, root, Find(context.Background(), root, isAgentsMD)) }()
+		for !joined() {
+			runtime.Gosched()
+		}
+		release()
+	}()
+	synctest.Test(t, func(t *testing.T) {
+		if got := rel(t, root, Find(context.Background(), root, isAgentsMD)); !slices.Equal(got, want) {
+			t.Errorf("Find in the bubble = %q, want %q", got, want)
+		}
+	})
+	if got := <-outside; !slices.Equal(got, want) {
+		t.Errorf("Find outside it = %q, want %q", got, want)
+	}
+	if n := count(b); n != 1 {
+		t.Errorf("b listed %d times; want 1", n)
+	}
+}
+
+// joined reports whether a walk waits on another's listing.
+func joined() bool {
+	buf := make([]byte, 1<<20)
+	return strings.Contains(string(buf[:runtime.Stack(buf, true)]), "sync.(*WaitGroup).Wait(")
 }
