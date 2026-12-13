@@ -13,7 +13,14 @@ permissions:
 
 jobs:
   goreleaser:
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    # The branches filter above matches the triggering run's head branch by
+    # name only, so a fork PR from a branch called "main" would pass it.
+    # Only release tested pushes to this repository's main.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -21,6 +28,10 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
+
+      # Refuse to run anything from a commit that is not on main.
+      - name: Verify commit is on main
+        run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
 
       - name: Fetch embedded exe-scroll binaries
         run: python3 scripts/fetch-exe-scroll.py --all --wait 1800
