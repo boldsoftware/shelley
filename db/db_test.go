@@ -456,8 +456,14 @@ func setupDBMigratedThrough(t *testing.T, lastMigration int) *DB {
 		t.Fatalf("New: %v", err)
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
+	// No deadline of its own: parallel tests replay the whole history at
+	// once, and a fixed budget fails them all when CI's disk is slow. Nor
+	// a sync per migration: durability is no concern of a test database.
+	ctx := t.Context()
+	if err := database.pool.Exec(ctx, "PRAGMA synchronous=OFF"); err != nil {
+		database.Close()
+		t.Fatalf("synchronous=OFF: %v", err)
+	}
 
 	entries, err := schemaFS.ReadDir("schema")
 	if err != nil {
