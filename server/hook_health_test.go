@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	"shelley.exe.dev/execfile"
+
 	"shelley.exe.dev/db"
 )
 
@@ -63,7 +65,7 @@ func TestHookHealthRestartAndMissingHookClear(t *testing.T) {
 	s, database, _ := newTestServer(t)
 	s.hooksDir = t.TempDir()
 	hookPath := filepath.Join(s.hooksDir, hookEndOfTurn)
-	if err := os.WriteFile(hookPath, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	s.hookHealth.complete(t.Context(), "chat", errors.New("private"))
@@ -181,7 +183,7 @@ func TestSendTurnEndUpdatesHookHealthFromLocalHook(t *testing.T) {
 	s, database, _ := newTestServer(t)
 	s.hooksDir = t.TempDir()
 	hookPath := filepath.Join(s.hooksDir, hookEndOfTurn)
-	if err := os.WriteFile(hookPath, []byte("#!/bin/sh\necho private-stderr >&2\nexit 1\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte("#!/bin/sh\necho private-stderr >&2\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.SetSetting(t.Context(), exeNotifySettingKey, "false"); err != nil {

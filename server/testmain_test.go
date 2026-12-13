@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"shelley.exe.dev/execfile"
+
 	"shelley.exe.dev/exeenv"
 )
 
@@ -140,7 +142,7 @@ func TestRequestsToIntegrationsFailFast(t *testing.T) {
 func TestSystemPromptRunsNoSudo(t *testing.T) {
 	bin := t.TempDir()
 	ran := filepath.Join(t.TempDir(), "ran")
-	if err := os.WriteFile(filepath.Join(bin, "sudo"), []byte("#!/bin/sh\ntouch '"+ran+"'\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(filepath.Join(bin, "sudo"), []byte("#!/bin/sh\ntouch '"+ran+"'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"shelley.exe.dev/execfile"
+
 	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/llm"
@@ -62,7 +64,7 @@ master)
 esac
 exec env VIA_VM=1 GIT_CONFIG_GLOBAL="$dir/gitconfig" sh -c "$*"
 `
-	if err := os.WriteFile(filepath.Join(f.dir, "ssh"), []byte(script), 0o755); err != nil {
+	if err := execfile.WriteFile(filepath.Join(f.dir, "ssh"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	s.conversationVMs.ssh = filepath.Join(f.dir, "ssh")

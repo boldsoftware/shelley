@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"shelley.exe.dev/execfile"
 )
 
 // Ported from ui/e2e/status-bar-hook.spec.ts.
@@ -20,7 +22,7 @@ import (
 func statusBarHook(s *shelley, dir string, status any) func(any) {
 	hooks := filepath.Join(s.home, ".config", "shelley", "hooks")
 	s.check(os.MkdirAll(hooks, 0o755))
-	s.check(os.WriteFile(filepath.Join(hooks, "status-bar"), []byte("#!/bin/sh\n[ ! -f .status-bar.json ] || cat .status-bar.json\n"), 0o755))
+	s.check(execfile.WriteFile(filepath.Join(hooks, "status-bar"), []byte("#!/bin/sh\n[ ! -f .status-bar.json ] || cat .status-bar.json\n"), 0o755))
 	write := func(status any) {
 		text, ok := status.(string)
 		if !ok {

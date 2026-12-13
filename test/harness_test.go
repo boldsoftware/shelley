@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"shelley.exe.dev/execfile"
+
 	"shelley.exe.dev/pty"
 )
 
@@ -352,7 +354,7 @@ func TestHermeticGitEnvIsolatesGit(t *testing.T) {
 	config := []byte("[core]\n\thooksPath = " + hooks + "\n")
 	for _, err := range []error{
 		os.Mkdir(hooks, 0o755), os.Mkdir(home, 0o755), os.Mkdir(wrong, 0o755),
-		os.WriteFile(filepath.Join(hooks, "commit-msg"), []byte("#!/bin/sh\necho hostile hook ran >&2\nexit 1\n"), 0o755),
+		execfile.WriteFile(filepath.Join(hooks, "commit-msg"), []byte("#!/bin/sh\necho hostile hook ran >&2\nexit 1\n"), 0o755),
 		os.WriteFile(filepath.Join(home, ".gitconfig"), config, 0o644),
 		os.WriteFile(filepath.Join(fixture, "gitconfig"), config, 0o644),
 	} {

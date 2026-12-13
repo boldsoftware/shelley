@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 
+	"shelley.exe.dev/execfile"
+
 	"github.com/boldsoftware/shelley/lazycue"
 )
 
@@ -493,7 +495,7 @@ func TestE2EProfilesRevokeUnavailableExecutable(t *testing.T) {
 		var receipts []string
 		missing := filepath.Join(s.cwd, "missing_tool")
 		for _, path := range []string{missing, filepath.Join(s.cwd, "ready_tool")} {
-			s.check(os.WriteFile(path, []byte("#!/bin/sh\nprintf 'Usage: tool\\n'\n"), 0o755))
+			s.check(execfile.WriteFile(path, []byte("#!/bin/sh\nprintf 'Usage: tool\\n'\n"), 0o755))
 			var preview struct{ Receipt string }
 			s.api("POST", "/api/executable-tools/help", map[string]string{"path": path}, &preview)
 			receipts = append(receipts, preview.Receipt)

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"shelley.exe.dev/execfile"
+
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/exeenv"
 	"shelley.exe.dev/llm"
@@ -376,7 +378,7 @@ func TestRunHookModifiesPrompt(t *testing.T) {
 	// Write a hook that prepends "HOOKED: " to the first line
 	hookPath := filepath.Join(hookDir, "system-prompt")
 	script := "#!/bin/sh\nread input\necho \"HOOKED: $input\"\n"
-	if err := os.WriteFile(hookPath, []byte(script), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -424,7 +426,7 @@ func TestRunHookFailure(t *testing.T) {
 
 	// Write a hook that exits non-zero
 	hookPath := filepath.Join(hookDir, "system-prompt")
-	if err := os.WriteFile(hookPath, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -448,7 +450,7 @@ func TestRunHookEmptyOutput(t *testing.T) {
 
 	// Write a hook that outputs nothing
 	hookPath := filepath.Join(hookDir, "system-prompt")
-	if err := os.WriteFile(hookPath, []byte("#!/bin/sh\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -479,7 +481,7 @@ func TestRunHookReceivesFullPrompt(t *testing.T) {
 
 	// Write a hook that passes stdin through to stdout (cat)
 	hookPath := filepath.Join(hookDir, "system-prompt")
-	if err := os.WriteFile(hookPath, []byte("#!/bin/sh\ncat\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte("#!/bin/sh\ncat\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -527,7 +529,7 @@ func TestRunNewConversationHookOverridesCwd(t *testing.T) {
 	hookPath := filepath.Join(hookDir, "new-conversation")
 	script := `#!/bin/sh
 echo '{"cwd": "/new/worktree"}'`
-	if err := os.WriteFile(hookPath, []byte(script), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -556,7 +558,7 @@ func TestRunNewConversationHookOverridesAllMutableFields(t *testing.T) {
 	hookPath := filepath.Join(hookDir, "new-conversation")
 	script := `#!/bin/sh
 echo '{"prompt": "modified prompt", "model": "new-model", "cwd": "/new/dir", "slug": "hook-slug"}'`
-	if err := os.WriteFile(hookPath, []byte(script), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -591,7 +593,7 @@ func TestRunNewConversationHookSlugOnly(t *testing.T) {
 	hookPath := filepath.Join(hookDir, "new-conversation")
 	script := `#!/bin/sh
 echo '{"slug": "my-slug"}'`
-	if err := os.WriteFile(hookPath, []byte(script), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -626,7 +628,7 @@ func TestRunNewConversationHookEmptyOutput(t *testing.T) {
 
 	// Write a hook that outputs nothing (no-op)
 	hookPath := filepath.Join(hookDir, "new-conversation")
-	if err := os.WriteFile(hookPath, []byte("#!/bin/sh\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -653,7 +655,7 @@ func TestRunNewConversationHookReceivesJSON(t *testing.T) {
 	dumpFile := filepath.Join(home, "hook-input.json")
 	hookPath := filepath.Join(hookDir, "new-conversation")
 	script := "#!/bin/sh\ncat > " + dumpFile + "\n"
-	if err := os.WriteFile(hookPath, []byte(script), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -711,7 +713,7 @@ func TestRunNewConversationHookFailureReturnsError(t *testing.T) {
 	}
 
 	hookPath := filepath.Join(hookDir, "new-conversation")
-	if err := os.WriteFile(hookPath, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -740,7 +742,7 @@ func TestRunNewConversationHookInvalidJSON(t *testing.T) {
 
 	// Write a hook that returns invalid JSON
 	hookPath := filepath.Join(hookDir, "new-conversation")
-	if err := os.WriteFile(hookPath, []byte("#!/bin/sh\necho 'not json'\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte("#!/bin/sh\necho 'not json'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -791,7 +793,7 @@ func TestRunNewConversationHookPartialOverride(t *testing.T) {
 	hookPath := filepath.Join(hookDir, "new-conversation")
 	script := `#!/bin/sh
 echo '{"model": "better-model"}'`
-	if err := os.WriteFile(hookPath, []byte(script), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1030,7 +1032,7 @@ func TestNewConversationHookAppliesSlug(t *testing.T) {
 	hookPath := filepath.Join(h.server.hooksDir, "new-conversation")
 	script := `#!/bin/sh
 echo '{"slug": "Hello World!"}'`
-	if err := os.WriteFile(hookPath, []byte(script), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1064,7 +1066,7 @@ func TestRunEndOfTurnHookReceivesJSON(t *testing.T) {
 	dumpFile := filepath.Join(t.TempDir(), "end-of-turn.json")
 	hookPath := filepath.Join(hooksDir, "end-of-turn")
 	script := "#!/bin/sh\ncat > " + dumpFile + "\n"
-	if err := os.WriteFile(hookPath, []byte(script), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1103,7 +1105,7 @@ func TestRunEndOfTurnHookReceivesJSON(t *testing.T) {
 func TestRunEndOfTurnHookFailureReturnsError(t *testing.T) {
 	hooksDir := t.TempDir()
 	hookPath := filepath.Join(hooksDir, "end-of-turn")
-	if err := os.WriteFile(hookPath, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := RunEndOfTurnHookIn(hooksDir, EndOfTurnHookInput{ConversationID: "abc"}); err == nil {
@@ -1160,7 +1162,7 @@ func TestRunNewConversationHookReceivesHeaders(t *testing.T) {
 	dumpFile := filepath.Join(t.TempDir(), "new-conv.json")
 	hookPath := filepath.Join(hooksDir, "new-conversation")
 	script := "#!/bin/sh\ncat > " + dumpFile + "\n"
-	if err := os.WriteFile(hookPath, []byte(script), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1205,7 +1207,7 @@ func TestRunChatMessageHookRewrites(t *testing.T) {
 	hookPath := filepath.Join(hooksDir, "chat-message")
 	script := `#!/bin/sh
 echo '{"message": "rewritten"}'`
-	if err := os.WriteFile(hookPath, []byte(script), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1223,7 +1225,7 @@ func TestRunChatMessageHookReceivesContext(t *testing.T) {
 	dumpFile := filepath.Join(t.TempDir(), "chat-message.json")
 	hookPath := filepath.Join(hooksDir, "chat-message")
 	script := "#!/bin/sh\ncat > " + dumpFile + "\n"
-	if err := os.WriteFile(hookPath, []byte(script), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1260,7 +1262,7 @@ func TestRunChatMessageHookReceivesContext(t *testing.T) {
 func TestRunChatMessageHookInvalidJSONReturnsError(t *testing.T) {
 	hooksDir := t.TempDir()
 	hookPath := filepath.Join(hooksDir, "chat-message")
-	if err := os.WriteFile(hookPath, []byte("#!/bin/sh\necho 'not json'\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte("#!/bin/sh\necho 'not json'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	got, err := RunChatMessageHookIn(hooksDir, ChatMessageHookInput{Message: "keep"})
@@ -1275,7 +1277,7 @@ func TestRunChatMessageHookInvalidJSONReturnsError(t *testing.T) {
 func TestRunChatMessageHookFailureReturnsError(t *testing.T) {
 	hooksDir := t.TempDir()
 	hookPath := filepath.Join(hooksDir, "chat-message")
-	if err := os.WriteFile(hookPath, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	got, err := RunChatMessageHookIn(hooksDir, ChatMessageHookInput{Message: "keep"})

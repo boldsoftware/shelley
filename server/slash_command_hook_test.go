@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"shelley.exe.dev/execfile"
+
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
 )
@@ -22,7 +24,7 @@ func writeSlashHook(t *testing.T, name, script string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
+	if err := execfile.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 }

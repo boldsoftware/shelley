@@ -23,6 +23,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"shelley.exe.dev/execfile"
 )
 
 func TestDoUpgradeRejectsConcurrentRequests(t *testing.T) {
@@ -30,7 +32,7 @@ func TestDoUpgradeRejectsConcurrentRequests(t *testing.T) {
 		for _, failDownload := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/fail=%t", stage, failDownload), func(t *testing.T) {
 				target := filepath.Join(t.TempDir(), "shelley")
-				if err := os.WriteFile(target, []byte("original"), 0o755); err != nil {
+				if err := execfile.WriteFile(target, []byte("original"), 0o755); err != nil {
 					t.Fatal(err)
 				}
 				oldExe, oldErr := startupExecutable, startupExecutableErr
@@ -640,12 +642,7 @@ func TestIsHeadlessShellRelease(t *testing.T) {
 // writeShellScript writes an executable shell script with body to bin.
 func writeShellScript(t *testing.T, bin, body string) {
 	t.Helper()
-	// A process forked while bin is open for writing keeps it open until it
-	// execs, and running bin meanwhile fails with ETXTBSY
-	// (https://go.dev/issue/22315). ForkLock keeps forks out until it's closed.
-	syscall.ForkLock.RLock()
-	defer syscall.ForkLock.RUnlock()
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(bin, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -805,7 +802,7 @@ func TestTryAutoUpgradeSkipsDevBuild(t *testing.T) {
 	})
 
 	exe := filepath.Join(t.TempDir(), "shelley")
-	if err := os.WriteFile(exe, []byte("dev"), 0o755); err != nil {
+	if err := execfile.WriteFile(exe, []byte("dev"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	oldURL, oldExe, oldErr := staticMetadataURL, startupExecutable, startupExecutableErr

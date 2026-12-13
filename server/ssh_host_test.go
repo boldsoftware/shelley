@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"shelley.exe.dev/execfile"
+
 	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/llm"
@@ -59,7 +61,7 @@ func TestSSHHostProject(t *testing.T) {
 	s, database, _, _ := newActionFixture(t, "true", false)
 	state := t.TempDir()
 	wrapper := filepath.Join(state, "ssh")
-	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\nexec ssh -F "+shellJoin([]string{client})+` "$@"`+"\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(wrapper, []byte("#!/bin/sh\nexec ssh -F "+shellJoin([]string{client})+` "$@"`+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	s.conversationVMs.ssh = wrapper

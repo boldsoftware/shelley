@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"shelley.exe.dev/execfile"
+
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
 	"shelley.exe.dev/llm"
@@ -320,7 +322,7 @@ func TestBtwRunsChatMessageHook(t *testing.T) {
 	server, database, held, parent := newBtwTest(t)
 	dumpFile := filepath.Join(t.TempDir(), "chat-message.json")
 	hook := fmt.Sprintf("#!/bin/sh\ncat > %q\nprintf '%%s\\n' '{\"message\":\"echo: chat-hooked\"}'\n", dumpFile)
-	if err := os.WriteFile(filepath.Join(server.hooksDir, hookChatMessage), []byte(hook), 0o755); err != nil {
+	if err := execfile.WriteFile(filepath.Join(server.hooksDir, hookChatMessage), []byte(hook), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -678,11 +680,11 @@ func TestBtwRunsConversationHooksExactlyOnce(t *testing.T) {
 	systemCount := filepath.Join(t.TempDir(), "system-count")
 	cwdJSON, _ := json.Marshal(cwd)
 	newHook := fmt.Sprintf("#!/bin/sh\nprintf x >> %q\ncat >/dev/null\nprintf '%%s\\n' '{\"prompt\":\"echo: hooked\",\"model\":\"predictable\",\"cwd\":%s}'\n", newCount, cwdJSON)
-	if err := os.WriteFile(filepath.Join(server.hooksDir, hookNewConversation), []byte(newHook), 0o755); err != nil {
+	if err := execfile.WriteFile(filepath.Join(server.hooksDir, hookNewConversation), []byte(newHook), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	systemHook := fmt.Sprintf("#!/bin/sh\nprintf x >> %q\ncat\n", systemCount)
-	if err := os.WriteFile(filepath.Join(server.hooksDir, hookSystemPrompt), []byte(systemHook), 0o755); err != nil {
+	if err := execfile.WriteFile(filepath.Join(server.hooksDir, hookSystemPrompt), []byte(systemHook), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	descriptor := postBtw(t, server, parent.ConversationID, "echo: original", false)

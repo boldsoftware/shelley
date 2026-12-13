@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"shelley.exe.dev/execfile"
+
 	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
@@ -1045,7 +1047,7 @@ func TestChatMessageHookReceivesConversationReasoningLevel(t *testing.T) {
 
 	dumpFile := filepath.Join(t.TempDir(), "chat-message.json")
 	hookPath := filepath.Join(srv.hooksDir, "chat-message")
-	if err := os.WriteFile(hookPath, []byte("#!/bin/sh\ncat > "+dumpFile+"\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte("#!/bin/sh\ncat > "+dumpFile+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1083,7 +1085,7 @@ func TestChatMessageHookMaterializesDefaultReasoningLevel(t *testing.T) {
 
 	dumpFile := filepath.Join(t.TempDir(), "chat-message.json")
 	hookPath := filepath.Join(srv.hooksDir, "chat-message")
-	if err := os.WriteFile(hookPath, []byte("#!/bin/sh\ncat > "+dumpFile+"\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(hookPath, []byte("#!/bin/sh\ncat > "+dumpFile+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 

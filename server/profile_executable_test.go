@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"shelley.exe.dev/execfile"
+
 	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
@@ -24,7 +26,7 @@ func TestExecutableHelpPreview(t *testing.T) {
 [ "$#" -eq 1 ] && [ "$1" = --help ] || exit 2
 printf '%s' 'Usage: preview_tool [options]'
 `
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+	if err := execfile.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(map[string]string{"path": path, "hint": "Preview hint"})
@@ -70,7 +72,7 @@ func (e *profileEnv) executableReceipt(name string) string {
 	script := `#!/bin/sh
 if [ "$1" = --help ]; then printf '%s' 'Usage: tool [args]'; else printf '%s\n' "$@"; cat; fi
 `
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+	if err := execfile.WriteFile(path, []byte(script), 0o755); err != nil {
 		e.t.Fatal(err)
 	}
 	body, _ := json.Marshal(map[string]string{"path": path})
@@ -418,7 +420,7 @@ func TestExecutableRefreshRequiresSave(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "refresh_tool")
 	write := func(help string) {
 		t.Helper()
-		if err := os.WriteFile(path, []byte("#!/bin/sh\n[ \"$1\" = --help ] || exit 2\nprintf '%s' '"+help+"'\n"), 0o755); err != nil {
+		if err := execfile.WriteFile(path, []byte("#!/bin/sh\n[ \"$1\" = --help ] || exit 2\nprintf '%s' '"+help+"'\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}

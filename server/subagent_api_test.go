@@ -4,10 +4,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"shelley.exe.dev/execfile"
 
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
@@ -104,7 +105,7 @@ func TestStartSubagentStartErrorTellsParent(t *testing.T) {
 	server.mu.Unlock()
 	server.hooksDir = t.TempDir()
 	hook := filepath.Join(server.hooksDir, hookNewConversation)
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 3\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(hook, []byte("#!/bin/sh\nexit 3\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if w := postStartSubagent(t, server, parent.ConversationID, `{"prompt":"build the agenda","slug":"agenda","source":"agenda-timer"}`); w.Code != http.StatusInternalServerError {

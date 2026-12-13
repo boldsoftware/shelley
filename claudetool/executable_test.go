@@ -12,12 +12,14 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"shelley.exe.dev/execfile"
 )
 
 func executableFixture(t *testing.T, script string) ExecutableTool {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "read_logs")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+	if err := execfile.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return ExecutableTool{Name: "read_logs", Path: path, Help: "Read logs"}

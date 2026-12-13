@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"shelley.exe.dev/execfile"
+
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
 	"shelley.exe.dev/llm"
@@ -254,7 +256,7 @@ func TestFailedPromotingSendKeepsText(t *testing.T) {
 	t.Parallel()
 	server, database, _ := newTestServer(t)
 	hook := "#!/bin/sh\nexit 1\n"
-	if err := os.WriteFile(filepath.Join(server.hooksDir, hookChatMessage), []byte(hook), 0o755); err != nil {
+	if err := execfile.WriteFile(filepath.Join(server.hooksDir, hookChatMessage), []byte(hook), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	model := "test-model"
@@ -283,7 +285,7 @@ func TestLegacyPromotingSendKeepsLaterText(t *testing.T) {
 		}
 	}
 	hook := fmt.Sprintf("#!/bin/sh\ncat >/dev/null\necho held > %q\nread x < %q\nprintf '%%s\\n' '{\"message\":\"echo: typed\"}'\n", held, release)
-	if err := os.WriteFile(filepath.Join(server.hooksDir, hookChatMessage), []byte(hook), 0o755); err != nil {
+	if err := execfile.WriteFile(filepath.Join(server.hooksDir, hookChatMessage), []byte(hook), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	model := "test-model"

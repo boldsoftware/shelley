@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"shelley.exe.dev/execfile"
+
 	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
@@ -525,7 +527,7 @@ func TestNewConversationHookOverridesProfileModel(t *testing.T) {
 	e := newProfileEnv(t)
 	defer stopActiveConversationLoops(e.srv)
 	hook := "#!/bin/sh\ncat >/dev/null\necho '{\"model\":\"model-b\"}'\n"
-	if err := os.WriteFile(filepath.Join(e.srv.hooksDir, hookNewConversation), []byte(hook), 0o700); err != nil {
+	if err := execfile.WriteFile(filepath.Join(e.srv.hooksDir, hookNewConversation), []byte(hook), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	var created struct {

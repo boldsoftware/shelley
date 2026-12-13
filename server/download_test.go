@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"shelley.exe.dev/execfile"
 )
 
 func TestHandleDownload(t *testing.T) {
@@ -19,7 +21,7 @@ func TestHandleDownload(t *testing.T) {
 	// editor takes.
 	bin := filepath.Join(dir, "exedevd-darwin-arm64")
 	body := bytes.Repeat([]byte{0xcf, 0xfa, 0xed, 0xfe, 0, 1, 2, 0xff}, (maxEditableFileBytes/8)+1)
-	if err := os.WriteFile(bin, body, 0o755); err != nil {
+	if err := execfile.WriteFile(bin, body, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	get := func(path string) *httptest.ResponseRecorder {
