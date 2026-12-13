@@ -312,8 +312,13 @@ func TestAssistantLabelChangesTools(t *testing.T) {
 
 	n := len(listMessages(t, e.database, id))
 	e.want(200, "POST", "/api/conversation/"+id+"/settings", `{"profile":"Assistant"}`)
-	if msgs := listMessages(t, e.database, id); len(msgs) != n+1 || !strings.Contains(*msgs[n].UserData, `"text":"Profile changed to Assistant."`) {
-		t.Fatalf("not just relabelled: %s", *msgs[len(msgs)-1].UserData)
+	added := listMessages(t, e.database, id)[n:]
+	// Assistant-only skills can also refresh the system prompt.
+	if len(added) > 0 && added[0].Type == string(db.MessageTypeSystem) {
+		added = added[1:]
+	}
+	if len(added) != 1 || added[0].UserData == nil || !strings.Contains(*added[0].UserData, `"text":"Profile changed to Assistant."`) {
+		t.Fatalf("expected only a profile change, got %+v", added)
 	}
 	if got := currentAssistant(t, e.srv); got != "" {
 		t.Fatalf("Assistant = %q, want none", got)

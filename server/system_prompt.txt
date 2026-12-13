@@ -46,7 +46,7 @@ AGENTS.md/CLAUDE.md contain project conventions. Root-level contents included be
 {{end}}
 {{if .SkillsXML}}
 <skills>
-When a task matches a skill's description, run its activation command to read the instructions.
+A skill is active when its instructions are in your context. When a task matches a skill's description, follow its instructions. If they're not already in context, read the output of its activation command first.
 {{.SkillsXML}}
 </skills>
 {{end}}

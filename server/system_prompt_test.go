@@ -872,9 +872,6 @@ This is a test skill.
 	if !strings.Contains(prompt, "A test skill for verification") {
 		t.Errorf("subagent prompt should contain the test skill description")
 	}
-	if !strings.Contains(prompt, "run its activation command") {
-		t.Errorf("subagent prompt should explain how to load matching skills")
-	}
 }
 
 func TestSubagentSystemPromptIncludesGuidancePaths(t *testing.T) {
@@ -1354,6 +1351,9 @@ func TestIntegrationSkillSnapshotIncludedInTopLevelAndSubagentPrompts(t *testing
 		t.Fatal(err)
 	}
 	for name, prompt := range map[string]string{"top-level": topLevel, "subagent": subagent} {
+		if !strings.Contains(prompt, "If they're not already in context, read the output of its activation command first.") {
+			t.Errorf("%s prompt should explain when to read skill instructions", name)
+		}
 		if !strings.Contains(prompt, "<name>remote-release</name>") || !strings.Contains(prompt, "<activate>curl -fsS https://remote-release.int.example.test/</activate>") {
 			t.Errorf("%s prompt missing integration skill:\n%s", name, prompt)
 		}
