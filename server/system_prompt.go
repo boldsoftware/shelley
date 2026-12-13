@@ -22,6 +22,7 @@ import (
 
 	"shelley.exe.dev/exeenv"
 	"shelley.exe.dev/skills"
+	"shelley.exe.dev/treewalk"
 )
 
 //go:embed system_prompt.txt
@@ -1098,31 +1099,14 @@ func findSubdirGuidanceFiles(root string) []string {
 
 	var found []string
 	seen := make(map[string]bool)
-
-	filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if ctx.Err() != nil {
-			return filepath.SkipAll
-		}
-		if err != nil {
-			return nil // Continue on errors
-		}
-		if info.IsDir() {
-			// Skip hidden directories and common ignore patterns
-			if strings.HasPrefix(info.Name(), ".") || info.Name() == "node_modules" || info.Name() == "vendor" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
+	for _, path := range treewalk.Find(ctx, root, func(name string) bool { return isGuidanceFile(strings.ToLower(name)) }) {
 		// Only count files in subdirectories, not root
-		if filepath.Dir(path) != root && isGuidanceFile(strings.ToLower(info.Name())) {
-			lowerPath := strings.ToLower(path)
-			if !seen[lowerPath] {
-				seen[lowerPath] = true
-				found = append(found, path)
-			}
+		lowerPath := strings.ToLower(path)
+		if filepath.Dir(path) != root && !seen[lowerPath] {
+			seen[lowerPath] = true
+			found = append(found, path)
 		}
-		return nil
-	})
+	}
 	return found
 }
 

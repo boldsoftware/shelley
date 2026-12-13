@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"html"
 	"io"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -17,6 +16,8 @@ import (
 	"unicode"
 
 	"gopkg.in/yaml.v3"
+
+	"shelley.exe.dev/treewalk"
 )
 
 const (
@@ -567,7 +568,6 @@ func DiscoverInTree(workingDir, gitRoot string) ([]Skill, map[string]bool) {
 	defer cancel()
 
 	var skills []Skill
-	seen := make(map[string]bool)
 	allNames := make(map[string]bool)
 
 	// Determine root to search from
@@ -576,58 +576,22 @@ func DiscoverInTree(workingDir, gitRoot string) ([]Skill, map[string]bool) {
 		searchRoot = workingDir
 	}
 
-	// WalkDir reads directory entries without stat'ing every file; only
-	// SKILL.md candidates are opened (by Parse).
-	filepath.WalkDir(searchRoot, func(path string, d fs.DirEntry, err error) error {
-		if ctx.Err() != nil {
-			return filepath.SkipAll
-		}
-		if err != nil {
-			return nil // Continue on errors
-		}
-
-		if d.IsDir() {
-			// Skip hidden directories and common ignore patterns
-			name := d.Name()
-			if name != "." && (strings.HasPrefix(name, ".") || name == "node_modules" || name == "vendor") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-
-		// Check if this is a SKILL.md file
-		lowerName := strings.ToLower(d.Name())
-		if lowerName != "skill.md" {
-			return nil
-		}
-
+	for _, path := range treewalk.Find(ctx, searchRoot, func(name string) bool { return strings.ToLower(name) == "skill.md" }) {
 		// Record the name regardless of parseability (for builtin suppression)
 		allNames[filepath.Base(filepath.Dir(path))] = true
 
-		// Avoid duplicates
-		absPath, err := filepath.Abs(path)
-		if err != nil {
-			return nil
-		}
-		if seen[absPath] {
-			return nil
-		}
-		seen[absPath] = true
-
 		skill, err := Parse(path)
 		if err != nil {
-			return nil // Skip invalid skills
+			continue // Skip invalid skills
 		}
 
 		// Validate name matches parent directory
-		parentDir := filepath.Base(filepath.Dir(path))
-		if skill.Name != parentDir {
-			return nil
+		if skill.Name != filepath.Base(filepath.Dir(path)) {
+			continue
 		}
 
 		skills = append(skills, skill)
-		return nil
-	})
+	}
 
 	return skills, allNames
 }
