@@ -100,6 +100,38 @@ func (r *resolver) fetch() (Environment, error) {
 	return env, nil
 }
 
+// Name asks the metadata service what exe.dev calls this box now, or ""
+// when it does not say. Unlike VMName it is asked each time, so it follows
+// a rename. Call it only on exe.dev (OnExeDev): elsewhere the address may
+// be another cloud's metadata service. On a registered machine exedevd
+// answers at the address.
+func Name() (string, error) { return defaultResolver.name() }
+
+func (r *resolver) name() (string, error) {
+	req, err := http.NewRequest(http.MethodGet, metadataURL, nil)
+	if err != nil {
+		return "", err
+	}
+	// Asked once per conversation: a connection kept for the next would
+	// mostly sit idle.
+	req.Close = true
+	resp, err := r.client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("VM metadata: %s", resp.Status)
+	}
+	var data struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&data); err != nil {
+		return "", fmt.Errorf("decode VM metadata: %w", err)
+	}
+	return data.Name, nil
+}
+
 func fromReflectionURL(raw string) (Environment, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -147,6 +179,21 @@ func currentOnVM(markerPath string, r *resolver) (Environment, error) {
 // VMName returns this VM's exe.dev name, or "" if unknown.
 func (e Environment) VMName() string {
 	return e.vmName
+}
+
+// PublicHostname returns the box's hostname on exe.dev: name, what exe.dev
+// calls it, under the box hostname, or else hostname, the machine's own,
+// taken to be a VM's name in production when it has no dot. Only a VM's
+// own hostname is its exe.dev name; a registered machine's is whatever its
+// owner called it.
+func (e Environment) PublicHostname(name, hostname string) string {
+	if name != "" {
+		return e.VMHost(name)
+	}
+	if !strings.Contains(hostname, ".") {
+		return hostname + ".exe.xyz"
+	}
+	return hostname
 }
 
 // ReflectionURL returns the reflection integration's base URL.

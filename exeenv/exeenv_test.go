@@ -271,3 +271,42 @@ func TestBoxHostVariableNamesTheEnvironment(t *testing.T) {
 		t.Error("a box host that is no hostname was taken")
 	}
 }
+
+// The name is asked for each time, so a rename shows in the next answer.
+func TestNameIsAskedEachTime(t *testing.T) {
+	names := []string{"laptop", "desk"}
+	r := &resolver{client: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.String() != metadataURL {
+			t.Fatalf("metadata request URL = %q", req.URL)
+		}
+		name := names[0]
+		names = names[1:]
+		return metadataResponse(`{"name":"` + name + `"}`), nil
+	})}}
+	for _, want := range []string{"laptop", "desk"} {
+		if got, err := r.name(); err != nil || got != want {
+			t.Errorf("name() = %q, %v; want %q", got, err, want)
+		}
+	}
+}
+
+func TestPublicHostname(t *testing.T) {
+	staging, err := New("https", "exe-staging.xyz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		env                  Environment
+		name, hostname, want string
+	}{
+		// A registered machine's own hostname is not its exe.dev name.
+		{staging, "laptop", "Joshs-MacBook-Pro.local", "laptop.exe-staging.xyz"},
+		// With no name known, a VM's hostname is taken to be its name.
+		{Environment{}, "", "blue-fox", "blue-fox.exe.xyz"},
+		{Environment{}, "", "blue-fox.example.com", "blue-fox.example.com"},
+	} {
+		if got := tc.env.PublicHostname(tc.name, tc.hostname); got != tc.want {
+			t.Errorf("PublicHostname(%q, %q) = %q, want %q", tc.name, tc.hostname, got, tc.want)
+		}
+	}
+}
