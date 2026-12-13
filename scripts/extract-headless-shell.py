@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""Extract headless-shell from chromedp/headless-shell:stable for each arch.
+"""Extract headless-shell from chromedp/headless-shell for each arch.
 
-Produces headless-shell-linux-{amd64,arm64}.tar.gz tarballs and a
+--resolve-version prints the version that :stable currently points to.
+Extraction pulls that version's tag, not :stable, so the published version
+matches the published binaries even if :stable moves meanwhile. It produces
+headless-shell-linux-{amd64,arm64}.tar.gz tarballs and a
 headless-shell-version.txt with the Chromium version string.
 
-Usage: ./extract-headless-shell.py <output_dir>
+Usage:
+  ./extract-headless-shell.py --resolve-version
+  ./extract-headless-shell.py <output_dir> <version>
 """
 
 import json
@@ -15,7 +20,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-IMAGE = "chromedp/headless-shell:stable"
+REPO = "chromedp/headless-shell"
 ARCHES = ["amd64", "arm64"]
 REGISTRY_API = "https://registry.hub.docker.com/v2/repositories/chromedp/headless-shell/tags"
 
@@ -54,12 +59,12 @@ def docker(*args: str, capture: bool = False, quiet: bool = False) -> str:
     return result.stdout.strip() if capture else ""
 
 
-def extract_arch(arch: str, output_dir: Path) -> None:
+def extract_arch(image: str, arch: str, output_dir: Path) -> None:
     """Extract headless-shell for a single architecture into a tarball."""
     print(f"Extracting headless-shell for {arch}...")
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        cid = docker("create", "--platform", f"linux/{arch}", IMAGE, "/bin/true", capture=True)
+        cid = docker("create", "--platform", f"linux/{arch}", image, "/bin/true", capture=True)
         try:
             docker("cp", f"{cid}:/headless-shell/.", f"{tmpdir}/headless-shell/")
         finally:
@@ -80,28 +85,26 @@ def main() -> None:
         print(resolve_stable_version())
         return
 
-    if len(sys.argv) < 2:
-        print(f"Usage: {sys.argv[0]} <output_dir>", file=sys.stderr)
+    if len(sys.argv) != 3:
+        print(__doc__, file=sys.stderr)
         sys.exit(1)
 
     output_dir = Path(sys.argv[1])
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Resolve version from registry
-    print(f"Resolving {IMAGE} version...")
-    version = resolve_stable_version()
+    version = sys.argv[2]
+    image = f"{REPO}:{version}"
     chromium_version = f"Chromium {version}"
-    print(f"  {chromium_version}")
     (output_dir / "headless-shell-version.txt").write_text(chromium_version + "\n")
 
     # Pull for all platforms
     for arch in ARCHES:
-        print(f"Pulling {IMAGE} for linux/{arch}...")
-        docker("pull", "--platform", f"linux/{arch}", IMAGE, quiet=True)
+        print(f"Pulling {image} for linux/{arch}...")
+        docker("pull", "--platform", f"linux/{arch}", image, quiet=True)
 
     # Extract
     for arch in ARCHES:
-        extract_arch(arch, output_dir)
+        extract_arch(image, arch, output_dir)
 
     print(f"Done. Version: {chromium_version}")
 
