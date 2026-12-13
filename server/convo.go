@@ -148,12 +148,15 @@ type ConversationManager struct {
 	cwdMu                 sync.Mutex
 	hydrated              bool
 	hasConversationEvents bool
-	cwd                   string // working directory for tools
-	initialWorkingDir     string
-	userEmail             string // exe.dev auth email, from X-ExeDev-Email header
-	serverPort            int    // TCP port the shelley server listens on, for SHELLEY_PORT/SHELLEY_URL
-	serverSocket          string // Unix socket the shelley server listens on, for SHELLEY_SOCKET
-	slug                  string // conversation slug, for SHELLEY_CONVERSATION_SLUG
+	// promptBuildChecked is set once a turn found the system prompt rendered
+	// by this build, or rendered it again (see refreshSystemPrompt).
+	promptBuildChecked bool
+	cwd                string // working directory for tools
+	initialWorkingDir  string
+	userEmail          string // exe.dev auth email, from X-ExeDev-Email header
+	serverPort         int    // TCP port the shelley server listens on, for SHELLEY_PORT/SHELLEY_URL
+	serverSocket       string // Unix socket the shelley server listens on, for SHELLEY_SOCKET
+	slug               string // conversation slug, for SHELLEY_CONVERSATION_SLUG
 
 	// agentWorking tracks whether the agent is currently working.
 	// This is explicitly managed and broadcast to subscribers when it changes.
@@ -650,7 +653,7 @@ func (cm *ConversationManager) AcceptUserMessage(ctx context.Context, service ll
 	if err := cm.Hydrate(ctx); err != nil {
 		return false, err
 	}
-	if err := cm.refreshIdleSystemPrompt(ctx); err != nil {
+	if err := cm.refreshSystemPrompt(ctx); err != nil {
 		// The turn goes on with the prompt it has.
 		cm.logger.Warn("failed to refresh system prompt", "error", err)
 	}
@@ -2269,7 +2272,7 @@ func (cm *ConversationManager) systemPromptParams(prompt renderedSystemPrompt) d
 			Role:    llm.MessageRoleUser,
 			Content: []llm.Content{{Type: llm.ContentTypeText, Text: prompt.text}},
 		},
-		UserData:    map[string]string{"initial_dir": prompt.initialDir},
+		UserData:    systemPromptUserData{InitialDir: prompt.initialDir, ShelleyBuild: cm.server.buildOrEmpty()},
 		UsageData:   llm.Usage{},
 		DisplayData: prompt.display,
 	}

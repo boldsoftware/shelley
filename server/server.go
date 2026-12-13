@@ -41,6 +41,7 @@ import (
 	"shelley.exe.dev/siwc"
 	"shelley.exe.dev/subpub"
 	"shelley.exe.dev/ui"
+	"shelley.exe.dev/version"
 )
 
 // APIMessage is the message format sent to clients
@@ -553,6 +554,8 @@ type Server struct {
 	// compaction is not worth a turn (see idleCompactionMinTokens). Zero
 	// means defaultIdleCompactionMinTokens. Tests set it to 1.
 	idleCompactionMinTokens int
+	// build identifies this Shelley build; see shelleyBuild.
+	build string
 	// promptRefreshIdle overrides how long a conversation must sit idle
 	// before a turn refreshes its system prompt (see promptRefreshIdle).
 	// Zero means defaultPromptRefreshIdle.
@@ -576,6 +579,7 @@ func NewServer(database *db.DB, llmManager LLMProvider, toolSetConfig claudetool
 	}
 	liveURL := liveSessionEndpoint()
 	s := &Server{
+		build:                 shelleyBuild(version.GetInfo()),
 		db:                    database,
 		llmManager:            llmManager,
 		toolSetConfig:         toolSetConfig,

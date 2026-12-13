@@ -1,12 +1,14 @@
 package server
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
 )
 
@@ -110,5 +112,58 @@ func TestWarmTurnKeepsSystemPrompt(t *testing.T) {
 	}
 	if p, m := c.promptRows(); p != 1 || m != 0 {
 		t.Fatalf("warm turn stored a prompt: %d prompts, %d markers", p, m)
+	}
+}
+
+// reinstall replaces c's server with one of another build on the same
+// database, as installing a new Shelley does.
+func (c *compactTestConversation) reinstall(build string) {
+	c.t.Helper()
+	srv := NewServer(c.database, &twoModelLLMManager{service: c.ps},
+		claudetool.ToolSetConfig{EnableBrowser: false},
+		slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn})),
+		false, "model-a", "")
+	srv.hooksDir = c.t.TempDir()
+	srv.build = build
+	c.srv = srv
+}
+
+// TestReinstallRefreshesSystemPrompt: the first turn after Shelley is
+// reinstalled renders the system prompt afresh, even with a warm cache, and
+// stores it only if it differs.
+func TestReinstallRefreshesSystemPrompt(t *testing.T) {
+	t.Parallel()
+	c, agentsMD := promptRefreshConversation(t, 0)
+	c.reinstall("build-a")
+	c.turn("hello")
+	if err := os.WriteFile(agentsMD, []byte("FRESH_GUIDANCE"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c.turn("echo: SAME BUILD")
+	if p, m := c.promptRows(); p != 1 || m != 0 {
+		t.Fatalf("same build refreshed the prompt: %d prompts, %d markers", p, m)
+	}
+	c.reinstall("build-b")
+	c.turn("echo: NEW BUILD")
+	if !strings.Contains(c.lastSystem(), "FRESH_GUIDANCE") {
+		t.Fatalf("turn after reinstall kept the old system prompt:\n%s", c.lastSystem())
+	}
+	if p, m := c.promptRows(); p != 2 || m != 1 {
+		t.Fatalf("after reinstall: %d prompts, %d markers", p, m)
+	}
+	var latest string
+	for _, m := range listMessages(t, c.database, c.id) {
+		if m.Type == string(db.MessageTypeSystem) && m.UserData != nil {
+			latest = *m.UserData
+		}
+	}
+	if !strings.Contains(latest, `"shelley_build":"build-b"`) {
+		t.Fatalf("latest prompt's user data = %s", latest)
+	}
+	// A reinstall that changes nothing in the prompt stores nothing.
+	c.reinstall("build-c")
+	c.turn("echo: UNCHANGED")
+	if p, m := c.promptRows(); p != 2 || m != 1 {
+		t.Fatalf("unchanged prompt stored after reinstall: %d prompts, %d markers", p, m)
 	}
 }

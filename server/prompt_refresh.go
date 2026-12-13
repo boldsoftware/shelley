@@ -2,9 +2,14 @@ package server
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"time"
 
+	"shelley.exe.dev/db"
+	"shelley.exe.dev/db/generated"
 	"shelley.exe.dev/llm"
+	"shelley.exe.dev/version"
 )
 
 // defaultPromptRefreshIdle is how long a conversation sits idle before its
@@ -21,23 +26,63 @@ func (s *Server) promptRefreshIdleOrDefault() time.Duration {
 	return defaultPromptRefreshIdle
 }
 
+// shelleyBuild identifies a Shelley build: a reinstall changes it.
+func shelleyBuild(info version.Info) string {
+	return strings.Join([]string{info.Version, info.Tag, info.Commit}, " ")
+}
+
+func (s *Server) buildOrEmpty() string {
+	if s == nil {
+		return ""
+	}
+	return s.build
+}
+
+// systemPromptUserData is a stored system prompt's user data.
+type systemPromptUserData struct {
+	InitialDir string `json:"initial_dir"`
+	// ShelleyBuild is the build that rendered it (see shelleyBuild).
+	ShelleyBuild string `json:"shelley_build,omitempty"`
+}
+
 // promptDiffers reports whether prompt differs from system, the prompt in
 // effect.
 func promptDiffers(system []llm.SystemContent, prompt renderedSystemPrompt) bool {
 	return prompt.text != "" && !(len(system) == 1 && system[0].Text == prompt.text)
 }
 
-// refreshIdleSystemPrompt brings the system prompt up to date, at the start
-// of a turn in a conversation that sat idle long enough for its prompt cache
-// to expire: the built-in template, AGENTS.md, skills, and integrations may
-// have changed since it was rendered. It stores the new prompt, with a marker
-// saying so, only if it differs, and then drops the loop, which holds the old
-// one. The caller holds loopLifecycleMu. A conversation mid-turn, or with
-// nothing in it yet, is left alone.
-func (cm *ConversationManager) refreshIdleSystemPrompt(ctx context.Context) error {
+// latestPromptBuild returns the build that rendered the latest system prompt
+// in rows, or "" if unknown.
+func latestPromptBuild(rows []generated.Message) string {
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].Type != string(db.MessageTypeSystem) {
+			continue
+		}
+		var data systemPromptUserData
+		if rows[i].UserData != nil {
+			_ = json.Unmarshal([]byte(*rows[i].UserData), &data)
+		}
+		return data.ShelleyBuild
+	}
+	return ""
+}
+
+// refreshSystemPrompt brings the system prompt up to date at the start of a
+// turn, when the built-in template, AGENTS.md, skills, or integrations may
+// have changed since it was rendered: after Shelley was reinstalled, and
+// after the conversation sat idle long enough for its prompt cache to
+// expire. It stores the new prompt, with a marker saying so, only if it
+// differs, and then drops the loop, which holds the old one. The caller holds
+// loopLifecycleMu. A conversation mid-turn, or with nothing in it yet, is left
+// alone.
+//
+// A new prompt after a reinstall costs a full cache write if the cache was
+// warm; but a reinstall that changes the tools has already invalidated it.
+func (cm *ConversationManager) refreshSystemPrompt(ctx context.Context) error {
 	cm.mu.Lock()
 	role, working, events := cm.role, cm.agentWorking, cm.hasConversationEvents
 	opts := cm.conversationOptions
+	buildChecked := cm.promptBuildChecked
 	l := cm.loop
 	cm.mu.Unlock()
 	if (role != roleTopLevel && role != roleSubagent) || working || !events {
@@ -48,21 +93,31 @@ func (cm *ConversationManager) refreshIdleSystemPrompt(ctx context.Context) erro
 		return err
 	}
 	// Cache warming keeps the cache alive past the last message.
-	idle := cm.server.promptRefreshIdleOrDefault() + time.Duration(opts.CacheKeepWarmMinutes)*time.Minute
-	if time.Since(conv.UpdatedAt) < idle {
+	idle := time.Since(conv.UpdatedAt)
+	stale := idle >= cm.server.promptRefreshIdleOrDefault()+time.Duration(opts.CacheKeepWarmMinutes)*time.Minute
+	if !stale && buildChecked {
 		return nil
 	}
 	rows, err := cm.db.ListMessagesForContext(ctx, cm.conversationID)
 	if err != nil {
 		return err
 	}
+	reinstalled := latestPromptBuild(rows) != cm.server.buildOrEmpty()
+	if !stale && !reinstalled {
+		cm.setPromptBuildChecked()
+		return nil
+	}
 	_, system, err := cm.partitionMessages(rows)
 	if err != nil || len(system) == 0 {
 		return err
 	}
 	prompt, err := cm.renderSystemPrompt(ctx, opts)
-	if err != nil || !promptDiffers(system, prompt) {
+	if err != nil {
 		return err
+	}
+	cm.setPromptBuildChecked()
+	if !promptDiffers(system, prompt) {
+		return nil
 	}
 	stored, err := cm.storeSystemPrompt(ctx, prompt)
 	if err != nil {
@@ -71,6 +126,12 @@ func (cm *ConversationManager) refreshIdleSystemPrompt(ctx context.Context) erro
 	if l != nil {
 		cm.discardUnstartedLoopLocked(l)
 	}
-	cm.logger.Info("Refreshed system prompt after idle", "idle", time.Since(conv.UpdatedAt).Round(time.Second))
+	cm.logger.Info("Refreshed system prompt", "idle", idle.Round(time.Second), "reinstalled", reinstalled)
 	return cm.recordSettingsChange(ctx, stored, &ModelChangeUserData{SystemPromptChanged: true, Text: "System prompt updated."})
+}
+
+func (cm *ConversationManager) setPromptBuildChecked() {
+	cm.mu.Lock()
+	cm.promptBuildChecked = true
+	cm.mu.Unlock()
 }
