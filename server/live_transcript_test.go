@@ -345,3 +345,129 @@ func numbered(fragments ...liveFragment) []liveFragment {
 func exchange(from, to int, lines string) string {
 	return fmt.Sprintf("%s1 Voice Exchange [Captions %d-%d] (for context only):\n%s", liveVoiceExchange, from, to, lines)
 }
+
+func TestLiveDialogueStripsCitationMarkers(t *testing.T) {
+	cited := "Use Go 1.24.\ue200cite\ue202turn1search0\ue201"
+	_, reply, full, _ := liveDialogue(dialogueRow("agent", cited, true, ""))
+	expectEqual(t, "reply", []string{reply, full}, []string{"Use Go 1.24.", "Use Go 1.24."})
+	_, typed, _, _ := liveDialogue(dialogueRow("user", cited, false, ""))
+	expectEqual(t, "typed", typed, cited)
+}
+
+// messageUserCall is a message_user call with input.
+func messageUserCall(id, input string) llm.Content {
+	return llm.Content{Type: llm.ContentTypeToolUse, ID: id, ToolName: "message_user", ToolInput: json.RawMessage(input)}
+}
+
+func toolResult(id string, failed bool, display any) llm.Content {
+	return llm.Content{Type: llm.ContentTypeToolResult, ToolUseID: id, ToolError: failed, Display: display, ToolResult: llm.TextContent("sent")}
+}
+
+// heardRows is what Live hears of rows, in a conversation with message_user
+// on when chat is set. Each tool-result row is paired with the agent row
+// before it.
+func heardRows(t *testing.T, rows []generated.Message, chat bool) []string {
+	t.Helper()
+	var heard []string
+	var calls *generated.Message
+	for _, row := range rows {
+		var lookup liveChat
+		if chat {
+			lookup = func() (*generated.Message, error) {
+				if calls == nil {
+					t.Fatal("no agent row before the result")
+				}
+				return calls, nil
+			}
+		}
+		r, err := liveHeard(row, lookup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.text != "" {
+			who := map[bool]string{true: "user", false: "assistant"}[r.user]
+			if r.midTurn {
+				who += " (mid-turn)"
+			}
+			heard = append(heard, who+": "+r.text)
+		}
+		if row.Type == "agent" {
+			calls = &row
+		}
+	}
+	return heard
+}
+
+func TestLiveChatDialogue(t *testing.T) {
+	agent := func(content ...llm.Content) generated.Message {
+		return progressMessage(t, "agent", llm.Message{Role: llm.MessageRoleAssistant, Content: content})
+	}
+	results := func(content ...llm.Content) generated.Message {
+		return progressMessage(t, "user", llm.Message{Role: llm.MessageRoleUser, Content: content})
+	}
+	marker := progressMessage(t, "agent", llm.Message{Role: llm.MessageRoleAssistant, EndOfTurn: true, ExcludedFromContext: true})
+	marker.ExcludedFromContext = true
+	for _, tc := range []struct {
+		name        string
+		rows        []generated.Message
+		chat, plain []string
+	}{
+		{"turn-ending reply", []generated.Message{
+			dialogueRow("user", "Run the tests", false, ""),
+			agent(messageUserCall("m", `{"text":"  The tests pass.\n","end_turn":true}`)),
+			results(toolResult("m", false, map[string]any{})),
+			marker,
+		}, []string{"user: Run the tests", "assistant: The tests pass."}, []string{"user: Run the tests"}},
+		{"mid-turn reply", []generated.Message{
+			agent(messageUserCall("m", `{"text":"Halfway there."}`)),
+			results(toolResult("m", false, nil)),
+		}, []string{"assistant (mid-turn): Halfway there."}, nil},
+		{"reaction-only", []generated.Message{
+			agent(messageUserCall("m", `{"reaction":"👍","reply_to":3,"end_turn":true}`)),
+			results(toolResult("m", false, nil)),
+			marker,
+		}, nil, nil},
+		{"failed", []generated.Message{
+			agent(messageUserCall("m", `{"text":"Not delivered.","end_turn":true}`)),
+			results(toolResult("m", true, nil)),
+			agent(messageUserCall("n", `{"text":"Chat is down.","end_turn":true}`)),
+			results(toolResult("n", true, map[string]any{"chat_failed": true})),
+		}, nil, nil},
+		{"html", []generated.Message{
+			agent(messageUserCall("m", `{"text":"<p>Report</p>","format":"html","end_turn":true}`)),
+			results(toolResult("m", false, nil)),
+		}, nil, nil},
+		{"attachment-only", []generated.Message{
+			agent(messageUserCall("m", `{"attachments":["/tmp/plot.png"],"end_turn":true}`)),
+			results(toolResult("m", false, nil)),
+		}, nil, nil},
+		{"no result yet", []generated.Message{
+			agent(messageUserCall("m", `{"text":"Pending.","end_turn":true}`)),
+		}, nil, nil},
+		{"hidden text", []generated.Message{
+			dialogueRow("agent", "thinking aloud", false, ""),
+			dialogueRow("agent", "All done.", true, ""),
+		}, nil, []string{"assistant: All done."}},
+		{"cancellation marker", []generated.Message{
+			dialogueRow("agent", operationCancelledText, true, ""),
+		}, []string{"assistant: " + operationCancelledText}, []string{"assistant: " + operationCancelledText}},
+		{"several replies", []generated.Message{
+			agent(
+				llm.Content{Type: llm.ContentTypeText, Text: "hidden"},
+				messageUserCall("a", `{"text":"One."}`),
+				llm.Content{Type: llm.ContentTypeToolUse, ID: "b", ToolName: "bash", ToolInput: json.RawMessage(`{"text":"not a reply"}`)},
+				messageUserCall("c", `{"text":"Two.","end_turn":true}`),
+			),
+			results(toolResult("a", false, nil), toolResult("b", false, nil), toolResult("c", false, nil)),
+		}, []string{"assistant: One.\nTwo."}, nil},
+		{"citation markers", []generated.Message{
+			agent(messageUserCall("m", `{"text":"See the docs.\ue200cite\ue202turn0search0\ue201","end_turn":true}`)),
+			results(toolResult("m", false, nil)),
+		}, []string{"assistant: See the docs."}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			expectEqual(t, "with message_user", heardRows(t, tc.rows, true), tc.chat)
+			expectEqual(t, "without message_user", heardRows(t, tc.rows, false), tc.plain)
+		})
+	}
+}

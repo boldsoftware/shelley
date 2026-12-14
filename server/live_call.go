@@ -183,6 +183,7 @@ type liveRow struct {
 	progress       []string // mid-turn notes, see liveProgress
 	activity       []string // raw tool events
 	endOfTurn      bool     // an agent finished, with or without text
+	midTurn        bool     // text is a message_user reply that leaves the turn open
 	liveDeliveryID string
 }
 
@@ -534,7 +535,8 @@ func (c *liveCall) observeLocked(rows []liveRow) {
 }
 
 // sync keeps Live informed of the backend's dialogue, replies scoped to the
-// delegation they answer. Rows wait while a delivery is in flight: the
+// delegation they answer. A final reply finishes it; a mid-turn reply
+// leaves it open. Rows wait while a delivery is in flight: the
 // delegation's own message may arrive before its receipt.
 func (c *liveCall) sync() {
 	if !c.active || c.inflight > 0 {
@@ -588,6 +590,16 @@ func (c *liveCall) sync() {
 		var delegation *string
 		if current != nil {
 			delegation = &current.id
+		}
+		if row.midTurn {
+			if c.progressEnabled {
+				c.queueFinal(livePublicNote(row.text), liveProgressHeading, delegation)
+			} else {
+				c.commentary("Backend reply: "+row.text, delegation)
+			}
+			continue
+		}
+		if current != nil {
 			for _, s := range c.submitted {
 				if s.userSeq != 0 && s.userSeq <= row.seq {
 					s.finished = true
@@ -607,7 +619,7 @@ func (c *liveCall) sync() {
 		}
 		if c.progressEnabled {
 			// lastSeen deduplicates result rows, including while delivery is pending.
-			c.queueFinal(reply, delegation)
+			c.queueFinal(reply, liveResultHeading, delegation)
 		} else {
 			c.commentary(reply, delegation)
 		}

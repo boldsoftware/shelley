@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db/generated"
 	"shelley.exe.dev/llm"
 )
@@ -36,13 +37,16 @@ func (c *liveCall) progressDelegation() *string {
 	return nil
 }
 
+// liveFinal is a reply queued for Live: a final reply under
+// liveResultHeading, or a mid-turn reply under liveProgressHeading, which
+// keeps its place before the turn's final.
 type liveFinal struct {
-	text   string
-	target *string
+	text, prompt string
+	target       *string
 }
 
-func (c *liveCall) queueFinal(text string, target *string) {
-	c.progressFinals = append(c.progressFinals, liveFinal{liveProgressExcerpt(text, liveProgressEvidenceChars), target})
+func (c *liveCall) queueFinal(text, prompt string, target *string) {
+	c.progressFinals = append(c.progressFinals, liveFinal{liveProgressExcerpt(text, liveProgressEvidenceChars), prompt, target})
 	c.progressVersion++
 	if len(c.progressFinals) == 1 {
 		c.stopProgressTimer() // Finals need quiet but needn't wait for running-update spacing.
@@ -159,7 +163,7 @@ func (c *liveCall) progressTick(timer *time.Timer) {
 		final := c.progressFinals[0]
 		c.progressFinals[0] = liveFinal{}
 		c.progressFinals = c.progressFinals[1:]
-		text, target, prompt = final.text, final.target, liveResultHeading
+		text, target, prompt = final.text, final.target, final.prompt
 	} else {
 		c.progressPending, c.progressTarget = "", nil
 	}
@@ -176,9 +180,14 @@ func (c *liveCall) progressTick(timer *time.Timer) {
 	c.scheduleProgress()
 }
 
-func (c *liveCall) notePublicProgress(p llm.PublicProgress) {
+// notePublicProgress notes a model's streamed progress. With message_user on
+// (chat), its commentary is the agent's hidden text before it is recorded,
+// so only web lookups are evidence.
+func (c *liveCall) notePublicProgress(p llm.PublicProgress, chat bool) {
 	if p.WebLookupID == "" {
-		c.noteProgress(livePublicNote(p.Commentary))
+		if !chat {
+			c.noteProgress(livePublicNote(p.Commentary))
+		}
 		return
 	}
 	c.noteProgress(fmt.Sprintf("Web lookup %s: %s", p.WebLookupID, p.WebAction))
@@ -202,7 +211,9 @@ func livePublicNote(text string) string {
 }
 
 // Preserve IDs and raw data so Live can connect each result to its input.
-func liveProgress(row generated.Message) (notes, events []string, ended bool) {
+// With chat set (see liveChat), agent text is hidden and message_user is
+// how the agent talks, not work: neither is evidence.
+func liveProgress(row generated.Message, chat liveChat) (notes, events []string, ended bool) {
 	if row.LlmData == nil || (row.Type != "agent" && row.Type != "user" && row.Type != "error") {
 		return notes, events, ended
 	}
@@ -230,17 +241,33 @@ func liveProgress(row generated.Message) (notes, events []string, ended bool) {
 			}
 		}
 	}
+	var calls *llm.Message
+	if chat != nil && slices.ContainsFunc(message.Content, func(c llm.Content) bool { return c.Type == llm.ContentTypeToolResult }) {
+		callRow, err := chat()
+		if err != nil {
+			return notes, events, ended
+		}
+		if calls, err = parseLLMData(callRow.LlmData); err != nil {
+			return notes, events, ended
+		}
+	}
 	for _, content := range message.Content {
 		switch content.Type {
 		case llm.ContentTypeText:
-			if row.Type == "agent" {
+			if row.Type == "agent" && chat == nil {
 				if note := livePublicNote(content.Text); note != "" {
 					notes = append(notes, note)
 				}
 			}
 		case llm.ContentTypeToolUse, llm.ContentTypeServerToolUse:
+			if chat != nil && content.ToolName == claudetool.MessageUserName {
+				continue
+			}
 			events = append(events, fmt.Sprintf("Tool %s [%s] submitted:\n%s", content.ToolName, content.ID, content.ToolInput))
 		case llm.ContentTypeToolResult:
+			if calls != nil && liveMessageUserCall(*calls, content.ToolUseID) != nil {
+				continue
+			}
 			var output []string
 			for _, result := range content.ToolResult {
 				if result.Type == llm.ContentTypeText {

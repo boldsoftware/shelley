@@ -61,7 +61,7 @@ func (l *liveCalls) workerActivity(worker generated.Conversation, rows []generat
 	}
 	l.withActiveProgress(*worker.ParentConversationID, func(c *liveCall) {
 		for _, row := range rows {
-			_, events, _ := liveProgress(row)
+			_, events, _ := liveProgress(row, nil)
 			for _, event := range events {
 				c.noteProgress("Worker " + worker.ConversationID + ": " + event)
 			}
@@ -158,22 +158,20 @@ func (s *Server) watchLiveCall(c *liveCall, seq int64) {
 		<-c.done
 		cancel()
 	}()
+	// The newest agent row read: the calls the next tool-result row answers.
+	var calls *generated.Message
 	catchUp := func() bool {
 		var progressVersion uint64
 		if c.progressEnabled {
 			c.locked(func() { progressVersion = c.progressVersion })
 		}
 		var rows []generated.Message
-		var working bool
+		var conversation generated.Conversation
 		err := s.db.Queries(ctx, func(q *generated.Queries) error {
-			if c.progressEnabled {
-				conversation, err := q.GetConversation(ctx, c.conversationID)
-				if err != nil {
-					return err
-				}
-				working = conversation.AgentWorking
-			}
 			var err error
+			if conversation, err = q.GetConversation(ctx, c.conversationID); err != nil {
+				return err
+			}
 			rows, err = q.ListMessagesSince(ctx, generated.ListMessagesSinceParams{ConversationID: c.conversationID, SequenceID: seq})
 			return err
 		})
@@ -183,26 +181,37 @@ func (s *Server) watchLiveCall(c *liveCall, seq int64) {
 			}
 			return false
 		}
+		chatMode := liveChatMode(conversation)
 		var heard []liveRow
 		for _, row := range rows {
 			seq = max(seq, row.SequenceID)
-			user, text, full, err := liveDialogue(row)
+			var chat liveChat
+			if chatMode {
+				chat = func() (*generated.Message, error) {
+					if calls == nil {
+						var err error
+						if calls, err = s.db.GetAgentMessageBefore(ctx, c.conversationID, row.SequenceID); err != nil {
+							return nil, err
+						}
+					}
+					return calls, nil
+				}
+			}
+			r, err := liveHeard(row, chat)
 			if err != nil {
 				c.logger.Warn("Live call skipped a message", "error", err)
+				r = liveRow{seq: row.SequenceID}
 			}
-			var progress []string
-			var activity []string
-			var endOfTurn bool
 			if c.progressEnabled {
-				progress, activity, endOfTurn = liveProgress(row)
+				r.progress, r.activity, r.endOfTurn = liveProgress(row, chat)
 			}
-			heard = append(heard, liveRow{
-				seq: row.SequenceID, user: user, text: text, full: full, progress: progress, activity: activity, endOfTurn: endOfTurn,
-				liveDeliveryID: liveDeliveryIDFromUserData([]byte(derefString(row.UserData))),
-			})
+			heard = append(heard, r)
+			if row.Type == "agent" {
+				calls = &row
+			}
 		}
 		if c.progressEnabled {
-			c.observeProgressSnapshot(heard, working, progressVersion)
+			c.observeProgressSnapshot(heard, conversation.AgentWorking, progressVersion)
 		} else {
 			c.observe(heard)
 		}

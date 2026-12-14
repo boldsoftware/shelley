@@ -37,13 +37,16 @@ func (cm *ConversationManager) userMessageFinder() claudetool.UserMessageFinder 
 // conversations offering message_user do; elsewhere the model sees exactly
 // what the user typed.
 func (cm *ConversationManager) showsSequenceIDs() bool {
-	if cm.userMessageFinder() == nil {
-		return false
-	}
 	cm.mu.Lock()
 	opts := cm.conversationOptions
 	cm.mu.Unlock()
-	return claudetool.IsToolEnabled(claudetool.MessageUserName, opts.ToolOverrides, opts.EffectiveToolsDefaultOff())
+	return messageUserOn(cm.role, opts)
+}
+
+// messageUserOn reports whether a conversation offers message_user: only a
+// top-level conversation talks to the user, and only with the tool enabled.
+func messageUserOn(role conversationRole, opts db.ConversationOptions) bool {
+	return role == roleTopLevel && claudetool.IsToolEnabled(claudetool.MessageUserName, opts.ToolOverrides, opts.EffectiveToolsDefaultOff())
 }
 
 func (f userMessageFinder) FindUserMessageBySequence(ctx context.Context, sequenceID int64) (claudetool.UserMessage, bool, error) {

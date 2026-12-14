@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	liveContextMessages  = 6   // user requests and final assistant replies kept
+	liveContextMessages  = 6   // user requests and assistant replies kept
 	liveContextPageRows  = 100 // rows read at a time, newest first, until enough are found
 	liveContextItemRunes = 800 // per-item cap; keeps well under Live's input limit
 )
@@ -31,6 +31,15 @@ type liveHistoryText struct {
 // Include the latest public note when joining work in progress. Stop looking
 // for it at the current request or turn boundary.
 func (s *Server) liveContext(ctx context.Context, conversationID string, includeProgress bool) (items []liveHistoryItem, lastSeq int64, err error) {
+	var conversation generated.Conversation
+	err = s.db.Queries(ctx, func(q *generated.Queries) error {
+		conversation, err = q.GetConversation(ctx, conversationID)
+		return err
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("load live context: %w", err)
+	}
+	chatMode := liveChatMode(conversation)
 	before := int64(math.MaxInt64)
 	for len(items) < liveContextMessages {
 		var rows []generated.Message
@@ -49,9 +58,20 @@ func (s *Server) liveContext(ctx context.Context, conversationID string, include
 			lastSeq = rows[0].SequenceID
 		}
 		before = rows[len(rows)-1].SequenceID
-		for _, row := range rows {
+		for i, row := range rows {
+			var chat liveChat
+			if chatMode {
+				// The calls a result answers are in the next older agent
+				// row, on this page or past it.
+				chat = func() (*generated.Message, error) {
+					if j := slices.IndexFunc(rows[i+1:], func(m generated.Message) bool { return m.Type == "agent" }); j >= 0 {
+						return &rows[i+1+j], nil
+					}
+					return s.db.GetAgentMessageBefore(ctx, conversationID, row.SequenceID)
+				}
+			}
 			if includeProgress && (row.Type == "agent" || row.Type == "error") {
-				notes, _, ended := liveProgress(row)
+				notes, _, ended := liveProgress(row, chat)
 				if ended {
 					includeProgress = false
 				} else if len(notes) > 0 {
@@ -66,19 +86,19 @@ func (s *Server) liveContext(ctx context.Context, conversationID string, include
 			if row.ExcludedFromContext {
 				continue
 			}
-			user, text, _, err := liveDialogue(row)
+			heard, err := liveHeard(row, chat)
 			if err != nil {
 				return nil, 0, err
 			}
-			if text == "" {
+			if heard.text == "" {
 				continue
 			}
 			role, contentType := "assistant", "output_text"
-			if user {
+			if heard.user {
 				includeProgress = false
 				role, contentType = "user", "input_text"
 			}
-			items = append(items, liveHistoryItem{Type: "message", Role: role, Content: []liveHistoryText{{Type: contentType, Text: truncateRunes(text, liveContextItemRunes)}}})
+			items = append(items, liveHistoryItem{Type: "message", Role: role, Content: []liveHistoryText{{Type: contentType, Text: truncateRunes(heard.text, liveContextItemRunes)}}})
 			if len(items) == liveContextMessages {
 				break
 			}

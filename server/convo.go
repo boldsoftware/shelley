@@ -2721,6 +2721,7 @@ func (cm *ConversationManager) ensureLoopLocked(service llm.Service, modelID str
 	conversationID := cm.conversationID
 	conversationOpts := cm.conversationOptions
 	role := cm.role
+	chatMode := messageUserOn(role, conversationOpts)
 	database := cm.db
 	toolSetConfig.Env = claudetool.ShelleyEnv{
 		ConversationSlug: cm.slug,
@@ -2928,7 +2929,7 @@ func (cm *ConversationManager) ensureLoopLocked(service llm.Service, modelID str
 		OnStreamDelta: sf.Push,
 		OnPublicProgress: func(progress llm.PublicProgress) {
 			if cm.server != nil && cm.isCurrentLoopGeneration(generation) {
-				cm.server.liveCalls.withActiveProgress(cm.conversationID, func(c *liveCall) { c.notePublicProgress(progress) })
+				cm.server.liveCalls.withActiveProgress(cm.conversationID, func(c *liveCall) { c.notePublicProgress(progress, chatMode) })
 			}
 		},
 		OnStreamDone: sf.Flush,

@@ -908,3 +908,25 @@ func TestLiveCallProgressOffPreservesSpeechWindow(t *testing.T) {
 		})
 	}
 }
+
+func TestLiveCallMessageUserReplies(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newLiveHarness(t)
+		h.say("Run the tests", 0, 500)
+		h.delegate("d1", 500)
+		h.advance(liveQuiet)
+		h.call.observe([]liveRow{
+			{seq: 11, user: true, text: "Run the tests", liveDeliveryID: "delivery-1"},
+			{seq: 12, text: "Halfway there.", midTurn: true},
+			{seq: 13, text: "The tests pass."},
+			{seq: 14, endOfTurn: true},
+			{seq: 15, text: "One more thing.", midTurn: true},
+		})
+		expectEqual(t, "context", h.context(), []string{
+			"thinking [d1]: The backend accepted this task: Run the tests",
+			"commentary [d1]: Backend reply: Halfway there.",
+			"commentary [d1]: Backend reply: The tests pass.",
+			"commentary [-]: Backend reply: One more thing.",
+		})
+	})
+}

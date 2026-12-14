@@ -27,6 +27,9 @@ type heldLLMCall struct {
 	request *llm.Request
 	release chan struct{}
 	once    sync.Once
+	// response, when set before Release, is the model's answer in place of
+	// the wrapped service's.
+	response *llm.Response
 }
 
 func (c *heldLLMCall) Release() { c.once.Do(func() { close(c.release) }) }
@@ -63,6 +66,9 @@ func (s *heldLLMService) Do(ctx context.Context, request *llm.Request) (*llm.Res
 	s.mu.Unlock()
 	select {
 	case <-call.release:
+		if call.response != nil {
+			return call.response, nil
+		}
 		return s.Service.Do(ctx, request)
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -89,6 +95,31 @@ func (s *heldLLMService) waitCall(t *testing.T, text string) *heldLLMCall {
 		case <-ctx.Done():
 			s.reportTimeout(t, text, started)
 			t.Fatalf("timed out waiting for LLM call %q", text)
+		}
+	}
+}
+
+// waitCallContaining is waitCall for a call whose latest user text contains
+// part, for a message whose wrapper is not known in advance.
+func (s *heldLLMService) waitCallContaining(t *testing.T, part string) *heldLLMCall {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for {
+		s.mu.Lock()
+		for text, calls := range s.calls {
+			if len(calls) > 0 && strings.Contains(text, part) {
+				s.calls[text] = calls[1:]
+				s.mu.Unlock()
+				return calls[0]
+			}
+		}
+		changed := s.changed
+		s.mu.Unlock()
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for an LLM call containing %q", part)
 		}
 	}
 }

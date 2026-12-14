@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"shelley.exe.dev/claudetool"
+	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
 	"shelley.exe.dev/llm"
 )
@@ -249,12 +251,18 @@ func liveTruncate(text string) string {
 }
 
 // liveMessageText is a message's visible text: its text blocks, joined.
+// The agent's lose their inline citation markers; the user's stay as typed.
 func liveMessageText(message llm.Message) string {
 	var text []string
 	for _, c := range message.Content {
-		if c.Type == llm.ContentTypeText && c.Text != "" {
-			text = append(text, c.Text)
+		if c.Type != llm.ContentTypeText || c.Text == "" {
+			continue
 		}
+		t := c.Text
+		if message.Role == llm.MessageRoleAssistant {
+			t = llm.StripInlineCitationMarkers(t)
+		}
+		text = append(text, t)
 	}
 	return strings.TrimSpace(strings.Join(text, "\n"))
 }
@@ -288,4 +296,91 @@ func liveDialogue(row generated.Message) (user bool, text, full string, err erro
 	task, _, _ = strings.Cut(task, liveVoiceExchangeUnnumbered)
 	task, _, _ = strings.Cut(task, liveTranscriptMarker)
 	return true, strings.TrimSpace(task), full, nil
+}
+
+// liveChat is set for a conversation where message_user is on (see
+// liveChatMode). There the agent's visible replies are message_user calls,
+// and its plain text is hidden from the user. It returns the agent row whose
+// calls a tool-result row answers: results do not name their tool.
+type liveChat func() (*generated.Message, error)
+
+// liveChatMode reports whether message_user is on for a conversation. A
+// draft gets its profile's tool overrides with its first message, so Live
+// reads this whenever it reads rows.
+func liveChatMode(conversation generated.Conversation) bool {
+	return messageUserOn(conversationRoleOf(conversation), db.ParseConversationOptions(conversation.ConversationOptions))
+}
+
+// liveHeard is what Live hears of a row: liveDialogue, or with chat set,
+// the user's typed requests and the agent's visible message_user replies.
+// A reply is heard once its tool result is recorded, on the result's row;
+// it is mid-turn unless it ends the turn. Hidden agent text is not
+// dialogue, except the server's cancellation marker, which closes the turn
+// as a final reply would.
+func liveHeard(row generated.Message, chat liveChat) (liveRow, error) {
+	user, text, full, err := liveDialogue(row)
+	if err != nil {
+		return liveRow{}, err
+	}
+	heard := liveRow{seq: row.SequenceID, user: user, text: text, full: full, liveDeliveryID: liveDeliveryIDFromUserData([]byte(derefString(row.UserData)))}
+	if chat == nil || user && text != "" {
+		return heard, nil
+	}
+	if row.Type == "agent" {
+		if text != operationCancelledText {
+			heard.text = ""
+		}
+		return heard, nil
+	}
+	if row.Type != "user" || row.LlmData == nil {
+		return heard, nil
+	}
+	results, err := parseLLMData(row.LlmData)
+	if err != nil {
+		return liveRow{}, fmt.Errorf("decode message %s: %w", row.MessageID, err)
+	}
+	if !slices.ContainsFunc(results.Content, func(c llm.Content) bool { return c.Type == llm.ContentTypeToolResult }) {
+		return heard, nil
+	}
+	callRow, err := chat()
+	if err != nil {
+		return liveRow{}, fmt.Errorf("find the calls of message %s: %w", row.MessageID, err)
+	}
+	calls, err := parseLLMData(callRow.LlmData)
+	if err != nil {
+		return liveRow{}, fmt.Errorf("decode message %s: %w", callRow.MessageID, err)
+	}
+	var replies []string
+	endTurn := false
+	for _, result := range results.Content {
+		if result.Type != llm.ContentTypeToolResult || result.ToolError {
+			continue
+		}
+		call := liveMessageUserCall(*calls, result.ToolUseID)
+		if call == nil {
+			continue
+		}
+		var in claudetool.MessageUserInput
+		if json.Unmarshal(call.ToolInput, &in) != nil || in.Format == claudetool.FormatHTML {
+			continue
+		}
+		if reply := strings.TrimSpace(llm.StripInlineCitationMarkers(in.Text)); reply != "" {
+			replies = append(replies, reply)
+			endTurn = endTurn || in.EndTurn
+		}
+	}
+	if len(replies) > 0 {
+		heard.user, heard.text, heard.midTurn = false, strings.Join(replies, "\n"), !endTurn
+	}
+	return heard, nil
+}
+
+// liveMessageUserCall is the message_user call with this ID, or nil.
+func liveMessageUserCall(calls llm.Message, id string) *llm.Content {
+	for i, c := range calls.Content {
+		if c.Type == llm.ContentTypeToolUse && c.ToolName == claudetool.MessageUserName && c.ID == id {
+			return &calls.Content[i]
+		}
+	}
+	return nil
 }
