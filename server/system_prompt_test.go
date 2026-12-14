@@ -1503,6 +1503,34 @@ func TestSudoAskURL(t *testing.T) {
 	}
 }
 
+// The Assistant (sudo) on exe.dev hands out exe.dev/connect/<service> to
+// connect a service, and lists the services; off exe.dev, it doesn't.
+func TestAssistantPromptConnects(t *testing.T) {
+	t.Parallel()
+	assistant, err := newProfileEnv(t).srv.getProfile(t.Context(), db.AssistantProfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"https://exe.dev/connect/<service>",
+		"\n- slack",
+		"\n- github",
+		"\n- mcp?url=",
+		"https://exe.dev/credits/buy",
+	}
+	for _, exeDev := range []bool{true, false} {
+		got, err := renderSystemPrompt(&SystemPromptData{IsExeDev: exeDev, Hostname: "sudo-fox.exe.xyz", template: assistant.SystemPrompt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range want {
+			if strings.Contains(got, w) != exeDev {
+				t.Errorf("exe.dev %v: has %q: %v:\n%s", exeDev, w, !exeDev, got)
+			}
+		}
+	}
+}
+
 // The default prompt tells an agent on exe.dev to ask sudo for what it
 // can't do; nothing else does: not off exe.dev, nor the Assistant (sudo).
 func TestSystemPromptAsksSudo(t *testing.T) {
