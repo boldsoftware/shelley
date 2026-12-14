@@ -67,7 +67,13 @@ func (c *compactTestConversation) turn(msg string) {
 	if w := postChat(c.t, c.srv, c.id, msg); w.Code != http.StatusAccepted {
 		c.t.Fatalf("%q: got %d: %s", msg, w.Code, w.Body.String())
 	}
-	waitFor(c.t, 10*time.Second, func() bool { return c.endTurns() > before })
+	manager, err := c.srv.getOrCreateConversationManager(c.t.Context(), c.id, "")
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	// The manager learns the turn ended just after its end is stored; a
+	// message sent in between would be queued, as if mid-turn.
+	waitFor(c.t, 10*time.Second, func() bool { return c.endTurns() > before && !manager.IsAgentWorking() })
 }
 
 // rows returns the conversation's rows decoded as LLM messages, by sequence id.
