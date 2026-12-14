@@ -503,6 +503,8 @@ type OpenAIResponsesReasoningMetadata struct {
 }
 
 type Content struct {
+	// ID and Type come first: db's RankedSearchHits finds a message's
+	// first content's Type in its JSON without parsing it.
 	ID   string
 	Type ContentType
 	Text string

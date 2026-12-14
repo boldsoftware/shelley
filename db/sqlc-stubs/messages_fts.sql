@@ -5,3 +5,7 @@
 -- table-self column used in `messages_fts MATCH ?`).
 ALTER TABLE messages_fts ADD COLUMN rank REAL;
 ALTER TABLE messages_fts ADD COLUMN messages_fts TEXT;
+-- FTS5's rowid, which RankedSearchHits selects.
+ALTER TABLE messages_fts ADD COLUMN rowid INTEGER;
+-- FTS5's shadow table of row sizes, which RankedSearchRowCount counts.
+CREATE TABLE messages_fts_docsize (id INTEGER PRIMARY KEY, sz BLOB);

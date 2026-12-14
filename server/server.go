@@ -715,6 +715,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	api.Handle("GET /api/conversations", compressionHandler(http.HandlerFunc(s.handleConversations)))
 	api.Handle("GET /api/conversations/snapshot", compressionHandler(http.HandlerFunc(s.handleConversationsSnapshot)))
 	api.Handle("GET /api/conversations/search", compressionHandler(http.HandlerFunc(s.handleSearchConversations)))
+	api.Handle("GET /api/conversations/search/ranked", compressionHandler(http.HandlerFunc(s.handleRankedSearch)))
 	api.HandleFunc("POST /api/conversations/search/enhance", s.handleEnhanceSearch)
 	api.HandleFunc("GET /api/stream2", s.handleStream)
 	api.HandleFunc("POST /api/resources/{kind}/dismiss", s.handleDismissResource)

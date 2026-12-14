@@ -643,3 +643,60 @@ WITH RECURSIVE busy(id) AS (
 )
 SELECT CAST(id AS TEXT) AS conversation_id, CAST(COUNT(*) AS INTEGER) AS working
 FROM ancestors GROUP BY id;
+
+-- name: RankedSearchRowCount :one
+-- The number of rows in messages_fts, for BM25's idf (see RankedSearch).
+-- Counting the docsize shadow table is quick; counting messages_fts is not.
+SELECT COUNT(*) FROM messages_fts_docsize;
+
+-- name: RankedSearchTermCount :one
+-- The number of messages one term (an FTS5 phrase) matches, for its idf.
+SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH @fts_match;
+
+-- name: RankedSearchHits :many
+-- The messages that best match @fts_match by FTS5's BM25, at most
+-- @hit_limit, with their conversation and who wrote them: the user (a user
+-- message without user_data), a tool (a ToolResult, Type 6, or a
+-- background job's notice), or an agent (all else, as other conversations'
+-- messages and Shelley's notices). Only those rows are read from messages.
+-- The first "Type": in llm_data is Content[0]'s (llm.Message and
+-- llm.Content marshal Role, then ID, then Type), and finding it is much
+-- cheaper than parsing a tool's long output as JSON.
+WITH hits AS (
+  SELECT messages_fts.rowid AS message_rowid, bm25(messages_fts) AS score
+  FROM messages_fts
+  WHERE messages_fts MATCH @fts_match
+  ORDER BY rank
+  LIMIT @hit_limit
+)
+SELECT CAST(hits.message_rowid AS INTEGER) AS message_rowid,
+  m.conversation_id,
+  CAST(hits.score AS REAL) AS score,
+  CAST(CASE
+    WHEN m.type = 'agent' THEN 'agent'
+    WHEN m.user_data IS NULL
+      AND substr(m.llm_data, instr(m.llm_data, '"Type":') + 7, 2) = '6,' THEN 'tool'
+    WHEN m.user_data IS NULL THEN 'user'
+    WHEN json_valid(m.user_data) AND (m.user_data ->> '$.background_job_id') IS NOT NULL THEN 'tool'
+    ELSE 'agent'
+  END AS TEXT) AS field
+FROM hits
+CROSS JOIN messages m ON m.rowid = hits.message_rowid;
+
+-- name: RankedSearchSnippets :many
+-- Snippets of the messages @fts_match matches among @message_rowids. The
+-- "= 1" keeps FTS5 from looking each rowid up, which would expand a prefix
+-- term once per message: it filters FTS5's matches instead.
+SELECT CAST(rowid AS INTEGER) AS message_rowid,
+  CAST(snippet(messages_fts, 0, sqlc.arg(mark_start), sqlc.arg(mark_end), '...', 16) AS TEXT) AS snippet
+FROM messages_fts
+WHERE messages_fts MATCH @fts_match
+  AND (rowid IN (sqlc.slice('message_rowids'))) = 1;
+
+-- name: RankedSearchConversations :many
+-- Every conversation, as RankedSearch needs it: subagents to find their
+-- top-level conversation, top-level ones to match slugs and to answer.
+SELECT conversation_id, parent_conversation_id, slug, updated_at, archived, agent_working,
+  CAST(CASE WHEN json_valid(conversation_options)
+       THEN conversation_options ->> '$.kind' IS 'search' ELSE 0 END AS INTEGER) AS search_kind
+FROM conversations;

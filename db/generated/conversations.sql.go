@@ -8,6 +8,7 @@ package generated
 import (
 	"context"
 	"strings"
+	"time"
 )
 
 const archiveConversation = `-- name: ArchiveConversation :one
@@ -1430,6 +1431,211 @@ func (q *Queries) PromoteDraftConversation(ctx context.Context, conversationID s
 		&i.MovedTo,
 	)
 	return i, err
+}
+
+const rankedSearchConversations = `-- name: RankedSearchConversations :many
+SELECT conversation_id, parent_conversation_id, slug, updated_at, archived, agent_working,
+  CAST(CASE WHEN json_valid(conversation_options)
+       THEN conversation_options ->> '$.kind' IS 'search' ELSE 0 END AS INTEGER) AS search_kind
+FROM conversations
+`
+
+type RankedSearchConversationsRow struct {
+	ConversationID       string    `json:"conversation_id"`
+	ParentConversationID *string   `json:"parent_conversation_id"`
+	Slug                 *string   `json:"slug"`
+	UpdatedAt            time.Time `json:"updated_at"`
+	Archived             bool      `json:"archived"`
+	AgentWorking         bool      `json:"agent_working"`
+	SearchKind           int64     `json:"search_kind"`
+}
+
+// Every conversation, as RankedSearch needs it: subagents to find their
+// top-level conversation, top-level ones to match slugs and to answer.
+func (q *Queries) RankedSearchConversations(ctx context.Context) ([]RankedSearchConversationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, rankedSearchConversations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RankedSearchConversationsRow{}
+	for rows.Next() {
+		var i RankedSearchConversationsRow
+		if err := rows.Scan(
+			&i.ConversationID,
+			&i.ParentConversationID,
+			&i.Slug,
+			&i.UpdatedAt,
+			&i.Archived,
+			&i.AgentWorking,
+			&i.SearchKind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const rankedSearchHits = `-- name: RankedSearchHits :many
+WITH hits AS (
+  SELECT messages_fts.rowid AS message_rowid, bm25(messages_fts) AS score
+  FROM messages_fts
+  WHERE messages_fts MATCH ?1
+  ORDER BY rank
+  LIMIT ?2
+)
+SELECT CAST(hits.message_rowid AS INTEGER) AS message_rowid,
+  m.conversation_id,
+  CAST(hits.score AS REAL) AS score,
+  CAST(CASE
+    WHEN m.type = 'agent' THEN 'agent'
+    WHEN m.user_data IS NULL
+      AND substr(m.llm_data, instr(m.llm_data, '"Type":') + 7, 2) = '6,' THEN 'tool'
+    WHEN m.user_data IS NULL THEN 'user'
+    WHEN json_valid(m.user_data) AND (m.user_data ->> '$.background_job_id') IS NOT NULL THEN 'tool'
+    ELSE 'agent'
+  END AS TEXT) AS field
+FROM hits
+CROSS JOIN messages m ON m.rowid = hits.message_rowid
+`
+
+type RankedSearchHitsParams struct {
+	FtsMatch *string `json:"fts_match"`
+	HitLimit int64   `json:"hit_limit"`
+}
+
+type RankedSearchHitsRow struct {
+	MessageRowid   int64   `json:"message_rowid"`
+	ConversationID string  `json:"conversation_id"`
+	Score          float64 `json:"score"`
+	Field          string  `json:"field"`
+}
+
+// The messages that best match @fts_match by FTS5's BM25, at most
+// @hit_limit, with their conversation and who wrote them: the user (a user
+// message without user_data), a tool (a ToolResult, Type 6, or a
+// background job's notice), or an agent (all else, as other conversations'
+// messages and Shelley's notices). Only those rows are read from messages.
+// The first "Type": in llm_data is Content[0]'s (llm.Message and
+// llm.Content marshal Role, then ID, then Type), and finding it is much
+// cheaper than parsing a tool's long output as JSON.
+func (q *Queries) RankedSearchHits(ctx context.Context, arg RankedSearchHitsParams) ([]RankedSearchHitsRow, error) {
+	rows, err := q.db.QueryContext(ctx, rankedSearchHits, arg.FtsMatch, arg.HitLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RankedSearchHitsRow{}
+	for rows.Next() {
+		var i RankedSearchHitsRow
+		if err := rows.Scan(
+			&i.MessageRowid,
+			&i.ConversationID,
+			&i.Score,
+			&i.Field,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const rankedSearchRowCount = `-- name: RankedSearchRowCount :one
+SELECT COUNT(*) FROM messages_fts_docsize
+`
+
+// The number of rows in messages_fts, for BM25's idf (see RankedSearch).
+// Counting the docsize shadow table is quick; counting messages_fts is not.
+func (q *Queries) RankedSearchRowCount(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, rankedSearchRowCount)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const rankedSearchSnippets = `-- name: RankedSearchSnippets :many
+SELECT CAST(rowid AS INTEGER) AS message_rowid,
+  CAST(snippet(messages_fts, 0, ?1, ?2, '...', 16) AS TEXT) AS snippet
+FROM messages_fts
+WHERE messages_fts MATCH ?3
+  AND (rowid IN (/*SLICE:message_rowids*/?)) = 1
+`
+
+type RankedSearchSnippetsParams struct {
+	MarkStart     string   `json:"mark_start"`
+	MarkEnd       string   `json:"mark_end"`
+	FtsMatch      *string  `json:"fts_match"`
+	MessageRowids []*int64 `json:"message_rowids"`
+}
+
+type RankedSearchSnippetsRow struct {
+	MessageRowid int64  `json:"message_rowid"`
+	Snippet      string `json:"snippet"`
+}
+
+// Snippets of the messages @fts_match matches among @message_rowids. The
+// "= 1" keeps FTS5 from looking each rowid up, which would expand a prefix
+// term once per message: it filters FTS5's matches instead.
+func (q *Queries) RankedSearchSnippets(ctx context.Context, arg RankedSearchSnippetsParams) ([]RankedSearchSnippetsRow, error) {
+	query := rankedSearchSnippets
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.MarkStart)
+	queryParams = append(queryParams, arg.MarkEnd)
+	queryParams = append(queryParams, arg.FtsMatch)
+	if len(arg.MessageRowids) > 0 {
+		for _, v := range arg.MessageRowids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:message_rowids*/?", strings.Repeat(",?", len(arg.MessageRowids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:message_rowids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RankedSearchSnippetsRow{}
+	for rows.Next() {
+		var i RankedSearchSnippetsRow
+		if err := rows.Scan(&i.MessageRowid, &i.Snippet); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const rankedSearchTermCount = `-- name: RankedSearchTermCount :one
+SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH ?1
+`
+
+// The number of messages one term (an FTS5 phrase) matches, for its idf.
+func (q *Queries) RankedSearchTermCount(ctx context.Context, ftsMatch *string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, rankedSearchTermCount, ftsMatch)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const resetAllAgentWorking = `-- name: ResetAllAgentWorking :exec

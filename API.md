@@ -68,6 +68,21 @@ Unless noted, results exclude **archived** conversations.
   }
   ```
 - `GET /api/conversations/archived` — archived list.
+- `GET /api/conversations/search/ranked?q=&limit=` — read-only
+  full-text search of all top-level conversations, archived or not, best
+  match first. Matches in the slug weigh most, then user messages, then
+  agent text, then tool output. Every term must match in one message or
+  the slug, except that a term in over a fifth of all messages is dropped
+  while a rarer one remains; terms of four or more characters match
+  prefixes. Only one search runs at a time. `limit` defaults
+  to 20, at most 100. Snippets mark matches with `\x02`...`\x03`; `field`
+  is `slug`, `user`, `agent` or `tool`.
+  ```json
+  {"conversations": [{"conversation_id": "c...", "slug": "guest-kernel",
+    "updated_at": "...", "working": false, "archived": false, "score": 5.7,
+    "matches": [{"field": "slug", "snippet": "guest-kernel"},
+                {"field": "user", "snippet": "..."}]}]}
+  ```
 - `POST /api/conversations/new` — create a conversation and post the
   first user message. The request accepts `message`, optional `model` and
   `cwd`, and optional `conversation_options`:

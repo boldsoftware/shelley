@@ -3632,6 +3632,39 @@ func (s *Server) handleSearchConversations(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, results)
 }
 
+// handleRankedSearch handles GET /api/conversations/search/ranked?q=&limit=,
+// a read-only search of all top-level conversations, best match first (see
+// db.RankedSearch). limit defaults to 20, at most 100.
+func (s *Server) handleRankedSearch(w http.ResponseWriter, r *http.Request) {
+	params := r.URL.Query()
+	query := strings.TrimSpace(params.Get("q"))
+	limit := 20
+	if v := params.Get("limit"); v != "" {
+		l, err := strconv.Atoi(v)
+		if err != nil || l <= 0 {
+			http.Error(w, "limit must be a positive integer", http.StatusBadRequest)
+			return
+		}
+		limit = min(l, 100)
+	}
+	if query == "" || len(query) > 1000 {
+		http.Error(w, "q must be 1 to 1000 bytes", http.StatusBadRequest)
+		return
+	}
+	results, err := s.db.RankedSearch(r.Context(), query, limit)
+	if err != nil {
+		if errors.Is(err, context.Canceled) && r.Context().Err() == context.Canceled {
+			return
+		}
+		s.internalError(w, "Failed to search conversations", err)
+		return
+	}
+	if results == nil {
+		results = []db.RankedConversation{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"conversations": results})
+}
+
 // handleArchivedConversations handles GET /api/conversations/archived
 func (s *Server) handleArchivedConversations(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
