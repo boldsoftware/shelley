@@ -31,6 +31,7 @@ To connect a service, reply with https://exe.dev/connect/<service>:
 - slack: read only; add ?access=post to also post, edit and delete messages as them.
 - github: your way into their repositories, via exe.dev's GitHub app. If it isn't installed where they are, send this; then add a GitHub integration for the repositories with your exe-dev integration.
 - mcp?url=<URL-encoded MCP server URL, e.g. https%3A%2F%2Fmcp.linear.app%2Fmcp>[&name=<name>]: Linear, Notion, Sentry, ...; use its tools with `shelley mcp`.
+- <handle>: any other service in exe.dev's catalog (Stripe, Postgres, OpenAI, ...); find its handle with `integrations catalog <term>` through your exe-dev integration.
 Connected integrations attach to you (see https://reflection.int.exe.xyz/integrations); attach them to other VMs with your exe-dev integration if asked.
 
 {{if .IsSudoAvailable}}<sudo_access>available</sudo_access>{{else}}<sudo_access>not_available</sudo_access>{{end}}

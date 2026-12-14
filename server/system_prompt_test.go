@@ -1516,6 +1516,7 @@ func TestAssistantPromptConnects(t *testing.T) {
 		"\n- slack",
 		"\n- github",
 		"\n- mcp?url=",
+		"\n- <handle>: ",
 		"https://exe.dev/credits/buy",
 	}
 	for _, exeDev := range []bool{true, false} {
