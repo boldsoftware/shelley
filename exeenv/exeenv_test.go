@@ -272,11 +272,28 @@ func TestBoxHostVariableNamesTheEnvironment(t *testing.T) {
 	}
 }
 
+// Where the metadata service is not at the address a VM has it, as on a
+// registered machine, whoever starts Shelley names the address.
+func TestMetadataAddrVariableNamesTheAddress(t *testing.T) {
+	t.Setenv(MetadataAddrEnv, "169.254.42.2")
+	var asked string
+	r := &resolver{client: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		asked = req.URL.String()
+		return metadataResponse(`{"name":"laptop"}`), nil
+	})}}
+	if got, err := r.name(); err != nil || got != "laptop" {
+		t.Errorf("name() = %q, %v; want laptop", got, err)
+	}
+	if want := "http://169.254.42.2/"; asked != want {
+		t.Errorf("asked %q, want %q", asked, want)
+	}
+}
+
 // The name is asked for each time, so a rename shows in the next answer.
 func TestNameIsAskedEachTime(t *testing.T) {
 	names := []string{"laptop", "desk"}
 	r := &resolver{client: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if req.URL.String() != metadataURL {
+		if req.URL.String() != metadataURL() {
 			t.Fatalf("metadata request URL = %q", req.URL)
 		}
 		name := names[0]

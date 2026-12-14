@@ -14,7 +14,19 @@ import (
 	"time"
 )
 
-const metadataURL = "http://169.254.169.254/"
+// MetadataAddrEnv names the environment variable that says at which IP
+// address the metadata service is, where that is not the address a VM has
+// it at. Whoever starts Shelley on a registered machine sets it: there
+// 169.254.169.254 may be a cloud's own metadata service.
+const MetadataAddrEnv = "EXE_DEV_METADATA_ADDR"
+
+// metadataURL is where the metadata service answers.
+func metadataURL() string {
+	if addr := os.Getenv(MetadataAddrEnv); addr != "" {
+		return "http://" + addr + "/"
+	}
+	return "http://169.254.169.254/"
+}
 
 // BoxHostEnv names the environment variable that says Shelley runs on
 // exe.dev and in which environment: the box hostname, such as exe.xyz. An
@@ -75,7 +87,7 @@ func (r *resolver) current() (Environment, error) {
 
 func (r *resolver) fetch() (Environment, error) {
 	prod := Environment{scheme: "https", boxHost: "exe.xyz"}
-	resp, err := r.client.Get(metadataURL)
+	resp, err := r.client.Get(metadataURL())
 	if err != nil {
 		return prod, nil
 	}
@@ -108,7 +120,7 @@ func (r *resolver) fetch() (Environment, error) {
 func Name() (string, error) { return defaultResolver.name() }
 
 func (r *resolver) name() (string, error) {
-	req, err := http.NewRequest(http.MethodGet, metadataURL, nil)
+	req, err := http.NewRequest(http.MethodGet, metadataURL(), nil)
 	if err != nil {
 		return "", err
 	}
