@@ -1353,7 +1353,6 @@ export interface SubagentModelUsageDTO {
   cache_read_input_tokens: number;
   output_tokens: number;
   estimated_usd: number;
-  reported_usd: number;
   cost: ModelCostDTO | null;
 }
 
@@ -1362,8 +1361,6 @@ export interface SubagentUsageDTO {
   per_model: SubagentModelUsageDTO[];
   llm_calls: number;
   estimated_usd: number;
-  reported_usd: number;
-  unpriced_reported_usd: number;
   unpriced_models: string[];
   unpriced_calls: number;
 }

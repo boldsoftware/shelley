@@ -22,7 +22,7 @@ func TestMessageOtherUsageRoundTrip(t *testing.T) {
 	}
 
 	otherUsage := []llm.PurposedUsage{
-		{Purpose: "keyword_search", Usage: llm.Usage{InputTokens: 100, OutputTokens: 10, CostUSD: 0.01, Model: "m1", URL: "u1"}},
+		{Purpose: "keyword_search", Usage: llm.Usage{InputTokens: 100, OutputTokens: 10, Model: "m1", URL: "u1"}},
 		{Purpose: "llm_one_shot", Usage: llm.Usage{InputTokens: 5, OutputTokens: 1, Model: "m2"}},
 	}
 	if _, err := database.CreateMessage(ctx, CreateMessageParams{
@@ -102,7 +102,7 @@ func TestCreateUsageMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	entries := []llm.PurposedUsage{{Purpose: "slug", Usage: llm.Usage{InputTokens: 10, OutputTokens: 2, CostUSD: 0.001, Model: "m"}}}
+	entries := []llm.PurposedUsage{{Purpose: "slug", Usage: llm.Usage{InputTokens: 10, OutputTokens: 2, Model: "m"}}}
 	msg, err := database.CreateUsageMessage(ctx, conv.ConversationID, entries)
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +165,7 @@ func TestForkDoesNotCopySlugMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := database.CreateUsageMessage(ctx, conv.ConversationID, []llm.PurposedUsage{
-		{Purpose: "slug", Usage: llm.Usage{InputTokens: 10, CostUSD: 0.001, Model: "m"}},
+		{Purpose: "slug", Usage: llm.Usage{InputTokens: 10, Model: "m"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -248,18 +248,18 @@ func TestGetSubagentOtherUsage(t *testing.T) {
 	// the handler); descendant entries come through individually while the
 	// parent's own entry must NOT be counted.
 	add(child.ConversationID, []llm.PurposedUsage{
-		{Purpose: "keyword_search", Usage: llm.Usage{InputTokens: 100, CacheReadInputTokens: 7, OutputTokens: 10, CostUSD: 0.01, Model: "m1", URL: "u1"}},
-		{Purpose: "llm_one_shot", Usage: llm.Usage{InputTokens: 50, OutputTokens: 5, CostUSD: 0.005, Model: "m1", URL: "u1"}},
+		{Purpose: "keyword_search", Usage: llm.Usage{InputTokens: 100, CacheReadInputTokens: 7, OutputTokens: 10, Model: "m1", URL: "u1"}},
+		{Purpose: "llm_one_shot", Usage: llm.Usage{InputTokens: 50, OutputTokens: 5, Model: "m1", URL: "u1"}},
 	})
 	add(grandchild.ConversationID, []llm.PurposedUsage{
-		{Purpose: "subagent_progress", Usage: llm.Usage{InputTokens: 30, OutputTokens: 3, CostUSD: 0.003, Model: "m1", URL: "u1"}},
+		{Purpose: "subagent_progress", Usage: llm.Usage{InputTokens: 30, OutputTokens: 3, Model: "m1", URL: "u1"}},
 		{Purpose: "keyword_search", Usage: llm.Usage{InputTokens: 9, OutputTokens: 1, Model: "m2", URL: "u2"}},
 		// No model/URL (omitempty drops them from the JSON): must scan as empty
 		// strings, not fail scanning NULL.
 		{Purpose: "tool_install", Usage: llm.Usage{InputTokens: 4, OutputTokens: 2}},
 	})
 	add(parent.ConversationID, []llm.PurposedUsage{
-		{Purpose: "compaction", Usage: llm.Usage{InputTokens: 999, CostUSD: 9, Model: "m1", URL: "u1"}},
+		{Purpose: "compaction", Usage: llm.Usage{InputTokens: 999, Model: "m1", URL: "u1"}},
 	})
 
 	rows, err := database.GetSubagentOtherUsage(ctx, parent.ConversationID)
@@ -271,7 +271,6 @@ func TestGetSubagentOtherUsage(t *testing.T) {
 		t.Fatalf("got %d rows, want 5: %+v", len(rows), rows)
 	}
 	var m1Calls, totalInput int64
-	var m1Cost float64
 	var sawM2, sawNoModel bool
 	for _, r := range rows {
 		totalInput += r.InputTokens
@@ -281,7 +280,6 @@ func TestGetSubagentOtherUsage(t *testing.T) {
 				t.Errorf("m1 row url = %q, want u1", r.LlmApiUrl)
 			}
 			m1Calls++
-			m1Cost += r.CostUsd
 		case "m2":
 			sawM2 = true
 			if r.LlmApiUrl != "u2" || r.InputTokens != 9 || r.OutputTokens != 1 {
@@ -297,8 +295,8 @@ func TestGetSubagentOtherUsage(t *testing.T) {
 			t.Errorf("unexpected model %q in row %+v", r.ModelName, r)
 		}
 	}
-	if m1Calls != 3 || m1Cost < 0.0179 || m1Cost > 0.0181 {
-		t.Errorf("m1 rows = %d calls, cost %v; want 3 calls, ~0.018", m1Calls, m1Cost)
+	if m1Calls != 3 {
+		t.Errorf("m1 rows = %d calls, want 3", m1Calls)
 	}
 	if totalInput != 193 || !sawM2 || !sawNoModel {
 		t.Errorf("rows = %+v; want total input 193 with m2 and no-model entries", rows)

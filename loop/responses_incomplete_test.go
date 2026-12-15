@@ -114,7 +114,7 @@ func responsesBody(status, reason string, output []any, outputTokens int) map[st
 	body := map[string]any{
 		"id": "resp", "status": status, "model": "provider-model", "output": output,
 		"usage": map[string]any{
-			"input_tokens": 120, "output_tokens": outputTokens, "cost": .25,
+			"input_tokens": 120, "output_tokens": outputTokens,
 			"input_tokens_details": map[string]any{"cached_tokens": 20},
 		},
 	}
@@ -157,13 +157,13 @@ func (r *runRecorder) hooks() loop.Hooks {
 }
 
 func responsesUsageWant(outputTokens uint64) llm.Usage {
-	return llm.Usage{InputTokens: 100, CacheReadInputTokens: 20, OutputTokens: outputTokens, CostUSD: .25}
+	return llm.Usage{InputTokens: 100, CacheReadInputTokens: 20, OutputTokens: outputTokens}
 }
 
 func checkUsage(t *testing.T, got llm.Usage, outputTokens uint64) {
 	t.Helper()
 	if want := responsesUsageWant(outputTokens); got.InputTokens != want.InputTokens || got.CacheReadInputTokens != want.CacheReadInputTokens ||
-		got.OutputTokens != want.OutputTokens || got.CostUSD != want.CostUSD {
+		got.OutputTokens != want.OutputTokens {
 		t.Fatalf("usage = %+v, want %+v", got, want)
 	}
 }

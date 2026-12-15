@@ -49,7 +49,7 @@ func TestResponsesReasoningStateStatelessRoundTrip(t *testing.T) {
 		},
 	}
 
-	got := svc.toLLMResponseFromResponses(response, nil)
+	got := svc.toLLMResponseFromResponses(response)
 	if len(got.Content) != 4 {
 		t.Fatalf("content count = %d, want 4: %+v", len(got.Content), got.Content)
 	}
@@ -185,7 +185,7 @@ func TestResponsesServiceReplaysFireworksSummaryReasoning(t *testing.T) {
 					{ID: "rs_1", Type: "reasoning", Summary: []responsesSummary{{Type: "summary_text", Text: "Call the tool."}}},
 					{Type: "function_call", CallID: "call_1", Name: "x", Arguments: `{}`},
 				},
-			}, nil).ToMessage()
+			}).ToMessage()
 			_, err := svc.Do(t.Context(), &llm.Request{Messages: []llm.Message{
 				assistant,
 				{Role: llm.MessageRoleUser, Content: []llm.Content{{
@@ -386,7 +386,7 @@ func TestResponsesParallelToolCallContinuation(t *testing.T) {
 			{ID: "fc_item_1", Type: "function_call", CallID: "call_1", Name: "first", Arguments: `{}`},
 			{ID: "fc_item_2", Type: "function_call", CallID: "call_2", Name: "second", Arguments: `{}`},
 		},
-	}, nil)
+	})
 	if response.StopReason != llm.StopReasonToolUse || len(response.Content) != 2 {
 		t.Fatalf("parallel tool response = %+v", response)
 	}

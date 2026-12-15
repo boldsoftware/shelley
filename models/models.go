@@ -588,7 +588,6 @@ func (l *loggingService) Do(ctx context.Context, request *llm.Request) (*llm.Res
 			logAttrs,
 			"input_tokens", response.Usage.InputTokens,
 			"output_tokens", response.Usage.OutputTokens,
-			"cost_usd", response.Usage.CostUSD,
 		)
 		if response.Usage.CacheCreationInputTokens > 0 {
 			logAttrs = append(logAttrs, "cache_creation_input_tokens", response.Usage.CacheCreationInputTokens)
@@ -636,7 +635,7 @@ func (l *loggingService) WarmCache(ctx context.Context, request *llm.Request) (l
 	}
 	l.logger.Info("LLM prompt cache warmed", "model", l.modelID, "input_tokens", usage.InputTokens,
 		"cache_read_input_tokens", usage.CacheReadInputTokens,
-		"cache_creation_input_tokens", usage.CacheCreationInputTokens, "cost_usd", usage.CostUSD)
+		"cache_creation_input_tokens", usage.CacheCreationInputTokens)
 	return usage, nil
 }
 

@@ -10,7 +10,6 @@ export interface UsageEntry {
   cache_creation_input_tokens: number;
   cache_read_input_tokens: number;
   output_tokens: number;
-  cost_usd: number;
   model?: string;
   url?: string;
   /** Short excerpt of the message this call produced (for hover context). */
@@ -140,14 +139,10 @@ export interface ModelUsage {
     color: string;
   }[];
   totalCost: number;
-  /** Provider-reported cost sum (gateway header); fallback when unpriced. */
-  reportedUsd: number;
 }
 
 export interface ModelCostColumn {
   knownUsd: number;
-  /** Provider-reported fallback from unpriced contributors only. */
-  reportedUsd: number;
   priced: boolean;
   rows: {
     band: TokenBand;
@@ -168,11 +163,7 @@ export interface ModelCostComparison {
 function buildModelCostColumn(usages: ModelUsage[]): ModelCostColumn {
   const priced = usages.every((usage) => usage.priced);
   return {
-    knownUsd: usages.reduce(
-      (sum, usage) => sum + (usage.priced ? usage.totalCost : usage.reportedUsd),
-      0,
-    ),
-    reportedUsd: usages.reduce((sum, usage) => sum + (usage.priced ? 0 : usage.reportedUsd), 0),
+    knownUsd: usages.reduce((sum, usage) => sum + usage.totalCost, 0),
     priced,
     rows: usages[0].rows.map((firstRow) => {
       const rows = usages.map(
@@ -246,8 +237,6 @@ export interface TokenCostStack {
   weighted: boolean;
   /** Per-model band breakdowns, in first-seen order. */
   perModel: ModelUsage[];
-  /** Sum of provider-reported cost_usd (0 if never reported). */
-  reportedCostUsd: number;
 }
 
 export function buildTokenCostStack(
@@ -284,7 +273,6 @@ export function buildTokenCostStack(
         color: segmentColor(b, mi),
       })),
       totalCost: 0,
-      reportedUsd: 0,
     });
     seenRate[mi] = TOKEN_BANDS.map(() => undefined);
     TOKEN_BANDS.forEach((band, b) => {
@@ -297,7 +285,6 @@ export function buildTokenCostStack(
   const running = new Array(segments.length).fill(0);
   const call = new Array(segments.length).fill(0);
   let maxDelta = 0;
-  let reportedCostUsd = 0;
 
   entries.forEach((e, i) => {
     const model = e.model || "unknown model";
@@ -307,8 +294,6 @@ export function buildTokenCostStack(
     // base rates. Output isn't part of the context size the tier measures.
     const rates = cost ? effectiveCost(cost, promptSize(e)) : null;
     const mu = perModel[mi];
-    reportedCostUsd += e.cost_usd || 0;
-    mu.reportedUsd += e.cost_usd || 0;
     call.fill(0);
     TOKEN_BANDS.forEach((band, b) => {
       const tokens = e[band.key] || 0;
@@ -353,7 +338,6 @@ export function buildTokenCostStack(
     maxDelta,
     weighted,
     perModel,
-    reportedCostUsd,
   };
 }
 
@@ -366,7 +350,6 @@ export interface OtherUsageEntry {
   cache_creation_input_tokens?: number;
   cache_read_input_tokens?: number;
   output_tokens?: number;
-  cost_usd?: number;
   model?: string;
   url?: string;
 }
@@ -384,12 +367,10 @@ export interface OtherUsageRow {
   cache_creation_input_tokens: number;
   cache_read_input_tokens: number;
   output_tokens: number;
-  /** Provider-reported cost sum (often 0 when the gateway doesn't report). */
-  cost_usd: number;
 }
 
 /** Aggregate raw other-usage entries into rows keyed by (purpose, model,
- *  url), summing token counts and reported cost and counting entries as
+ *  url), summing token counts and counting entries as
  *  llm_calls. Rows come out in first-seen order. */
 export function aggregateOtherUsage(entries: OtherUsageEntry[]): OtherUsageRow[] {
   const byKey = new Map<string, OtherUsageRow>();
@@ -409,7 +390,6 @@ export function aggregateOtherUsage(entries: OtherUsageEntry[]): OtherUsageRow[]
         cache_creation_input_tokens: 0,
         cache_read_input_tokens: 0,
         output_tokens: 0,
-        cost_usd: 0,
       };
       byKey.set(key, row);
     }
@@ -418,7 +398,6 @@ export function aggregateOtherUsage(entries: OtherUsageEntry[]): OtherUsageRow[]
     row.cache_creation_input_tokens += e.cache_creation_input_tokens || 0;
     row.cache_read_input_tokens += e.cache_read_input_tokens || 0;
     row.output_tokens += e.output_tokens || 0;
-    row.cost_usd += e.cost_usd || 0;
   }
   return [...byKey.values()];
 }
@@ -430,10 +409,6 @@ export interface OtherPurposeUsage {
   tokens: number;
   /** Cost estimated from token counts × model pricing, like the graph. */
   estimatedUsd: number;
-  /** Provider-reported cost from rows whose model has no known pricing. */
-  reportedUnpricedUsd: number;
-  /** Provider-reported cost sum (gateway header). */
-  reportedUsd: number;
   /** False when any contributing model lacks pricing (estimate incomplete). */
   priced: boolean;
 }
@@ -443,10 +418,6 @@ export interface OtherUsageBreakdown {
   perPurpose: OtherPurposeUsage[];
   totals: {
     estimatedUsd: number;
-    /** Provider-reported cost from calls whose model has no known pricing. */
-    reportedUnpricedUsd: number;
-    /** Sum of provider-reported cost_usd. */
-    reportedUsd: number;
     llmCalls: number;
     /** Calls whose model has no known pricing. */
     unpricedCalls: number;
@@ -462,8 +433,6 @@ export function buildOtherUsageBreakdown(
   const byPurpose = new Map<string, OtherPurposeUsage>();
   const totals = {
     estimatedUsd: 0,
-    reportedUnpricedUsd: 0,
-    reportedUsd: 0,
     llmCalls: 0,
     unpricedCalls: 0,
   };
@@ -475,8 +444,6 @@ export function buildOtherUsageBreakdown(
         llmCalls: 0,
         tokens: 0,
         estimatedUsd: 0,
-        reportedUnpricedUsd: 0,
-        reportedUsd: 0,
         priced: true,
       };
       byPurpose.set(row.purpose, p);
@@ -485,9 +452,8 @@ export function buildOtherUsageBreakdown(
     // These rows are already summed across calls (by purpose, model, url), so
     // we can't tell which calls crossed a context-size pricing tier; the
     // estimate uses base rates. A tiered model's indirect usage (e.g.
-    // compaction of a long context) is therefore undercounted here, though
-    // reported_usd still carries the gateway's exact charge. Tiering this would
-    // mean pricing each raw OtherUsageEntry before aggregateOtherUsage folds it.
+    // compaction of a long context) is therefore undercounted here. Tiering
+    // this would mean pricing each raw OtherUsageEntry before aggregateOtherUsage folds it.
     for (const band of TOKEN_BANDS) {
       const tokens = row[band.key] || 0;
       p.tokens += tokens;
@@ -499,14 +465,10 @@ export function buildOtherUsageBreakdown(
     }
     if (!cost) {
       p.priced = false;
-      p.reportedUnpricedUsd += row.cost_usd || 0;
-      totals.reportedUnpricedUsd += row.cost_usd || 0;
       totals.unpricedCalls += row.llm_calls;
     }
     p.llmCalls += row.llm_calls;
-    p.reportedUsd += row.cost_usd || 0;
     totals.llmCalls += row.llm_calls;
-    totals.reportedUsd += row.cost_usd || 0;
   }
   return { perPurpose: [...byPurpose.values()], totals };
 }
@@ -525,7 +487,6 @@ export function countConfirmedUnpricedCalls(
 
 export interface CostSummaryUsage {
   estimatedUsd: number;
-  reportedUnpricedUsd: number;
   unpricedCalls: number;
 }
 
@@ -540,9 +501,7 @@ export interface CostSummary {
   unpricedCalls: number;
 }
 
-/** Build the accounting-style total shown below the graph. Estimated model
- *  costs and provider-reported costs for otherwise-unpriced calls are both
- *  known spend, so the total includes both without double-counting. */
+/** Build the accounting-style total shown below the graph. */
 export function buildCostSummary(
   conversationUsd: number,
   usage: {
@@ -551,10 +510,8 @@ export function buildCostSummary(
     conversationUnpricedCalls?: number;
   } = {},
 ): CostSummary {
-  const usageUsd = (part?: CostSummaryUsage) =>
-    part ? part.estimatedUsd + part.reportedUnpricedUsd : 0;
-  const otherUsd = usageUsd(usage.other);
-  const subagentUsd = usageUsd(usage.subagents);
+  const otherUsd = usage.other?.estimatedUsd || 0;
+  const subagentUsd = usage.subagents?.estimatedUsd || 0;
   const conversationUnpricedCalls = usage.conversationUnpricedCalls || 0;
   const otherUnpricedCalls = usage.other?.unpricedCalls || 0;
   const subagentUnpricedCalls = usage.subagents?.unpricedCalls || 0;

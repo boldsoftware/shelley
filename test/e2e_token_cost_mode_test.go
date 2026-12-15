@@ -92,7 +92,7 @@ The ChatGPT subscription model with no cache writes (gpt-5.6-luna) is the only o
 			m["usage_data"] = mustJSON(map[string]any{
 				"model": c.model, "url": url,
 				"input_tokens": 1000, "cache_read_input_tokens": 2000, "cache_creation_input_tokens": c.writes,
-				"output_tokens": 100, "cost_usd": 0,
+				"output_tokens": 100,
 			})
 		}
 		s.serveConversation(conv.ID, body)

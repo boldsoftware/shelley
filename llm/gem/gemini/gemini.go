@@ -30,7 +30,6 @@ type Response struct {
 	Candidates     []Candidate     `json:"candidates"`
 	UsageMetadata  *UsageMetadata  `json:"usageMetadata,omitempty"`
 	PromptFeedback *PromptFeedback `json:"promptFeedback,omitempty"`
-	headers        http.Header     // captured HTTP response headers
 }
 
 type UsageMetadata struct {
@@ -44,11 +43,6 @@ type UsageMetadata struct {
 type PromptFeedback struct {
 	BlockReason        string `json:"blockReason,omitempty"`
 	BlockReasonMessage string `json:"blockReasonMessage,omitempty"`
-}
-
-// Header returns the HTTP response headers.
-func (r *Response) Header() http.Header {
-	return r.headers
 }
 
 type Candidate struct {
@@ -338,7 +332,6 @@ func (m Model) GenerateContent(ctx context.Context, req *Request) (*Response, er
 	if err != nil {
 		return nil, fmt.Errorf("GenerateContent: %w", err)
 	}
-	res.headers = httpResp.Header
 	return res, nil
 }
 

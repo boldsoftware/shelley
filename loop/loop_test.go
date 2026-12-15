@@ -2777,7 +2777,7 @@ func TestToolOtherUsageAttachedToToolResult(t *testing.T) {
 			if collect == nil {
 				t.Error("no usage collector in tool ctx")
 			} else {
-				collect("keyword_search", llm.Usage{InputTokens: 42, OutputTokens: 7, CostUSD: 0.001, Model: "m1"})
+				collect("keyword_search", llm.Usage{InputTokens: 42, OutputTokens: 7, Model: "m1"})
 			}
 			return llm.ToolOut{LLMContent: []llm.Content{{Type: llm.ContentTypeText, Text: "ok"}}}
 		},

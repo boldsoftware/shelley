@@ -76,14 +76,12 @@ func TestToLLMUsage(t *testing.T) {
 				CacheCreationInputTokens: 50,
 				CacheReadInputTokens:     25,
 				OutputTokens:             200,
-				CostUSD:                  0.05,
 			},
 			want: llm.Usage{
 				InputTokens:              100,
 				CacheCreationInputTokens: 50,
 				CacheReadInputTokens:     25,
 				OutputTokens:             200,
-				CostUSD:                  0.05,
 			},
 		},
 	}
@@ -221,7 +219,6 @@ func TestToLLMResponse(t *testing.T) {
 		Usage: usage{
 			InputTokens:  100,
 			OutputTokens: 50,
-			CostUSD:      0.01,
 		},
 	}
 
@@ -255,9 +252,6 @@ func TestToLLMResponse(t *testing.T) {
 	}
 	if got.Usage.OutputTokens != 50 {
 		t.Errorf("toLLMResponse().Usage.OutputTokens = %v, want %v", got.Usage.OutputTokens, 50)
-	}
-	if got.Usage.CostUSD != 0.01 {
-		t.Errorf("toLLMResponse().Usage.CostUSD = %v, want %v", got.Usage.CostUSD, 0.01)
 	}
 }
 
@@ -664,7 +658,6 @@ func TestUsageAdd(t *testing.T) {
 		CacheCreationInputTokens: 50,
 		CacheReadInputTokens:     25,
 		OutputTokens:             200,
-		CostUSD:                  0.05,
 	}
 
 	u2 := usage{
@@ -672,7 +665,6 @@ func TestUsageAdd(t *testing.T) {
 		CacheCreationInputTokens: 75,
 		CacheReadInputTokens:     30,
 		OutputTokens:             300,
-		CostUSD:                  0.07,
 	}
 
 	u1.Add(u2)
@@ -689,20 +681,6 @@ func TestUsageAdd(t *testing.T) {
 	if u1.OutputTokens != 500 {
 		t.Errorf("usage.Add() OutputTokens = %v, want %v", u1.OutputTokens, 500)
 	}
-
-	// Use a small epsilon for floating point comparison
-	const epsilon = 1e-10
-	expectedCost := 0.12
-	if abs(u1.CostUSD-expectedCost) > epsilon {
-		t.Errorf("usage.Add() CostUSD = %v, want %v", u1.CostUSD, expectedCost)
-	}
-}
-
-func abs(x float64) float64 {
-	if x < 0 {
-		return -x
-	}
-	return x
 }
 
 func TestFromLLMRequestPreservesOldThinkingBlocks(t *testing.T) {

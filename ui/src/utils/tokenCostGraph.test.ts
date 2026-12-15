@@ -44,7 +44,6 @@ function entry(partial: Partial<UsageEntry>): UsageEntry {
     cache_creation_input_tokens: 0,
     cache_read_input_tokens: 0,
     output_tokens: 0,
-    cost_usd: 0,
     model: "claude-opus-4-6",
     ...partial,
   };
@@ -55,7 +54,6 @@ function modelUsage(
   priced: boolean,
   rates: [number, number, number, number],
   tokens: [number, number, number, number],
-  reportedUsd = 0,
   colorPrefix = model,
 ): ModelUsage {
   const rows = TOKEN_BANDS.map((band, i) => ({
@@ -70,19 +68,17 @@ function modelUsage(
     priced,
     rows,
     totalCost: rows.reduce((sum, row) => sum + row.cost, 0),
-    reportedUsd,
   };
 }
 
 // One shared table row aligns the main conversation and sub-agent columns.
 {
-  const main = modelUsage("shared", true, [1, 2, 3, 4], [1_000_000, 0, 0, 0], 99, "main");
-  const sub = modelUsage("shared", true, [1, 2, 3, 4], [2_000_000, 0, 0, 0], 88, "sub");
+  const main = modelUsage("shared", true, [1, 2, 3, 4], [1_000_000, 0, 0, 0], "main");
+  const sub = modelUsage("shared", true, [1, 2, 3, 4], [2_000_000, 0, 0, 0], "sub");
   const compared = buildModelCostComparison([main], [sub]);
   assert(compared.length === 1 && compared[0].model === "shared", "comparison: shared model row");
   assert(approx(compared[0].main!.knownUsd, 1), "comparison: main known cost");
   assert(approx(compared[0].subagents!.knownUsd, 2), "comparison: sub-agent known cost");
-  assert(compared[0].main!.reportedUsd === 0, "comparison: priced report not double-counted");
   assert(compared[0].main!.rows[0].unitUsdPerMtok === 1, "comparison: shared rate retained");
   assert(compared[0].main!.rows[0].color === "main-0", "comparison: first main color retained");
   assert(compared[0].subagents!.rows[0].color === "sub-0", "comparison: first sub color retained");
@@ -113,15 +109,14 @@ function modelUsage(
   );
 }
 
-// Multiple endpoints for one model retain independent priced costs; only an
-// unpriced endpoint's provider report is used as fallback.
+// Multiple endpoints for one model retain independent priced costs; an
+// unpriced endpoint adds tokens but no cost.
 {
-  const pricedA = modelUsage("multi", true, [5, 1, 1, 1], [1_000_000, 0, 0, 0], 50, "a");
-  const pricedB = modelUsage("multi", true, [7, 1, 1, 1], [2_000_000, 0, 0, 0], 60, "b");
-  const unpriced = modelUsage("multi", false, [0, 0, 0, 0], [3_000_000, 0, 0, 0], 4, "u");
+  const pricedA = modelUsage("multi", true, [5, 1, 1, 1], [1_000_000, 0, 0, 0], "a");
+  const pricedB = modelUsage("multi", true, [7, 1, 1, 1], [2_000_000, 0, 0, 0], "b");
+  const unpriced = modelUsage("multi", false, [0, 0, 0, 0], [3_000_000, 0, 0, 0], "u");
   const column = buildModelCostComparison([], [pricedA, pricedB, unpriced])[0].subagents!;
-  assert(approx(column.knownUsd, 23), "comparison: priced costs plus unpriced report once");
-  assert(approx(column.reportedUsd, 4), "comparison: only unpriced reports isolated");
+  assert(approx(column.knownUsd, 19), "comparison: priced endpoint costs sum");
   assert(!column.priced, "comparison: partial pricing flagged");
   assert(column.rows[0].tokens === 6_000_000, "comparison: endpoint tokens aggregated");
   assert(approx(column.rows[0].cost, 19), "comparison: known row costs aggregated");
@@ -162,7 +157,7 @@ function modelUsage(
 {
   assert(buildModelCostComparison([], []).length === 0, "comparison: empty");
   const main = [modelUsage("pure", true, [2, 3, 4, 5], [10, 20, 30, 40])];
-  const sub = [modelUsage("pure", false, [0, 0, 0, 0], [1, 2, 3, 4], 0.25)];
+  const sub = [modelUsage("pure", false, [0, 0, 0, 0], [1, 2, 3, 4])];
   const before = JSON.stringify({ main, sub });
   buildModelCostComparison(main, sub);
   assert(JSON.stringify({ main, sub }) === before, "comparison: inputs not mutated");
@@ -240,10 +235,10 @@ function modelUsage(
 // Other-usage aggregation: raw parsed entries → per-(purpose, model, url) rows.
 {
   const rows = aggregateOtherUsage([
-    { purpose: "compaction", model: "opus", input_tokens: 100, output_tokens: 50, cost_usd: 0.01 },
+    { purpose: "compaction", model: "opus", input_tokens: 100, output_tokens: 50 },
     { purpose: "compaction", model: "opus", input_tokens: 30, cache_read_input_tokens: 7 },
     { purpose: "compaction", model: "haiku", input_tokens: 1 },
-    { purpose: "slug", model: "opus", url: "https://x", output_tokens: 5, cost_usd: 0.02 },
+    { purpose: "slug", model: "opus", url: "https://x", output_tokens: 5 },
   ]);
   assert(rows.length === 3, "otherAgg: grouped by (purpose, model, url)");
   const comp = rows[0];
@@ -252,7 +247,6 @@ function modelUsage(
   assert(comp.input_tokens === 130, "otherAgg: input tokens summed");
   assert(comp.cache_read_input_tokens === 7, "otherAgg: missing fields treated as 0");
   assert(comp.output_tokens === 50, "otherAgg: output tokens summed");
-  assert(approx(comp.cost_usd, 0.01), "otherAgg: reported cost summed");
   assert(rows[1].model === "haiku" && rows[1].llm_calls === 1, "otherAgg: model splits rows");
   assert(rows[2].purpose === "slug" && rows[2].url === "https://x", "otherAgg: url preserved");
   assert(aggregateOtherUsage([]).length === 0, "otherAgg: empty input");
@@ -268,16 +262,15 @@ function modelUsage(
     cache_creation_input_tokens: 0,
     cache_read_input_tokens: 0,
     output_tokens: 0,
-    cost_usd: 0,
     ...partial,
   });
 
   const b = buildOtherUsageBreakdown(
     [
       row({ purpose: "compaction", llm_calls: 2, input_tokens: 1_000_000, output_tokens: 100_000 }),
-      row({ purpose: "slug", llm_calls: 3, cache_read_input_tokens: 2_000_000, cost_usd: 0.25 }),
+      row({ purpose: "slug", llm_calls: 3, cache_read_input_tokens: 2_000_000 }),
       // Second model for the same purpose merges into one per-purpose row.
-      row({ purpose: "slug", model: "mystery", llm_calls: 4, input_tokens: 500, cost_usd: 0.1 }),
+      row({ purpose: "slug", model: "mystery", llm_calls: 4, input_tokens: 500 }),
     ],
     { "claude-opus-4-6": opusCost, mystery: null },
   );
@@ -295,18 +288,7 @@ function modelUsage(
   // Only the priced model contributes: cacheRead $1.
   assert(approx(slug.estimatedUsd, 1), "other: unpriced model adds $0");
   assert(!slug.priced, "other: purpose with an unpriced model flagged");
-  assert(approx(slug.reportedUsd, 0.35), "other: per-purpose reported cost sums");
-  assert(
-    approx(slug.reportedUnpricedUsd, 0.1),
-    "other: reported cost from the unpriced model is isolated",
-  );
-  assert(compaction.reportedUsd === 0, "other: compaction has no reported cost");
   assert(approx(b.totals.estimatedUsd, 8.5), "other: total estimate");
-  assert(approx(b.totals.reportedUsd, 0.35), "other: reported cost sums");
-  assert(
-    approx(b.totals.reportedUnpricedUsd, 0.1),
-    "other: unpriced reported cost sums without priced calls",
-  );
   assert(b.totals.llmCalls === 9, "other: total calls");
   assert(b.totals.unpricedCalls === 4, "other: unpriced calls counted");
 
@@ -319,8 +301,8 @@ function modelUsage(
 // Shelley database.
 {
   const minikomi = buildCostSummary(132.619, {
-    other: { estimatedUsd: 1.895, reportedUnpricedUsd: 0, unpricedCalls: 0 },
-    subagents: { estimatedUsd: 55.161, reportedUnpricedUsd: 0, unpricedCalls: 0 },
+    other: { estimatedUsd: 1.895, unpricedCalls: 0 },
+    subagents: { estimatedUsd: 55.161, unpricedCalls: 0 },
   });
   assert(approx(minikomi.totalUsd, 189.675), "summary: total includes every bucket");
   assert(approx(minikomi.otherUsd, 1.895), "summary: other bucket retained");
@@ -328,13 +310,10 @@ function modelUsage(
   assert(minikomi.unpricedCalls === 0, "summary: no unpriced calls");
 
   const mixedKnownCosts = buildCostSummary(21.051, {
-    other: { estimatedUsd: 1.5, reportedUnpricedUsd: 0.25, unpricedCalls: 2 },
-    subagents: { estimatedUsd: 968.721, reportedUnpricedUsd: 0.75, unpricedCalls: 3 },
+    other: { estimatedUsd: 1.5, unpricedCalls: 2 },
+    subagents: { estimatedUsd: 968.721, unpricedCalls: 3 },
   });
-  assert(
-    approx(mixedKnownCosts.totalUsd, 992.272),
-    "summary: estimates and unpriced reported costs both contribute",
-  );
+  assert(approx(mixedKnownCosts.totalUsd, 991.272), "summary: unpriced calls add nothing");
   assert(mixedKnownCosts.unpricedCalls === 5, "summary: unpriced calls sum across buckets");
   assert(
     mixedKnownCosts.conversationUnpricedCalls === 0 &&
@@ -345,7 +324,7 @@ function modelUsage(
 
   const pricedSubagentsOnly = buildCostSummary(0, {
     conversationUnpricedCalls: 4,
-    subagents: { estimatedUsd: 12.5, reportedUnpricedUsd: 0, unpricedCalls: 0 },
+    subagents: { estimatedUsd: 12.5, unpricedCalls: 0 },
   });
   assert(
     approx(pricedSubagentsOnly.totalUsd, 12.5),
@@ -392,15 +371,6 @@ function modelUsage(
     countConfirmedUnpricedCalls([{ model: "unknown", llm_calls: 0 }], costs) === 0,
     "zero calls stay zero",
   );
-}
-
-// Reported cost accumulates, both overall and per model.
-{
-  const s = buildTokenCostStack([entry({ cost_usd: 0.5 }), entry({ cost_usd: 0.25 })], {
-    "claude-opus-4-6": opusCost,
-  });
-  assert(approx(s.reportedCostUsd, 0.75), "reported cost sums");
-  assert(approx(s.perModel[0].reportedUsd, 0.75), "per-model reported cost sums");
 }
 
 // Empty input.

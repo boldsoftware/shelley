@@ -7,11 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -791,29 +789,15 @@ func (m *Response) UsageWithMeta() Usage {
 	return u
 }
 
-func CostUSDFromResponse(headers http.Header) float64 {
-	h := headers.Get("Exedev-Gateway-Cost")
-	if h == "" {
-		return 0
-	}
-	cost, err := strconv.ParseFloat(h, 64)
-	if err != nil {
-		slog.Warn("failed to parse Exedev-Gateway-Cost header", "header", h)
-		return 0
-	}
-	return cost
-}
-
 // Usage represents the billing and rate-limit usage.
 // Most LLM structs do not have JSON tags, to avoid accidental direct use in specific providers.
 // However, the front-end uses this struct, and it relies on its JSON serialization.
 // Do NOT use this struct directly when implementing an llm.Service.
 type Usage struct {
-	InputTokens              uint64  `json:"input_tokens"`
-	CacheCreationInputTokens uint64  `json:"cache_creation_input_tokens"`
-	CacheReadInputTokens     uint64  `json:"cache_read_input_tokens"`
-	OutputTokens             uint64  `json:"output_tokens"`
-	CostUSD                  float64 `json:"cost_usd"`
+	InputTokens              uint64 `json:"input_tokens"`
+	CacheCreationInputTokens uint64 `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     uint64 `json:"cache_read_input_tokens"`
+	OutputTokens             uint64 `json:"output_tokens"`
 	// ContextWindowTokens separates the context size of a continued answer from
 	// its billable usage, whose input tokens count the prompt again on each hop.
 	ContextWindowTokens uint64 `json:"context_window_tokens,omitempty"`
@@ -839,7 +823,6 @@ func (u *Usage) Add(other Usage) {
 	u.CacheCreationInputTokens += other.CacheCreationInputTokens
 	u.CacheReadInputTokens += other.CacheReadInputTokens
 	u.OutputTokens += other.OutputTokens
-	u.CostUSD += other.CostUSD
 }
 
 func (u *Usage) String() string {
@@ -876,7 +859,6 @@ func (u *Usage) Attr() slog.Attr {
 		slog.Uint64("output_tokens", u.OutputTokens),
 		slog.Uint64("cache_creation_input_tokens", u.CacheCreationInputTokens),
 		slog.Uint64("cache_read_input_tokens", u.CacheReadInputTokens),
-		slog.Float64("cost_usd", u.CostUSD),
 	)
 }
 

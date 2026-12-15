@@ -801,10 +801,9 @@ func chatCompletionUsageFromOpenAI(au openai.Usage) chatCompletionUsage {
 }
 
 // toLLMUsage converts Chat Completions usage to llm.Usage.
-func (s *Service) toLLMUsage(au chatCompletionUsage, headers http.Header) llm.Usage {
+func toLLMUsage(au chatCompletionUsage) llm.Usage {
 	u := splitOpenAIInputUsage(au.PromptTokens, au.PromptTokensDetails)
 	u.OutputTokens = uint64(au.CompletionTokens)
-	u.CostUSD = llm.CostUSDFromResponse(headers)
 	return u
 }
 
@@ -834,7 +833,7 @@ func (s *Service) toLLMResponse(r *openai.ChatCompletionResponse) *llm.Response 
 			ID:    r.ID,
 			Model: r.Model,
 			Role:  llm.MessageRoleAssistant,
-			Usage: s.toLLMUsage(chatCompletionUsageFromOpenAI(r.Usage), r.Header()),
+			Usage: toLLMUsage(chatCompletionUsageFromOpenAI(r.Usage)),
 		}
 	}
 
@@ -847,7 +846,7 @@ func (s *Service) toLLMResponse(r *openai.ChatCompletionResponse) *llm.Response 
 		Role:       toRoleFromString(choice.Message.Role),
 		Content:    toLLMContents(choice.Message),
 		StopReason: toStopReason(string(choice.FinishReason)),
-		Usage:      s.toLLMUsage(chatCompletionUsageFromOpenAI(r.Usage), r.Header()),
+		Usage:      toLLMUsage(chatCompletionUsageFromOpenAI(r.Usage)),
 	}
 }
 
@@ -1099,7 +1098,7 @@ func (s *Service) consumeChatCompletionStream(ctx context.Context, r io.Reader, 
 		Role:       toRoleFromString(msg.Role),
 		Content:    toLLMContents(msg),
 		StopReason: toStopReason(string(finishReason)),
-		Usage:      s.toLLMUsage(usage, headers),
+		Usage:      toLLMUsage(usage),
 	}, nil
 }
 

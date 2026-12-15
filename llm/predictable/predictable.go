@@ -104,7 +104,7 @@ func (s *Service) WarmCache(ctx context.Context, req *llm.Request) (llm.Usage, e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.warmRequests = append(s.warmRequests, req)
-	return llm.Usage{CacheReadInputTokens: 1024, CostUSD: 0.0001}, nil
+	return llm.Usage{CacheReadInputTokens: 1024}, nil
 }
 
 // WarmRequests returns the requests WarmCache received.
@@ -555,7 +555,6 @@ func (s *Service) makeMaxTokensResponse(text string, inputTokens uint64) *llm.Re
 		Usage: llm.Usage{
 			InputTokens:  inputTokens,
 			OutputTokens: outputTokens,
-			CostUSD:      0.001,
 		},
 	}
 }
@@ -583,7 +582,6 @@ func (s *Service) makeRefusalResponse(inputTokens uint64) *llm.Response {
 		Usage: llm.Usage{
 			InputTokens:  inputTokens,
 			OutputTokens: 42,
-			CostUSD:      0.001,
 		},
 	}
 }
@@ -731,7 +729,6 @@ func (s *Service) makeResponse(text string, inputTokens uint64) *llm.Response {
 		Usage: llm.Usage{
 			InputTokens:  inputTokens,
 			OutputTokens: outputTokens,
-			CostUSD:      0.001,
 		},
 	}
 }
@@ -774,7 +771,6 @@ func (s *Service) makeBashToolResponse(command string, background bool, sshTarge
 		Usage: llm.Usage{
 			InputTokens:  inputTokens,
 			OutputTokens: outputTokens,
-			CostUSD:      0.002,
 		},
 	}
 }
@@ -799,7 +795,6 @@ func (s *Service) makeThinkingResponse(thoughts string, inputTokens uint64) *llm
 		Usage: llm.Usage{
 			InputTokens:  inputTokens,
 			OutputTokens: outputTokens,
-			CostUSD:      0.002,
 		},
 	}
 }
@@ -838,7 +833,6 @@ func (s *Service) makePatchToolResponse(filePath string, inputTokens uint64) *ll
 		Usage: llm.Usage{
 			InputTokens:  inputTokens,
 			OutputTokens: outputTokens,
-			CostUSD:      0.003,
 		},
 	}
 }
@@ -876,7 +870,6 @@ func (s *Service) makePatchToolResponseOverwrite(filePath string, inputTokens ui
 		Usage: llm.Usage{
 			InputTokens:  inputTokens,
 			OutputTokens: outputTokens,
-			CostUSD:      0.0,
 		},
 	}
 }
@@ -950,7 +943,6 @@ func (s *Service) makeMalformedPatchToolResponse(inputTokens uint64) *llm.Respon
 		Usage: llm.Usage{
 			InputTokens:  inputTokens,
 			OutputTokens: 50,
-			CostUSD:      0.003,
 		},
 	}
 }
@@ -1082,7 +1074,6 @@ func (s *Service) makeScreenshotToolResponse(selector string, inputTokens uint64
 		Usage: llm.Usage{
 			InputTokens:  inputTokens,
 			OutputTokens: outputTokens,
-			CostUSD:      0.0,
 		},
 	}
 }
@@ -1113,7 +1104,6 @@ func (s *Service) makeReadImageToolResponse(path string, inputTokens uint64) *ll
 		Usage: llm.Usage{
 			InputTokens:  inputTokens,
 			OutputTokens: outputTokens,
-			CostUSD:      0.001,
 		},
 	}
 }
@@ -1133,7 +1123,7 @@ func (s *Service) makeToolResponse(tool string, input json.RawMessage, inputToke
 			ToolInput: input,
 		}},
 		StopReason: llm.StopReasonToolUse,
-		Usage:      llm.Usage{InputTokens: inputTokens, OutputTokens: uint64(len(input)/4 + 1), CostUSD: 0.001},
+		Usage:      llm.Usage{InputTokens: inputTokens, OutputTokens: uint64(len(input)/4 + 1)},
 	}
 }
 
@@ -1165,7 +1155,6 @@ func (s *Service) makeChangeDirToolResponse(path string, inputTokens uint64) *ll
 		Usage: llm.Usage{
 			InputTokens:  inputTokens,
 			OutputTokens: outputTokens,
-			CostUSD:      0.001,
 		},
 	}
 }
@@ -1184,7 +1173,7 @@ func (s *Service) makeMessageParentToolResponse(text string, endTurn bool, input
 			ToolInput: toolInput,
 		}},
 		StopReason: llm.StopReasonToolUse,
-		Usage:      llm.Usage{InputTokens: inputTokens, OutputTokens: uint64(len(toolInput)/4 + 1), CostUSD: 0.001},
+		Usage:      llm.Usage{InputTokens: inputTokens, OutputTokens: uint64(len(toolInput)/4 + 1)},
 	}
 }
 
@@ -1218,7 +1207,6 @@ func (s *Service) makeSubagentToolResponse(slug, prompt string, inputTokens uint
 		Usage: llm.Usage{
 			InputTokens:  inputTokens,
 			OutputTokens: outputTokens,
-			CostUSD:      0.0,
 		},
 	}
 }
@@ -1302,7 +1290,6 @@ func (s *Service) makeWebSearchCitationsResponse(inputTokens uint64) *llm.Respon
 		Usage: llm.Usage{
 			InputTokens:  inputTokens,
 			OutputTokens: outputTokens,
-			CostUSD:      0.003,
 		},
 	}
 }
@@ -1549,7 +1536,6 @@ func (s *Service) makeToolSmorgasbordResponse(inputTokens uint64) *llm.Response 
 		Usage: llm.Usage{
 			InputTokens:  inputTokens,
 			OutputTokens: 200,
-			CostUSD:      0.01,
 		},
 	}
 }

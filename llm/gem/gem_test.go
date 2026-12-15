@@ -2,7 +2,6 @@ package gem
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -251,74 +250,6 @@ func TestConvertResponseWithToolCall(t *testing.T) {
 	}
 }
 
-func TestGeminiHeaderCapture(t *testing.T) {
-	// Create a mock HTTP client that returns a response with headers
-	mockClient := &http.Client{
-		Transport: &mockRoundTripper{
-			response: &http.Response{
-				StatusCode: http.StatusOK,
-				Header: http.Header{
-					"Content-Type":        []string{"text/event-stream"},
-					"Exedev-Gateway-Cost": []string{"0.00123456"},
-				},
-				Body: io.NopCloser(strings.NewReader(geminiSSE(`{
-					"candidates": [{
-						"finishReason": "STOP",
-						"content": {
-							"parts": [{
-								"text": "Hello!"
-							}]
-						}
-					}]
-				}`))),
-			},
-		},
-	}
-
-	// Create a Gemini model with the mock client
-	model := gemini.Model{
-		Model:    "models/gemini-test",
-		APIKey:   "test-key",
-		HTTPC:    mockClient,
-		Endpoint: "https://test.googleapis.com",
-	}
-
-	// Make a request
-	req := &gemini.Request{
-		Contents: []gemini.Content{
-			{
-				Parts: []gemini.Part{{Text: "Hello"}},
-				Role:  "user",
-			},
-		},
-	}
-
-	ctx := t.Context()
-	res, err := model.GenerateContent(ctx, req)
-	if err != nil {
-		t.Fatalf("Failed to generate content: %v", err)
-	}
-
-	// Verify that headers were captured
-	headers := res.Header()
-	if headers == nil {
-		t.Fatalf("Expected headers to be captured, got nil")
-	}
-
-	// Check for the cost header
-	costHeader := headers.Get("Exedev-Gateway-Cost")
-	if costHeader != "0.00123456" {
-		t.Fatalf("Expected cost header '0.00123456', got '%s'", costHeader)
-	}
-
-	// Verify that llm.CostUSDFromResponse works with these headers
-	costUSD := llm.CostUSDFromResponse(headers)
-	expectedCost := 0.00123456
-	if costUSD != expectedCost {
-		t.Fatalf("Expected cost USD %.8f, got %.8f", expectedCost, costUSD)
-	}
-}
-
 // mockRoundTripper is a mock HTTP transport for testing
 type mockRoundTripper struct {
 	response *http.Response
@@ -326,79 +257,6 @@ type mockRoundTripper struct {
 
 func (m *mockRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	return m.response, nil
-}
-
-func TestHeaderCostIntegration(t *testing.T) {
-	// Create a mock HTTP client that returns a response with cost headers
-	mockClient := &http.Client{
-		Transport: &mockRoundTripper{
-			response: &http.Response{
-				StatusCode: http.StatusOK,
-				Header: http.Header{
-					"Content-Type":        []string{"text/event-stream"},
-					"Exedev-Gateway-Cost": []string{"0.000500"},
-				},
-				Body: io.NopCloser(strings.NewReader(geminiSSE(`{
-					"candidates": [{
-						"finishReason": "STOP",
-						"content": {
-							"parts": [{
-								"text": "Test response"
-							}]
-						}
-					}],
-					"usageMetadata": {
-						"promptTokenCount": 10,
-						"cachedContentTokenCount": 2,
-						"candidatesTokenCount": 4,
-						"thoughtsTokenCount": 3
-					}
-				}`))),
-			},
-		},
-	}
-
-	// Create a Gem service with the mock client
-	service := &Service{
-		Model:  "gemini-test",
-		APIKey: "test-key",
-		HTTPC:  mockClient,
-		URL:    "https://test.googleapis.com",
-	}
-
-	// Create a request
-	ir := &llm.Request{
-		Messages: []llm.Message{
-			{
-				Role: llm.MessageRoleUser,
-				Content: []llm.Content{
-					{
-						Type: llm.ContentTypeText,
-						Text: "Hello",
-					},
-				},
-			},
-		},
-	}
-
-	// Make the request
-	ctx := t.Context()
-	res, err := service.Do(ctx, ir)
-	if err != nil {
-		t.Fatalf("Failed to make request: %v", err)
-	}
-
-	// Verify that the cost was captured from headers
-	expectedCost := 0.0005
-	if res.Usage.CostUSD != expectedCost {
-		t.Fatalf("Expected cost USD %.8f, got %.8f", expectedCost, res.Usage.CostUSD)
-	}
-
-	if got, want := res.Usage, (llm.Usage{
-		InputTokens: 8, CacheReadInputTokens: 2, OutputTokens: 7, CostUSD: expectedCost,
-	}); got != want {
-		t.Fatalf("usage = %#v, want %#v", got, want)
-	}
 }
 
 func TestMaxImageDimension(t *testing.T) {

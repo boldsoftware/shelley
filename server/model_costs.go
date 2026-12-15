@@ -58,17 +58,14 @@ func (s *Server) handleSubagentUsage(w http.ResponseWriter, r *http.Request, con
 		CacheReadInputTokens     int64           `json:"cache_read_input_tokens"`
 		OutputTokens             int64           `json:"output_tokens"`
 		EstimatedUsd             float64         `json:"estimated_usd"`
-		ReportedUsd              float64         `json:"reported_usd"`
 		Cost                     *modelsdev.Cost `json:"cost"`
 	}
 	var resp struct {
-		LLMCalls            int64           `json:"llm_calls"`
-		EstimatedUsd        float64         `json:"estimated_usd"`
-		ReportedUsd         float64         `json:"reported_usd"`
-		UnpricedReportedUsd float64         `json:"unpriced_reported_usd"`
-		UnpricedModels      []string        `json:"unpriced_models"`
-		UnpricedCalls       int64           `json:"unpriced_calls"`
-		PerModel            []perModelUsage `json:"per_model"`
+		LLMCalls       int64           `json:"llm_calls"`
+		EstimatedUsd   float64         `json:"estimated_usd"`
+		UnpricedModels []string        `json:"unpriced_models"`
+		UnpricedCalls  int64           `json:"unpriced_calls"`
+		PerModel       []perModelUsage `json:"per_model"`
 	}
 	resp.UnpricedModels = []string{}
 	resp.PerModel = []perModelUsage{}
@@ -83,9 +80,8 @@ func (s *Server) handleSubagentUsage(w http.ResponseWriter, r *http.Request, con
 	}
 	buckets := make(map[bucketKey]*perModelUsage)
 	seenUnpriced := make(map[string]bool)
-	fold := func(model, url string, in, cacheWrite, cacheRead, out int64, costUsd float64) {
+	fold := func(model, url string, in, cacheWrite, cacheRead, out int64) {
 		resp.LLMCalls++
-		resp.ReportedUsd += costUsd
 
 		cost, found := modelsdev.LookupCost(url, model)
 		var rates modelsdev.Cost
@@ -114,7 +110,6 @@ func (s *Server) handleSubagentUsage(w http.ResponseWriter, r *http.Request, con
 		row.CacheCreationInputTokens += cacheWrite
 		row.CacheReadInputTokens += cacheRead
 		row.OutputTokens += out
-		row.ReportedUsd += costUsd
 
 		if found {
 			estimatedUsd := float64(in)*rates.Input/1e6 +
@@ -124,7 +119,6 @@ func (s *Server) handleSubagentUsage(w http.ResponseWriter, r *http.Request, con
 			row.EstimatedUsd += estimatedUsd
 			resp.EstimatedUsd += estimatedUsd
 		} else {
-			resp.UnpricedReportedUsd += costUsd
 			resp.UnpricedCalls++
 			if !seenUnpriced[model] {
 				seenUnpriced[model] = true
@@ -140,10 +134,10 @@ func (s *Server) handleSubagentUsage(w http.ResponseWriter, r *http.Request, con
 		if row.LlmApiUrl != nil {
 			url = *row.LlmApiUrl
 		}
-		fold(model, url, row.InputTokens, row.CacheCreationInputTokens, row.CacheReadInputTokens, row.OutputTokens, row.CostUsd)
+		fold(model, url, row.InputTokens, row.CacheCreationInputTokens, row.CacheReadInputTokens, row.OutputTokens)
 	}
 	for _, row := range otherRows {
-		fold(row.ModelName, row.LlmApiUrl, row.InputTokens, row.CacheCreationInputTokens, row.CacheReadInputTokens, row.OutputTokens, row.CostUsd)
+		fold(row.ModelName, row.LlmApiUrl, row.InputTokens, row.CacheCreationInputTokens, row.CacheReadInputTokens, row.OutputTokens)
 	}
 	for _, row := range buckets {
 		resp.PerModel = append(resp.PerModel, *row)

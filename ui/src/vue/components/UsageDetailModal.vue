@@ -30,10 +30,6 @@
       </template>
       <div class="usage-detail-label">Output Tokens:</div>
       <div class="usage-detail-value">{{ usage.output_tokens.toLocaleString() }}</div>
-      <template v-if="usage.cost_usd > 0">
-        <div class="usage-detail-label">Cost:</div>
-        <div class="usage-detail-value">${{ usage.cost_usd.toFixed(4) }}</div>
-      </template>
       <template v-if="durationMs !== null">
         <div class="usage-detail-label">Duration:</div>
         <div class="usage-detail-value">{{ formatDuration(durationMs!) }}</div>

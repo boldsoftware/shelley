@@ -30,7 +30,6 @@ func TestClientCreateTextAndThinking(t *testing.T) {
 			t.Errorf("decode request: %v", err)
 		}
 		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-		w.Header().Set("X-Test-Header", "ok")
 		_, _ = io.WriteString(w,
 			sseEvent("interaction.created", `{"event_type":"interaction.created","interaction":{"id":"int_1","model":"gemini-4-hydrogen","status":"in_progress"}}`)+
 				sseEvent("interaction.status_update", `{"event_type":"interaction.status_update","status":"in_progress"}`)+
@@ -79,9 +78,6 @@ func TestClientCreateTextAndThinking(t *testing.T) {
 	}
 	if gotReq.Store == nil || *gotReq.Store {
 		t.Errorf("Store = %v, want false", gotReq.Store)
-	}
-	if res.Header().Get("X-Test-Header") != "ok" {
-		t.Errorf("missing captured HTTP header")
 	}
 	if res.ID != "int_1" || res.Status != "completed" {
 		t.Errorf("res = %+v, want id=int_1 status=completed", res)

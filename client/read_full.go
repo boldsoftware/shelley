@@ -244,13 +244,12 @@ type conversationUsage struct {
 }
 
 type usageWire struct {
-	InputTokens              uint64  `json:"input_tokens"`
-	CacheCreationInputTokens uint64  `json:"cache_creation_input_tokens"`
-	CacheReadInputTokens     uint64  `json:"cache_read_input_tokens"`
-	OutputTokens             uint64  `json:"output_tokens"`
-	CostUSD                  float64 `json:"cost_usd"`
-	Model                    string  `json:"model"`
-	URL                      string  `json:"url"`
+	InputTokens              uint64 `json:"input_tokens"`
+	CacheCreationInputTokens uint64 `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     uint64 `json:"cache_read_input_tokens"`
+	OutputTokens             uint64 `json:"output_tokens"`
+	Model                    string `json:"model"`
+	URL                      string `json:"url"`
 }
 
 func (b *usageBreakdown) add(usage usageWire) {
@@ -300,7 +299,7 @@ func aggregateMessageUsage(summary *conversationUsage, messages []messageWire, c
 			if msg.LLMAPIURL != nil {
 				apiURL = *msg.LLMAPIURL
 			}
-			hasCall := modelName != "" || apiURL != "" || usage.Model != "" || usage.URL != "" || usage.CostUSD != 0 ||
+			hasCall := modelName != "" || apiURL != "" || usage.Model != "" || usage.URL != "" ||
 				usage.InputTokens != 0 || usage.CacheCreationInputTokens != 0 ||
 				usage.CacheReadInputTokens != 0 || usage.OutputTokens != 0
 			if hasCall {

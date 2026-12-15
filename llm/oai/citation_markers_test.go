@@ -67,7 +67,7 @@ func TestResponsesConversionPreservesRawCitationMarkers(t *testing.T) {
 				Text: raw,
 			}},
 		}},
-	}, nil)
+	})
 	if got := resp.Content[0].Text; got != raw {
 		t.Fatalf("stored response text = %q, want raw %q", got, raw)
 	}

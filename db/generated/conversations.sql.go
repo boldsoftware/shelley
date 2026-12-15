@@ -632,8 +632,7 @@ SELECT
   CAST(COALESCE(je.value ->> 'input_tokens', 0) AS INTEGER) AS input_tokens,
   CAST(COALESCE(je.value ->> 'cache_creation_input_tokens', 0) AS INTEGER) AS cache_creation_input_tokens,
   CAST(COALESCE(je.value ->> 'cache_read_input_tokens', 0) AS INTEGER) AS cache_read_input_tokens,
-  CAST(COALESCE(je.value ->> 'output_tokens', 0) AS INTEGER) AS output_tokens,
-  CAST(COALESCE(je.value ->> 'cost_usd', 0) AS REAL) AS cost_usd
+  CAST(COALESCE(je.value ->> 'output_tokens', 0) AS INTEGER) AS output_tokens
 FROM descendants d
 CROSS JOIN messages m INDEXED BY idx_messages_conversation_id
 CROSS JOIN json_each(m.other_usage_data) je
@@ -642,13 +641,12 @@ WHERE m.conversation_id = d.conversation_id
 `
 
 type GetSubagentOtherUsageRow struct {
-	ModelName                string  `json:"model_name"`
-	LlmApiUrl                string  `json:"llm_api_url"`
-	InputTokens              int64   `json:"input_tokens"`
-	CacheCreationInputTokens int64   `json:"cache_creation_input_tokens"`
-	CacheReadInputTokens     int64   `json:"cache_read_input_tokens"`
-	OutputTokens             int64   `json:"output_tokens"`
-	CostUsd                  float64 `json:"cost_usd"`
+	ModelName                string `json:"model_name"`
+	LlmApiUrl                string `json:"llm_api_url"`
+	InputTokens              int64  `json:"input_tokens"`
+	CacheCreationInputTokens int64  `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     int64  `json:"cache_read_input_tokens"`
+	OutputTokens             int64  `json:"output_tokens"`
 }
 
 // Per-entry indirect LLM usage (messages.other_usage_data entries) across all
@@ -674,7 +672,6 @@ func (q *Queries) GetSubagentOtherUsage(ctx context.Context, parentConversationI
 			&i.CacheCreationInputTokens,
 			&i.CacheReadInputTokens,
 			&i.OutputTokens,
-			&i.CostUsd,
 		); err != nil {
 			return nil, err
 		}
@@ -702,18 +699,16 @@ SELECT
   CAST(COALESCE(m.usage_data ->> 'input_tokens', 0) AS INTEGER) AS input_tokens,
   CAST(COALESCE(m.usage_data ->> 'cache_creation_input_tokens', 0) AS INTEGER) AS cache_creation_input_tokens,
   CAST(COALESCE(m.usage_data ->> 'cache_read_input_tokens', 0) AS INTEGER) AS cache_read_input_tokens,
-  CAST(COALESCE(m.usage_data ->> 'output_tokens', 0) AS INTEGER) AS output_tokens,
-  CAST(COALESCE(m.usage_data ->> 'cost_usd', 0) AS REAL) AS cost_usd
+  CAST(COALESCE(m.usage_data ->> 'output_tokens', 0) AS INTEGER) AS output_tokens
 FROM descendants d
 CROSS JOIN messages m INDEXED BY idx_messages_conv_type_seq
 WHERE m.conversation_id = d.conversation_id
   AND m.type = 'agent' AND m.usage_data IS NOT NULL
-  -- Synthetic end-of-turn markers have usage_data but no tokens or cost.
+  -- Synthetic end-of-turn markers have usage_data but no tokens.
   AND (m.usage_data ->> 'input_tokens' > 0
     OR m.usage_data ->> 'cache_creation_input_tokens' > 0
     OR m.usage_data ->> 'cache_read_input_tokens' > 0
-    OR m.usage_data ->> 'output_tokens' > 0
-    OR m.usage_data ->> 'cost_usd' > 0)
+    OR m.usage_data ->> 'output_tokens' > 0)
 `
 
 type GetSubagentUsageRow struct {
@@ -723,7 +718,6 @@ type GetSubagentUsageRow struct {
 	CacheCreationInputTokens int64   `json:"cache_creation_input_tokens"`
 	CacheReadInputTokens     int64   `json:"cache_read_input_tokens"`
 	OutputTokens             int64   `json:"output_tokens"`
-	CostUsd                  float64 `json:"cost_usd"`
 }
 
 // Per-call LLM usage across all descendant conversations (subagents,
@@ -750,7 +744,6 @@ func (q *Queries) GetSubagentUsage(ctx context.Context, parentConversationID *st
 			&i.CacheCreationInputTokens,
 			&i.CacheReadInputTokens,
 			&i.OutputTokens,
-			&i.CostUsd,
 		); err != nil {
 			return nil, err
 		}

@@ -24,7 +24,6 @@ function entry(partial: Partial<UsageEntry>): UsageEntry {
     cache_creation_input_tokens: 0,
     cache_read_input_tokens: 0,
     output_tokens: 0,
-    cost_usd: 0,
     model: "opus",
     ...partial,
   };

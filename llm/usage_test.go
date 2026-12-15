@@ -105,7 +105,7 @@ func TestUsageContextWindowUsed(t *testing.T) {
 func TestPurposedUsageJSONInlinesUsageFields(t *testing.T) {
 	data, err := json.Marshal(PurposedUsage{
 		Purpose: "compaction",
-		Usage:   Usage{InputTokens: 100, OutputTokens: 50, CostUSD: 0.01, Model: "m", URL: "u"},
+		Usage:   Usage{InputTokens: 100, OutputTokens: 50, Model: "m", URL: "u"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +126,7 @@ func TestPurposedUsageJSONInlinesUsageFields(t *testing.T) {
 	if err := json.Unmarshal(data, &back); err != nil {
 		t.Fatal(err)
 	}
-	if back.Purpose != "compaction" || back.InputTokens != 100 || back.CostUSD != 0.01 {
+	if back.Purpose != "compaction" || back.InputTokens != 100 {
 		t.Errorf("round-trip = %+v", back)
 	}
 }

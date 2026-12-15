@@ -78,7 +78,7 @@ func TestSubagentUsageHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	addUsage := func(convID, model, url string, in, cacheWrite, cacheRead, out int64, costUSD float64) {
+	addUsage := func(convID, model, url string, in, cacheWrite, cacheRead, out int64) {
 		t.Helper()
 		_, err := database.CreateMessage(ctx, db.CreateMessageParams{
 			ConversationID: convID,
@@ -86,7 +86,7 @@ func TestSubagentUsageHandler(t *testing.T) {
 			UsageData: map[string]any{
 				"input_tokens": in, "cache_creation_input_tokens": cacheWrite,
 				"cache_read_input_tokens": cacheRead, "output_tokens": out,
-				"model": model, "cost_usd": costUSD,
+				"model": model,
 			},
 			ModelName: model,
 			LLMAPIURL: url,
@@ -95,7 +95,7 @@ func TestSubagentUsageHandler(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	addOtherUsage := func(convID, model, url string, in, cacheWrite, cacheRead, out int64, costUSD float64) {
+	addOtherUsage := func(convID, model, url string, in, cacheWrite, cacheRead, out int64) {
 		t.Helper()
 		_, err := database.CreateMessage(ctx, db.CreateMessageParams{
 			ConversationID: convID,
@@ -106,7 +106,7 @@ func TestSubagentUsageHandler(t *testing.T) {
 				Usage: llm.Usage{
 					InputTokens: uint64(in), CacheCreationInputTokens: uint64(cacheWrite),
 					CacheReadInputTokens: uint64(cacheRead), OutputTokens: uint64(out),
-					CostUSD: costUSD, Model: model, URL: url,
+					Model: model, URL: url,
 				},
 			}},
 		})
@@ -120,18 +120,18 @@ func TestSubagentUsageHandler(t *testing.T) {
 		gptURL  = "https://llm.int.exe.xyz/v1/responses"
 	)
 	// The parent's direct and indirect usage must not be counted.
-	addUsage(parent.ConversationID, "claude-opus-4-6", opusURL, 9, 9, 9, 9, 9)
-	addOtherUsage(parent.ConversationID, "claude-opus-4-6", opusURL, 9, 9, 9, 9, 9)
+	addUsage(parent.ConversationID, "claude-opus-4-6", opusURL, 9, 9, 9, 9)
+	addOtherUsage(parent.ConversationID, "claude-opus-4-6", opusURL, 9, 9, 9, 9)
 	// Direct and indirect usage for the same (model, URL) merge across descendants.
-	addUsage(child.ConversationID, "claude-opus-4-6", opusURL, 1_000_000, 1_000_000, 1_000_000, 1_000_000, 1.25)
-	addOtherUsage(grandchild.ConversationID, "claude-opus-4-6", opusURL, 1_000_000, 1_000_000, 1_000_000, 1_000_000, 0.75)
+	addUsage(child.ConversationID, "claude-opus-4-6", opusURL, 1_000_000, 1_000_000, 1_000_000, 1_000_000)
+	addOtherUsage(grandchild.ConversationID, "claude-opus-4-6", opusURL, 1_000_000, 1_000_000, 1_000_000, 1_000_000)
 	// A different model remains a separate priced row.
-	addUsage(grandchild.ConversationID, "gpt-5.5-2026-04-23", gptURL, 1_000_000, 0, 0, 1_000_000, 2)
+	addUsage(grandchild.ConversationID, "gpt-5.5-2026-04-23", gptURL, 1_000_000, 0, 0, 1_000_000)
 	// The same model at different provider URLs uses each provider's pricing.
-	addUsage(child.ConversationID, "qwen/qwen3.5-397b-a17b", "https://api.tokengo.com/v1", 1_000_000, 0, 0, 1_000_000, 0.5)
-	addOtherUsage(grandchild.ConversationID, "qwen/qwen3.5-397b-a17b", "https://nano-gpt.com/api/v1", 1_000_000, 0, 0, 1_000_000, 0.25)
-	// Provider-reported cost remains available for an unpriced model.
-	addUsage(child.ConversationID, "mystery-model", "https://a.example/v1", 100, 200, 300, 400, 0.125)
+	addUsage(child.ConversationID, "qwen/qwen3.5-397b-a17b", "https://api.tokengo.com/v1", 1_000_000, 0, 0, 1_000_000)
+	addOtherUsage(grandchild.ConversationID, "qwen/qwen3.5-397b-a17b", "https://nano-gpt.com/api/v1", 1_000_000, 0, 0, 1_000_000)
+	// An unpriced model is counted but adds no cost.
+	addUsage(child.ConversationID, "mystery-model", "https://a.example/v1", 100, 200, 300, 400)
 
 	// A turn-ending tool's synthetic completion marker is not an LLM call.
 	if err := srv.recordMessage(ctx, child.ConversationID, llm.Message{
@@ -155,17 +155,14 @@ func TestSubagentUsageHandler(t *testing.T) {
 		CacheReadInputTokens     int64           `json:"cache_read_input_tokens"`
 		OutputTokens             int64           `json:"output_tokens"`
 		EstimatedUSD             float64         `json:"estimated_usd"`
-		ReportedUSD              float64         `json:"reported_usd"`
 		Cost                     *modelsdev.Cost `json:"cost"`
 	}
 	var res struct {
-		LLMCalls            int64         `json:"llm_calls"`
-		EstimatedUSD        float64       `json:"estimated_usd"`
-		ReportedUSD         float64       `json:"reported_usd"`
-		UnpricedReportedUSD float64       `json:"unpriced_reported_usd"`
-		UnpricedModels      []string      `json:"unpriced_models"`
-		UnpricedCalls       int64         `json:"unpriced_calls"`
-		PerModel            []perModelRow `json:"per_model"`
+		LLMCalls       int64         `json:"llm_calls"`
+		EstimatedUSD   float64       `json:"estimated_usd"`
+		UnpricedModels []string      `json:"unpriced_models"`
+		UnpricedCalls  int64         `json:"unpriced_calls"`
+		PerModel       []perModelRow `json:"per_model"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
 		t.Fatal(err)
@@ -178,12 +175,6 @@ func TestSubagentUsageHandler(t *testing.T) {
 	// opus 73.5 + gpt 55 + qwen 3.05 + qwen 3.45 = 135.
 	if math.Abs(res.EstimatedUSD-135) > 1e-9 {
 		t.Errorf("estimated_usd = %v, want 135", res.EstimatedUSD)
-	}
-	if math.Abs(res.ReportedUSD-4.875) > 1e-9 {
-		t.Errorf("reported_usd = %v, want 4.875", res.ReportedUSD)
-	}
-	if math.Abs(res.UnpricedReportedUSD-0.125) > 1e-9 {
-		t.Errorf("unpriced_reported_usd = %v, want 0.125", res.UnpricedReportedUSD)
 	}
 	if res.UnpricedCalls != 1 {
 		t.Errorf("unpriced_calls = %d, want 1", res.UnpricedCalls)
@@ -199,7 +190,7 @@ func TestSubagentUsageHandler(t *testing.T) {
 	if opus.Model != "claude-opus-4-6" || opus.URL != opusURL || opus.LLMCalls != 2 ||
 		opus.InputTokens != 2_000_000 || opus.CacheCreationInputTokens != 2_000_000 ||
 		opus.CacheReadInputTokens != 2_000_000 || opus.OutputTokens != 2_000_000 ||
-		math.Abs(opus.EstimatedUSD-73.5) > 1e-9 || opus.ReportedUSD != 2 || opus.Cost == nil {
+		math.Abs(opus.EstimatedUSD-73.5) > 1e-9 || opus.Cost == nil {
 		t.Errorf("per_model[0] = %+v, want merged priced opus usage", opus)
 	}
 	// The prompt (1M input) crossed gpt-5.5's 272k context tier, so this row
@@ -207,7 +198,7 @@ func TestSubagentUsageHandler(t *testing.T) {
 	gpt := res.PerModel[1]
 	if gpt.Model != "gpt-5.5-2026-04-23" || gpt.URL != gptURL || gpt.LLMCalls != 1 ||
 		gpt.InputTokens != 1_000_000 || gpt.OutputTokens != 1_000_000 ||
-		math.Abs(gpt.EstimatedUSD-55) > 1e-9 || gpt.ReportedUSD != 2 || gpt.Cost == nil ||
+		math.Abs(gpt.EstimatedUSD-55) > 1e-9 || gpt.Cost == nil ||
 		gpt.Cost.Input != 10 || gpt.Cost.Output != 45 {
 		t.Errorf("per_model[1] = %+v, want tiered gpt usage", gpt)
 	}
@@ -215,31 +206,30 @@ func TestSubagentUsageHandler(t *testing.T) {
 	if mystery.Model != "mystery-model" || mystery.URL != "https://a.example/v1" ||
 		mystery.LLMCalls != 1 || mystery.InputTokens != 100 || mystery.CacheCreationInputTokens != 200 ||
 		mystery.CacheReadInputTokens != 300 || mystery.OutputTokens != 400 ||
-		mystery.EstimatedUSD != 0 || mystery.ReportedUSD != 0.125 || mystery.Cost != nil {
-		t.Errorf("per_model[2] = %+v, want unpriced reported usage", mystery)
+		mystery.EstimatedUSD != 0 || mystery.Cost != nil {
+		t.Errorf("per_model[2] = %+v, want unpriced usage", mystery)
 	}
 	qwenTokengo, qwenNano := res.PerModel[3], res.PerModel[4]
 	if qwenTokengo.Model != "qwen/qwen3.5-397b-a17b" || qwenTokengo.URL != "https://api.tokengo.com/v1" ||
 		qwenTokengo.LLMCalls != 1 || qwenTokengo.Cost == nil || qwenTokengo.Cost.Input != 0.4 ||
-		qwenTokengo.Cost.Output != 2.65 || math.Abs(qwenTokengo.EstimatedUSD-3.05) > 1e-9 || qwenTokengo.ReportedUSD != 0.5 {
+		qwenTokengo.Cost.Output != 2.65 || math.Abs(qwenTokengo.EstimatedUSD-3.05) > 1e-9 {
 		t.Errorf("per_model[3] = %+v, want Tokengo pricing", qwenTokengo)
 	}
 	if qwenNano.Model != "qwen/qwen3.5-397b-a17b" || qwenNano.URL != "https://nano-gpt.com/api/v1" ||
 		qwenNano.LLMCalls != 1 || qwenNano.Cost == nil || qwenNano.Cost.Input != 0.45 ||
-		qwenNano.Cost.Output != 3 || math.Abs(qwenNano.EstimatedUSD-3.45) > 1e-9 || qwenNano.ReportedUSD != 0.25 {
+		qwenNano.Cost.Output != 3 || math.Abs(qwenNano.EstimatedUSD-3.45) > 1e-9 {
 		t.Errorf("per_model[4] = %+v, want Nano-GPT pricing", qwenNano)
 	}
 
 	var rowCalls int64
-	var rowEstimatedUSD, rowReportedUSD float64
+	var rowEstimatedUSD float64
 	for _, row := range res.PerModel {
 		rowCalls += row.LLMCalls
 		rowEstimatedUSD += row.EstimatedUSD
-		rowReportedUSD += row.ReportedUSD
 	}
-	if rowCalls != res.LLMCalls || math.Abs(rowEstimatedUSD-res.EstimatedUSD) > 1e-9 || math.Abs(rowReportedUSD-res.ReportedUSD) > 1e-9 {
-		t.Errorf("per_model totals = calls %d, estimated %v, reported %v; aggregate = calls %d, estimated %v, reported %v",
-			rowCalls, rowEstimatedUSD, rowReportedUSD, res.LLMCalls, res.EstimatedUSD, res.ReportedUSD)
+	if rowCalls != res.LLMCalls || math.Abs(rowEstimatedUSD-res.EstimatedUSD) > 1e-9 {
+		t.Errorf("per_model totals = calls %d, estimated %v; aggregate = calls %d, estimated %v",
+			rowCalls, rowEstimatedUSD, res.LLMCalls, res.EstimatedUSD)
 	}
 
 	// A conversation with no subagents returns an empty, non-null per_model array.
@@ -290,7 +280,7 @@ func TestSubagentUsageContextTiers(t *testing.T) {
 			ConversationID: child.ConversationID,
 			Type:           db.MessageTypeAgent,
 			UsageData: map[string]any{
-				"input_tokens": in, "output_tokens": out, "cost_usd": 0,
+				"input_tokens": in, "output_tokens": out,
 			},
 			ModelName: "claude-haiku-5-5",
 			LLMAPIURL: haikuURL,

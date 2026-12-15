@@ -49,7 +49,7 @@ func TestE2ETokenCostTiersPricesByContextTier(t *testing.T) {
 			m["usage_data"] = mustJSON(map[string]any{
 				"model": model, "url": "https://anthropic.test/v1/messages",
 				"input_tokens": input, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0,
-				"output_tokens": output, "cost_usd": 0,
+				"output_tokens": output,
 			})
 		}
 		s.serveConversation(conv.ID, body)

@@ -396,8 +396,7 @@ SELECT
   CAST(COALESCE(m.usage_data ->> 'input_tokens', 0) AS INTEGER) AS input_tokens,
   CAST(COALESCE(m.usage_data ->> 'cache_creation_input_tokens', 0) AS INTEGER) AS cache_creation_input_tokens,
   CAST(COALESCE(m.usage_data ->> 'cache_read_input_tokens', 0) AS INTEGER) AS cache_read_input_tokens,
-  CAST(COALESCE(m.usage_data ->> 'output_tokens', 0) AS INTEGER) AS output_tokens,
-  CAST(COALESCE(m.usage_data ->> 'cost_usd', 0) AS REAL) AS cost_usd
+  CAST(COALESCE(m.usage_data ->> 'output_tokens', 0) AS INTEGER) AS output_tokens
 -- CROSS JOIN keeps the small descendants set outermost. A regular JOIN lets
 -- SQLite start from every agent message, which makes this query scan the full
 -- messages table even when the conversation has no subagents.
@@ -405,12 +404,11 @@ FROM descendants d
 CROSS JOIN messages m INDEXED BY idx_messages_conv_type_seq
 WHERE m.conversation_id = d.conversation_id
   AND m.type = 'agent' AND m.usage_data IS NOT NULL
-  -- Synthetic end-of-turn markers have usage_data but no tokens or cost.
+  -- Synthetic end-of-turn markers have usage_data but no tokens.
   AND (m.usage_data ->> 'input_tokens' > 0
     OR m.usage_data ->> 'cache_creation_input_tokens' > 0
     OR m.usage_data ->> 'cache_read_input_tokens' > 0
-    OR m.usage_data ->> 'output_tokens' > 0
-    OR m.usage_data ->> 'cost_usd' > 0);
+    OR m.usage_data ->> 'output_tokens' > 0);
 
 -- name: GetSubagentOtherUsage :many
 -- Per-entry indirect LLM usage (messages.other_usage_data entries) across all
@@ -430,8 +428,7 @@ SELECT
   CAST(COALESCE(je.value ->> 'input_tokens', 0) AS INTEGER) AS input_tokens,
   CAST(COALESCE(je.value ->> 'cache_creation_input_tokens', 0) AS INTEGER) AS cache_creation_input_tokens,
   CAST(COALESCE(je.value ->> 'cache_read_input_tokens', 0) AS INTEGER) AS cache_read_input_tokens,
-  CAST(COALESCE(je.value ->> 'output_tokens', 0) AS INTEGER) AS output_tokens,
-  CAST(COALESCE(je.value ->> 'cost_usd', 0) AS REAL) AS cost_usd
+  CAST(COALESCE(je.value ->> 'output_tokens', 0) AS INTEGER) AS output_tokens
 -- Keep descendants outermost here too, before expanding each matching
 -- message's JSON. See GetSubagentUsage above.
 FROM descendants d

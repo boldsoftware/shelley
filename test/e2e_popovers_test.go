@@ -274,11 +274,11 @@ func TestE2EPopoversContextUsageSubagents(t *testing.T) {
 					"model": "review-model", "url": "https://review.test", "llm_calls": 9,
 					"input_tokens": cost * 1e5, "output_tokens": 0,
 					"cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,
-					"estimated_usd": cost, "reported_usd": 0,
-					"cost": map[string]float64{"input": 10, "output": 10, "cache_read": 10, "cache_write": 10},
+					"estimated_usd": cost,
+					"cost":          map[string]float64{"input": 10, "output": 10, "cache_read": 10, "cache_write": 10},
 				}},
-				"llm_calls": 9, "estimated_usd": cost, "reported_usd": 0,
-				"unpriced_reported_usd": 0, "unpriced_models": []any{}, "unpriced_calls": 0,
+				"llm_calls": 9, "estimated_usd": cost,
+				"unpriced_models": []any{}, "unpriced_calls": 0,
 			})
 		})
 		s.call("mark", func() string {

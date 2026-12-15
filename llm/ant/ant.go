@@ -270,11 +270,10 @@ type tool struct {
 
 // usage represents the billing and rate-limit usage.
 type usage struct {
-	InputTokens              uint64  `json:"input_tokens"`
-	CacheCreationInputTokens uint64  `json:"cache_creation_input_tokens"`
-	CacheReadInputTokens     uint64  `json:"cache_read_input_tokens"`
-	OutputTokens             uint64  `json:"output_tokens"`
-	CostUSD                  float64 `json:"cost_usd"`
+	InputTokens              uint64 `json:"input_tokens"`
+	CacheCreationInputTokens uint64 `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     uint64 `json:"cache_read_input_tokens"`
+	OutputTokens             uint64 `json:"output_tokens"`
 }
 
 func (u *usage) Add(other usage) {
@@ -282,7 +281,6 @@ func (u *usage) Add(other usage) {
 	u.CacheCreationInputTokens += other.CacheCreationInputTokens
 	u.CacheReadInputTokens += other.CacheReadInputTokens
 	u.OutputTokens += other.OutputTokens
-	u.CostUSD += other.CostUSD
 }
 
 // response represents the response from the message API.
@@ -884,7 +882,6 @@ func toLLMUsage(u usage) llm.Usage {
 		CacheCreationInputTokens: u.CacheCreationInputTokens,
 		CacheReadInputTokens:     u.CacheReadInputTokens,
 		OutputTokens:             u.OutputTokens,
-		CostUSD:                  u.CostUSD,
 	}
 }
 
@@ -1263,9 +1260,6 @@ func (s *Service) Do(ctx context.Context, ir *llm.Request) (*llm.Response, error
 				errs = errors.Join(errs, fmt.Errorf("attempt %d at %s: %w", attempts+1, time.Now().Format(time.DateTime), err))
 				continue
 			}
-			// Calculate and set the cost_usd field
-			response.Usage.CostUSD = llm.CostUSDFromResponse(resp.Header)
-
 			endTime := time.Now()
 			for _, entry := range response.InputTransformations {
 				slog.WarnContext(ctx, "anthropic_input_transformation", "provider", "anthropic",
@@ -1388,7 +1382,6 @@ func (s *Service) WarmCache(ctx context.Context, ir *llm.Request) (llm.Usage, er
 		return llm.Usage{}, fmt.Errorf("anthropic cache warm generated output: stop_reason %q, %d content blocks", out.StopReason, len(out.Content))
 	}
 	usage := toLLMUsage(out.Usage)
-	usage.CostUSD = llm.CostUSDFromResponse(resp.Header)
 	usage.Model = out.Model
 	return usage, nil
 }

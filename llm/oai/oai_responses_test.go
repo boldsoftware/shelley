@@ -506,7 +506,7 @@ func TestToLLMResponseFromResponses(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			llmResp := svc.toLLMResponseFromResponses(tt.resp, nil)
+			llmResp := svc.toLLMResponseFromResponses(tt.resp)
 
 			if llmResp.ID != tt.resp.ID {
 				t.Errorf("expected ID %s, got %s", tt.resp.ID, llmResp.ID)
@@ -563,7 +563,7 @@ func TestResponsesReasoningSummaryUnmarshal(t *testing.T) {
 		t.Fatalf("unexpected summary: %+v", rs.Summary)
 	}
 	svc := &ResponsesService{}
-	llmResp := svc.toLLMResponseFromResponses(&resp, nil)
+	llmResp := svc.toLLMResponseFromResponses(&resp)
 	var gotThinking, gotText string
 	for _, c := range llmResp.Content {
 		switch c.Type {
@@ -1654,7 +1654,6 @@ func TestShouldRetryResponsesDecodeError(t *testing.T) {
 // gpt-6-astra calls: cached_tokens and cache_write_tokens are both subsets of
 // input_tokens, and GPT-5.6+ bills writes at 1.25x input.
 func TestToLLMUsageFromResponses(t *testing.T) {
-	svc := &ResponsesService{}
 	tests := []struct {
 		name                        string
 		details                     openAIInputTokensDetails
@@ -1666,7 +1665,7 @@ func TestToLLMUsageFromResponses(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := svc.toLLMUsageFromResponses(responsesUsage{InputTokens: 3761, InputTokensDetails: tt.details, OutputTokens: 6}, nil)
+			got := toLLMUsageFromResponses(responsesUsage{InputTokens: 3761, InputTokensDetails: tt.details, OutputTokens: 6})
 			if got.InputTokens != tt.wantIn || got.CacheCreationInputTokens != tt.wantWrite || got.CacheReadInputTokens != tt.wantRead || got.OutputTokens != 6 {
 				t.Errorf("usage = %+v, want in=%d write=%d read=%d out=6", got, tt.wantIn, tt.wantWrite, tt.wantRead)
 			}
@@ -1962,7 +1961,7 @@ func TestResponsesCustomGrammarToolWireFormat(t *testing.T) {
 
 func TestResponsesCustomToolCallConversion(t *testing.T) {
 	service := &ResponsesService{}
-	response := service.toLLMResponseFromResponses(&responsesResponse{Output: []responsesOutputItem{{Type: "custom_tool_call", CallID: "call_1", Name: "apply_patch", Input: "*** Begin Patch\n*** End Patch"}}}, nil)
+	response := service.toLLMResponseFromResponses(&responsesResponse{Output: []responsesOutputItem{{Type: "custom_tool_call", CallID: "call_1", Name: "apply_patch", Input: "*** Begin Patch\n*** End Patch"}}})
 	if len(response.Content) != 1 || response.Content[0].ToolName != "apply_patch" {
 		t.Fatalf("content = %+v", response.Content)
 	}
@@ -1981,7 +1980,7 @@ func TestResponsesFunctionCallMalformedArguments(t *testing.T) {
 	response := service.toLLMResponseFromResponses(&responsesResponse{Output: []responsesOutputItem{
 		{Type: "function_call", CallID: "call_1", Name: "bash", Arguments: ""},
 		{Type: "function_call", CallID: "call_2", Name: "bash", Arguments: `{"command": "ls`},
-	}}, nil)
+	}})
 	if len(response.Content) != 2 || string(response.Content[0].ToolInput) != `{}` || string(response.Content[1].ToolInput) != `"{\"command\": \"ls"` {
 		t.Fatalf("content = %+v", response.Content)
 	}
@@ -1998,7 +1997,7 @@ func TestResponsesWebSearchQueryConversion(t *testing.T) {
 	} {
 		response := service.toLLMResponseFromResponses(&responsesResponse{Output: []responsesOutputItem{{
 			ID: "ws_1", Type: "web_search_call", Action: action,
-		}}}, nil)
+		}}})
 		if len(response.Content) != 1 {
 			t.Fatalf("content = %+v", response.Content)
 		}
@@ -2014,7 +2013,7 @@ func TestResponsesWebSearchSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content := (&ResponsesService{}).toLLMResponseFromResponses(&resp, nil).Content
+	content := (&ResponsesService{}).toLLMResponseFromResponses(&resp).Content
 	if len(content) != 2 || content[1].Type != llm.ContentTypeWebSearchToolResult || content[1].ToolUseID != "ws_1" {
 		t.Fatalf("content = %+v", content)
 	}
@@ -2038,7 +2037,7 @@ func TestResponsesWebSearchOpenPageFromStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := (&ResponsesService{}).toLLMResponseFromResponses(resp, nil)
+	result := (&ResponsesService{}).toLLMResponseFromResponses(resp)
 	if len(result.Content) != 1 {
 		t.Fatalf("content = %+v", result.Content)
 	}

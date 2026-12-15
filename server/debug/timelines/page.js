@@ -57,7 +57,6 @@
         cache_read_input_tokens: count(u, 'cache_read_input_tokens'),
         cache_creation_input_tokens: count(u, 'cache_creation_input_tokens'),
         output_tokens: count(u, 'output_tokens'),
-        cost_usd: u.cost_usd || 0,
       };
       const tokens = usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens + usage.output_tokens;
       const model = u.model || m.model_name, start = u.start_time || null, end = u.end_time || null;

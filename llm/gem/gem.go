@@ -681,7 +681,6 @@ func (s *Service) Do(ctx context.Context, ir *llm.Request) (*llm.Response, error
 		return nil, err
 	}
 	response.Model = s.Model
-	response.Usage.CostUSD = llm.CostUSDFromResponse(gemRes.Header())
 	response.StartTime = &startTime
 	response.EndTime = &endTime
 	response.URL = cmp.Or(s.URL, gemini.DefaultEndpoint)

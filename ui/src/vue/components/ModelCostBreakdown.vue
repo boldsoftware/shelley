@@ -11,14 +11,7 @@
             v-if="model[scope]!.priced || model[scope]!.knownUsd > 0"
             class="token-cost-legend-cost"
           >
-            {{ formatUsd(model[scope]!.knownUsd)
-            }}<template v-if="model[scope]!.reportedUsd > 0">
-              {{
-                model[scope]!.reportedUsd === model[scope]!.knownUsd
-                  ? " reported"
-                  : " incl. reported"
-              }}</template
-            >
+            {{ formatUsd(model[scope]!.knownUsd) }}
           </span>
           <span v-else class="token-cost-legend-unit">no pricing</span>
         </template>

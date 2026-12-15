@@ -49,9 +49,7 @@ func TestGenerateContentSSE(t *testing.T) {
 		if req.Header.Get("Accept") != "text/event-stream" || req.Header.Get("x-goog-api-key") != "secret" {
 			t.Errorf("unexpected request headers: %v", req.Header)
 		}
-		response, err := transport.RoundTrip(req)
-		response.Header.Set("Exedev-Gateway-Cost", "0.001")
-		return response, err
+		return transport.RoundTrip(req)
 	})
 	response, err := model.GenerateContent(t.Context(), &Request{})
 	if err != nil {
@@ -78,9 +76,6 @@ func TestGenerateContentSSE(t *testing.T) {
 		PromptTokenCount: 12, CachedContentTokenCount: 2, CandidatesTokenCount: 4, ThoughtsTokenCount: 3,
 	}); !reflect.DeepEqual(got, want) {
 		t.Errorf("usage = %#v, want final snapshot %#v", got, want)
-	}
-	if response.Header().Get("Exedev-Gateway-Cost") != "0.001" {
-		t.Error("lost response cost header")
 	}
 }
 

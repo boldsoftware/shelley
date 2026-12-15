@@ -571,7 +571,7 @@ func (u *usageLLMService) Do(ctx context.Context, req *llm.Request) (*llm.Respon
 	return &llm.Response{
 		Content: []llm.Content{{Type: llm.ContentTypeText, Text: "my-generated-slug"}},
 		Model:   "slug-model-v1",
-		Usage:   llm.Usage{InputTokens: 25, OutputTokens: 5, CostUSD: 0.0002},
+		Usage:   llm.Usage{InputTokens: 25, OutputTokens: 5},
 	}, nil
 }
 

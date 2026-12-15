@@ -144,17 +144,11 @@ type Usage struct {
 
 // Response is the assembled result of a streaming Interactions API call.
 type Response struct {
-	ID      string      `json:"id,omitempty"`
-	Model   string      `json:"model,omitempty"`
-	Status  string      `json:"status,omitempty"`
-	Outputs []Step      `json:"outputs,omitempty"`
-	Usage   *Usage      `json:"usage,omitempty"`
-	headers http.Header // captured HTTP response headers
-}
-
-// Header returns the HTTP response headers.
-func (r *Response) Header() http.Header {
-	return r.headers
+	ID      string `json:"id,omitempty"`
+	Model   string `json:"model,omitempty"`
+	Status  string `json:"status,omitempty"`
+	Outputs []Step `json:"outputs,omitempty"`
+	Usage   *Usage `json:"usage,omitempty"`
 }
 
 // APIError is returned by Create when the server responds with a non-200 status.
@@ -211,7 +205,6 @@ func (c Client) Create(ctx context.Context, req *Request) (*Response, error) {
 	if err != nil {
 		return nil, fmt.Errorf("Interactions: %w", err)
 	}
-	res.headers = httpResp.Header
 	return res, nil
 }
 

@@ -128,7 +128,7 @@ func TestGeminiCompletionStatus(t *testing.T) {
 				URL:    "https://test.googleapis.com",
 				HTTPC: &http.Client{Transport: &mockRoundTripper{response: &http.Response{
 					StatusCode: http.StatusOK,
-					Header:     http.Header{"Content-Type": {"text/event-stream"}, "Exedev-Gateway-Cost": {"0.0005"}},
+					Header:     http.Header{"Content-Type": {"text/event-stream"}},
 					Body:       io.NopCloser(strings.NewReader(geminiSSE(body))),
 				}}},
 			}
@@ -151,7 +151,7 @@ func TestGeminiCompletionStatus(t *testing.T) {
 				t.Errorf("stop reason = %v, want %v", response.StopReason, tt.wantStop)
 			}
 			if got, want := response.Usage, (llm.Usage{
-				InputTokens: 43, CacheReadInputTokens: 80, OutputTokens: 13, CostUSD: 0.0005,
+				InputTokens: 43, CacheReadInputTokens: 80, OutputTokens: 13,
 			}); got != want {
 				t.Errorf("usage = %#v, want %#v", got, want)
 			}

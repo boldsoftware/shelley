@@ -28,7 +28,6 @@ func TestGeminiDoStreamsBeforeEOF(t *testing.T) {
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Exedev-Gateway-Cost", "0.001")
 		fmt.Fprint(w, ": keepalive\n\n"+geminiSSE(
 			`{"candidates":[{"content":{"role":"model","parts":[{"text":"Let","thought":true}]}}]}`,
 			`{"candidates":[{"content":{"parts":[{"text":" me think","thought":true}]}}]}`,
@@ -106,8 +105,8 @@ func TestGeminiDoStreamsBeforeEOF(t *testing.T) {
 	if progress != 6 {
 		t.Errorf("progress reports = %d, want 6 model events (not comments)", progress)
 	}
-	if got.response.Usage != (llm.Usage{InputTokens: 6, CacheReadInputTokens: 4, OutputTokens: 5, CostUSD: 0.001}) {
-		t.Errorf("lost reported usage or header cost: %#v", got.response.Usage)
+	if got.response.Usage != (llm.Usage{InputTokens: 6, CacheReadInputTokens: 4, OutputTokens: 5}) {
+		t.Errorf("lost reported usage: %#v", got.response.Usage)
 	}
 	replay, err := service.buildGeminiRequest(&llm.Request{Messages: []llm.Message{got.response.ToMessage()}})
 	if err != nil {

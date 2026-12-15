@@ -911,15 +911,12 @@ func TestFromLLMTool(t *testing.T) {
 }
 
 func TestToLLMUsage(t *testing.T) {
-	// Create a service instance
-	service := &Service{}
-
 	// Test usage conversion
 	openaiUsage := openai.Usage{
 		PromptTokens:     100,
 		CompletionTokens: 50,
 	}
-	usage := service.toLLMUsage(chatCompletionUsageFromOpenAI(openaiUsage), nil)
+	usage := toLLMUsage(chatCompletionUsageFromOpenAI(openaiUsage))
 	if usage.InputTokens != 100 {
 		t.Errorf("toLLMUsage().InputTokens = %d, expected 100", usage.InputTokens)
 	}
@@ -938,7 +935,7 @@ func TestToLLMUsage(t *testing.T) {
 			CachedTokens: 25,
 		},
 	}
-	usage = service.toLLMUsage(chatCompletionUsageFromOpenAI(openaiUsageWithDetails), nil)
+	usage = toLLMUsage(chatCompletionUsageFromOpenAI(openaiUsageWithDetails))
 	// InputTokens should be non-cached portion: 100 - 25 = 75
 	if usage.InputTokens != 75 {
 		t.Errorf("toLLMUsage().InputTokens = %d, expected 75", usage.InputTokens)
@@ -1409,7 +1406,6 @@ func TestServiceDoStreamsFireworks(t *testing.T) {
 			t.Fatalf("decode req: %v", err)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Exedev-Gateway-Cost", "0.001234")
 		events := []string{
 			`{"id":"chatcmpl-fw","model":"accounts/fireworks/models/test","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"think "},"finish_reason":""}]}`,
 			`{"id":"chatcmpl-fw","model":"accounts/fireworks/models/test","choices":[{"index":0,"delta":{"reasoning_content":"more","content":"hello "},"finish_reason":""}]}`,
@@ -1460,9 +1456,6 @@ func TestServiceDoStreamsFireworks(t *testing.T) {
 	}
 	if resp.StopReason != llm.StopReasonToolUse || resp.Usage.InputTokens != 10 || resp.Usage.OutputTokens != 20 {
 		t.Fatalf("response metadata = stop %q usage %+v", resp.StopReason, resp.Usage)
-	}
-	if resp.Usage.CostUSD != 0.001234 {
-		t.Fatalf("cost = %f, want gateway header cost", resp.Usage.CostUSD)
 	}
 	if len(resp.Content) != 4 {
 		t.Fatalf("content = %#v, want thinking, text, and two tool calls", resp.Content)

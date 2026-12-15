@@ -644,7 +644,6 @@ func (s *InteractionsService) Do(ctx context.Context, ir *llm.Request) (*llm.Res
 		return nil, err
 	}
 	response.Model = s.Model
-	response.Usage.CostUSD = llm.CostUSDFromResponse(interRes.Header())
 	response.StartTime = &startTime
 	response.EndTime = &endTime
 	response.URL = cmp.Or(s.URL, interactions.DefaultEndpoint)

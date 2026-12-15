@@ -75,7 +75,6 @@ func (g *loremGen) usage(i int, endOfTurn bool) llm.Usage {
 		CacheCreationInputTokens: uint64(2000 + i*11%6000),
 		CacheReadInputTokens:     uint64(i * 137 % 40000),
 		OutputTokens:             out,
-		CostUSD:                  float64(base+out) / 1e6 * 3.0,
 		Model:                    g.model,
 		URL:                      "https://api.anthropic.com/v1/messages",
 		StartTime:                &start,

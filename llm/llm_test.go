@@ -3,7 +3,6 @@ package llm
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"reflect"
 	"strings"
 	"testing"
@@ -140,7 +139,6 @@ func TestUsageAdd(t *testing.T) {
 		CacheCreationInputTokens: 50,
 		CacheReadInputTokens:     25,
 		OutputTokens:             200,
-		CostUSD:                  0.01,
 	}
 
 	u2 := Usage{
@@ -148,17 +146,15 @@ func TestUsageAdd(t *testing.T) {
 		CacheCreationInputTokens: 75,
 		CacheReadInputTokens:     30,
 		OutputTokens:             100,
-		CostUSD:                  0.02,
 	}
 
 	u1.Add(u2)
 
 	expected := Usage{
-		InputTokens:              250,  // 100 + 150
-		CacheCreationInputTokens: 125,  // 50 + 75
-		CacheReadInputTokens:     55,   // 25 + 30
-		OutputTokens:             300,  // 200 + 100
-		CostUSD:                  0.03, // 0.01 + 0.02
+		InputTokens:              250, // 100 + 150
+		CacheCreationInputTokens: 125, // 50 + 75
+		CacheReadInputTokens:     55,  // 25 + 30
+		OutputTokens:             300, // 200 + 100
 	}
 
 	if u1 != expected {
@@ -236,55 +232,6 @@ func TestResponseToMessage(t *testing.T) {
 
 			if !reflect.DeepEqual(message.Origin, tt.wantOrigin) {
 				t.Errorf("ToMessage().Origin = %+v, want %+v", message.Origin, tt.wantOrigin)
-			}
-		})
-	}
-}
-
-func TestCostUSDFromResponse(t *testing.T) {
-	tests := []struct {
-		name     string
-		headers  map[string]string
-		wantCost float64
-	}{
-		{
-			name: "valid cost header",
-			headers: map[string]string{
-				"Exedev-Gateway-Cost": "0.050000",
-			},
-			wantCost: 0.05,
-		},
-		{
-			name: "invalid cost header",
-			headers: map[string]string{
-				"Exedev-Gateway-Cost": "invalid",
-			},
-			wantCost: 0,
-		},
-		{
-			name:     "missing cost header",
-			headers:  map[string]string{},
-			wantCost: 0,
-		},
-		{
-			name: "empty cost header",
-			headers: map[string]string{
-				"Exedev-Gateway-Cost": "",
-			},
-			wantCost: 0,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			headers := make(http.Header)
-			for k, v := range tt.headers {
-				headers.Set(k, v)
-			}
-
-			cost := CostUSDFromResponse(headers)
-			if cost != tt.wantCost {
-				t.Errorf("CostUSDFromResponse() = %f, want %f", cost, tt.wantCost)
 			}
 		})
 	}

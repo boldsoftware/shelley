@@ -190,18 +190,11 @@
           <div v-if="stack.weighted && fetchFailed" class="token-cost-graph-note">
             Pricing lookup failed for some models.
           </div>
-          <div v-if="stack.weighted && stack.reportedCostUsd > 0" class="token-cost-graph-note">
-            Provider-reported direct cost: {{ formatUsd(stack.reportedCostUsd) }}.
-          </div>
           <div v-if="!stack.weighted" class="token-cost-graph-note">
             <template v-if="fetchFailed">
               Pricing lookup failed — showing raw token counts.
             </template>
-            <template v-else
-              >Raw token counts — no pricing known.<template v-if="stack.reportedCostUsd > 0">
-                Provider-reported {{ formatUsd(stack.reportedCostUsd) }}.</template
-              ></template
-            >
+            <template v-else>Raw token counts — no pricing known.</template>
           </div>
         </template>
       </template>
@@ -249,9 +242,9 @@
           </td>
           <td v-if="hasSubagents" data-testid="subagent-cost-row">
             <span
-              v-if="subagentKnownUsd > 0 || subagentUsage?.unpriced_calls === 0"
+              v-if="costSummary.subagentUsd > 0 || subagentUsage?.unpriced_calls === 0"
               class="token-cost-legend-cost"
-              >{{ formatUsd(subagentKnownUsd) }}</span
+              >{{ formatUsd(costSummary.subagentUsd) }}</span
             >
             <span v-else class="token-cost-legend-unit">no pricing</span>
           </td>
@@ -269,9 +262,9 @@
           <th scope="row"><span class="token-cost-model-name">Other (indirect)</span></th>
           <td>
             <span
-              v-if="otherKnownUsd > 0 || otherBreakdown.totals.unpricedCalls === 0"
+              v-if="costSummary.otherUsd > 0 || otherBreakdown.totals.unpricedCalls === 0"
               class="token-cost-legend-cost"
-              >{{ formatUsd(otherKnownUsd) }}</span
+              >{{ formatUsd(costSummary.otherUsd) }}</span
             >
             <span v-else class="token-cost-legend-unit">no pricing</span>
           </td>
@@ -287,8 +280,8 @@
               <span class="token-cost-legend-unit"
                 >{{ p.llmCalls }} {{ p.llmCalls === 1 ? "call" : "calls" }}</span
               >
-              <span v-if="otherPurposeKnownUsd(p) > 0 || p.priced" class="token-cost-legend-cost">{{
-                formatUsd(otherPurposeKnownUsd(p))
+              <span v-if="p.estimatedUsd > 0 || p.priced" class="token-cost-legend-cost">{{
+                formatUsd(p.estimatedUsd)
               }}</span>
               <span v-else class="token-cost-empty">no pricing</span>
             </div>
@@ -308,8 +301,8 @@
       class="token-cost-graph-note token-cost-graph-warning"
     >
       {{ confirmedUnpricedCalls }}
-      {{ confirmedUnpricedCalls === 1 ? "call has" : "calls have" }} no model pricing; provider
-      reports are included when available, but the total may be incomplete.
+      {{ confirmedUnpricedCalls === 1 ? "call has" : "calls have" }} no model pricing; the total may
+      be incomplete.
     </div>
     <div
       v-if="!loading && subagentFetchFailed"
@@ -600,11 +593,6 @@ onBeforeUnmount(() => {
   cancelSubagentUsage();
 });
 
-const subagentKnownUsd = computed(() => {
-  const sub = subagentUsage.value;
-  return sub ? sub.estimated_usd + sub.unpriced_reported_usd : 0;
-});
-
 const hasSubagents = computed(() => (subagentUsage.value?.llm_calls ?? 0) > 0);
 
 // Pricing travels with each (model, endpoint) aggregate so its token costs
@@ -614,7 +602,6 @@ const subagentModels = computed<ModelUsage[]>(() =>
     model: row.model || "unknown model",
     priced: row.cost !== null,
     totalCost: row.estimated_usd,
-    reportedUsd: row.reported_usd,
     rows: TOKEN_BANDS.map((band) => ({
       band,
       tokens: row[band.key],
@@ -635,15 +622,6 @@ const otherBreakdown = computed<OtherUsageBreakdown | null>(() => {
   return buildOtherUsageBreakdown(rows, costs.value);
 });
 
-const otherKnownUsd = computed(() => {
-  const totals = otherBreakdown.value?.totals;
-  return totals ? totals.estimatedUsd + totals.reportedUnpricedUsd : 0;
-});
-
-function otherPurposeKnownUsd(purpose: OtherPurposeUsage): number {
-  return purpose.estimatedUsd + purpose.reportedUnpricedUsd;
-}
-
 const costSummary = computed(() => {
   const s = stack.value;
   const other = otherBreakdown.value?.totals;
@@ -651,23 +629,17 @@ const costSummary = computed(() => {
   const conversationUnpricedCalls = s
     ? props.entries.filter((entry) => !entry.model || !costs.value[entry.model]).length
     : 0;
-  const conversationUnpricedReportedUsd = s
-    ? s.perModel.filter((model) => !model.priced).reduce((sum, model) => sum + model.reportedUsd, 0)
-    : 0;
-  const conversationEstimatedUsd = s?.weighted ? s.maxY : 0;
-  return buildCostSummary(conversationEstimatedUsd + conversationUnpricedReportedUsd, {
+  return buildCostSummary(s?.weighted ? s.maxY : 0, {
     conversationUnpricedCalls,
     other: other
       ? {
           estimatedUsd: other.estimatedUsd,
-          reportedUnpricedUsd: other.reportedUnpricedUsd,
           unpricedCalls: other.unpricedCalls,
         }
       : undefined,
     subagents: subagents
       ? {
           estimatedUsd: subagents.estimated_usd,
-          reportedUnpricedUsd: subagents.unpriced_reported_usd,
           unpricedCalls: subagents.unpriced_calls,
         }
       : undefined,
@@ -1193,13 +1165,9 @@ const hoverText = computed(() => {
   const e = props.entries[i];
   const top = s.segments.length - 1;
   // A call to an unpriced model adds nothing to a dollar graph, but it is
-  // not free: say so, with the provider's own figure when there is one.
+  // not free: say so.
   const cost =
-    s.weighted && !(e.model && costs.value[e.model])
-      ? e.cost_usd > 0
-        ? `${formatUsd(e.cost_usd)} reported`
-        : "unpriced"
-      : amount(s.deltaLayers[top][i]);
+    s.weighted && !(e.model && costs.value[e.model]) ? "unpriced" : amount(s.deltaLayers[top][i]);
   const point = props.panes.includes("context") ? legendPoint.value : null;
   return readoutHeader(i + 1, {
     time: e.timestamp,
@@ -1267,7 +1235,7 @@ const sizerViews = computed<ReadoutView[]>(() => {
   const big = s.weighted ? "$99,999" : "999.9M tok";
   const text = readoutHeader(99_999, {
     time: new Date(2026, 8, 30, 12, 59).getTime(),
-    cost: s.weighted ? "$0.0000 reported" : big,
+    cost: s.weighted ? "unpriced" : big,
     cumulative: big,
     context: props.panes.includes("context") ? "999k" : undefined,
   });

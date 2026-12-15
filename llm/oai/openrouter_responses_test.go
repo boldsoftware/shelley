@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"reflect"
 	"strings"
@@ -76,7 +75,7 @@ func TestOpenRouterResponsesProxyOutputBudget(t *testing.T) {
 					if req.MaxOutputTokens != budget {
 						t.Errorf("max_output_tokens = %d, want %d", req.MaxOutputTokens, budget)
 					}
-					return openRouterHTTPResponse(t, openRouterResponse("completed", "", []any{openRouterText("hi")}, 1, 1, 0), false, nil), nil
+					return openRouterHTTPResponse(t, openRouterResponse("completed", "", []any{openRouterText("hi")}, 1, 1), false, nil), nil
 				})},
 			}
 			if _, err := service.Do(t.Context(), &llm.Request{Messages: []llm.Message{llm.UserStringMessage("hi")}}); err != nil {
@@ -109,10 +108,10 @@ func openRouterText(text string) map[string]any {
 	}
 }
 
-func openRouterResponse(status, reason string, output []any, input, generated int, cost float64) map[string]any {
+func openRouterResponse(status, reason string, output []any, input, generated int) map[string]any {
 	resp := map[string]any{
 		"id": "response", "status": status, "model": openRouterResponsesModel, "output": output,
-		"usage": map[string]any{"input_tokens": input, "output_tokens": generated, "cost": cost},
+		"usage": map[string]any{"input_tokens": input, "output_tokens": generated},
 	}
 	if reason != "" {
 		resp["incomplete_details"] = map[string]any{"reason": reason}
@@ -242,9 +241,9 @@ func TestOpenRouterResponsesReasoningStorageAndReplay(t *testing.T) {
 						}
 						return openRouterHTTPResponse(t, openRouterResponse("completed", "", []any{
 							reasoning, openRouterText("visible answer"),
-						}, 12, 3, .25), sse, streamed)
+						}, 12, 3), sse, streamed)
 					}
-					return openRouterHTTPResponse(t, openRouterResponse("completed", "", []any{openRouterText("ok")}, 1, 1, 0), false, nil)
+					return openRouterHTTPResponse(t, openRouterResponse("completed", "", []any{openRouterText("ok")}, 1, 1), false, nil)
 				})
 				resp, err := svc.Do(t.Context(), openRouterUserRequest())
 				if err != nil {
@@ -340,7 +339,7 @@ func TestOpenRouterResponsesContinuationBudgetAndUsage(t *testing.T) {
 					}
 					response := openRouterResponse(status, reason, []any{
 						checkpoint, openRouterText([]string{"one ", "two ", "three"}[call-1]),
-					}, []int{100, 102, 104}[call-1], []int{3, 2, 4}[call-1], []float64{.125, .25, .5}[call-1])
+					}, []int{100, 102, 104}[call-1], []int{3, 2, 4}[call-1])
 					response["usage"].(map[string]any)["input_tokens_details"] = map[string]any{"cached_tokens": 20 + call - 1}
 					return openRouterHTTPResponse(t, response, sse, streamed)
 				})
@@ -404,7 +403,7 @@ func TestOpenRouterResponsesContinuationBudgetAndUsage(t *testing.T) {
 					t.Errorf("streamed text = %q, want %q", streamedText.String(), text.String())
 				}
 				if resp.Usage.InputTokens != 243 || resp.Usage.CacheReadInputTokens != 63 || resp.Usage.TotalInputTokens() != 306 ||
-					resp.Usage.OutputTokens != 9 || math.Abs(resp.Usage.CostUSD-.875) > 1e-9 {
+					resp.Usage.OutputTokens != 9 {
 					t.Errorf("summed usage = %+v", resp.Usage)
 				}
 				if resp.Usage.ContextWindowTokens != 109 || resp.Usage.ContextWindowUsed() != 109 {
@@ -459,7 +458,7 @@ func TestOpenRouterResponsesDoesNotResumeWithoutEligibleCheckpoint(t *testing.T)
 					}
 					return openRouterHTTPResponse(t, openRouterResponse(tt.status, tt.reason, []any{
 						checkpoint, openRouterText("partial answer"),
-					}, 20, tt.output, .1), sse, nil)
+					}, 20, tt.output), sse, nil)
 				})
 				svc.MaxTokens = 10
 				svc.ReasoningReplay = tt.replay
@@ -483,7 +482,7 @@ func TestOpenRouterResponsesContinuationRejectsRepeatedToken(t *testing.T) {
 		}
 		return openRouterHTTPResponse(t, openRouterResponse("incomplete", "max_output_tokens", []any{
 			openRouterReasoning("gemini-continuation", "unchanged-token"),
-		}, 20, 1, .1), false, nil)
+		}, 20, 1), false, nil)
 	})
 	// Positive output usage is not progress if the opaque checkpoint repeats.
 	if _, err := svc.Do(t.Context(), openRouterUserRequest()); err == nil || !strings.Contains(err.Error(), "repeated") {
@@ -510,14 +509,14 @@ func TestOpenRouterResponsesContinuationStopsAtCumulativeBudget(t *testing.T) {
 					return openRouterHTTPResponse(t, openRouterResponse("incomplete", "max_output_tokens", []any{
 						openRouterReasoning("gemini-continuation", "earlier-checkpoint"),
 						openRouterReasoning("gemini-continuation", "latest-checkpoint"),
-					}, 20, 6, .1), sse, nil)
+					}, 20, 6), sse, nil)
 				}
 				if len(req.Input) != 2 || req.Input[1]["encrypted_content"] != "latest-checkpoint" {
 					t.Fatalf("continuation must use only the latest checkpoint: %+v", req.Input)
 				}
 				return openRouterHTTPResponse(t, openRouterResponse("incomplete", "max_output_tokens", []any{
 					openRouterReasoning("gemini-continuation", "spent-checkpoint"), openRouterText("finished budget"),
-				}, 25, 4, .2), sse, nil)
+				}, 25, 4), sse, nil)
 			})
 			svc.MaxTokens = 10
 			response, err := svc.Do(t.Context(), openRouterUserRequest())
@@ -554,7 +553,7 @@ func TestOpenRouterResponsesContinuationKeepsOnlyFinalToolCall(t *testing.T) {
 				return openRouterHTTPResponse(t, openRouterResponse(status, reason, []any{
 					openRouterReasoning("gemini-continuation", fmt.Sprintf("token-%d", call)),
 					map[string]any{"type": "function_call", "id": "fc_item", "call_id": "call_X", "name": "inspect", "arguments": arguments},
-				}, 20, 2, .1), sse, nil)
+				}, 20, 2), sse, nil)
 			})
 			resp, err := svc.Do(t.Context(), openRouterUserRequest())
 			if err != nil {
@@ -597,7 +596,7 @@ func TestOpenRouterResponsesGeminiFormatCannotReplayToNativeProviders(t *testing
 							t.Fatal(err)
 						}
 						input = req.Input
-						return openRouterHTTPResponse(t, openRouterResponse("completed", "", []any{openRouterText("ok")}, 1, 1, 0), false, nil), nil
+						return openRouterHTTPResponse(t, openRouterResponse("completed", "", []any{openRouterText("ok")}, 1, 1), false, nil), nil
 					})},
 				}
 				// Legacy stored messages have no origin. The Gemini format is
@@ -653,7 +652,7 @@ func TestOpenRouterResponsesContinuationCancellation(t *testing.T) {
 				calls = call
 				response := openRouterHTTPResponse(t, openRouterResponse("incomplete", "max_output_tokens", []any{
 					openRouterReasoning("gemini-continuation", "next-state"),
-				}, 20, 1, .1), false, nil)
+				}, 20, 1), false, nil)
 				if betweenHops {
 					response.Body = openRouterCancelBody{ReadCloser: response.Body, cancel: cancel}
 				}

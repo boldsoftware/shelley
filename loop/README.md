@@ -9,7 +9,7 @@ handling LLM interactions, tool execution, and message recording.
 - **Predictable Testing**: Works with the `predictable.Service` fixture for deterministic testing
 - **Tool Execution**: Automatically executes tools called by the LLM
 - **Message Recording**: Records all conversation messages via a configurable function
-- **Usage Tracking**: Tracks token usage and costs across all LLM calls
+- **Usage Tracking**: Tracks token usage across all LLM calls
 - **Context Cancellation**: Gracefully handles context cancellation
 - **Thread Safety**: All methods are safe for concurrent use
 

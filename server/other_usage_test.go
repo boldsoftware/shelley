@@ -28,7 +28,7 @@ func TestSubagentUsageIncludesOtherUsage(t *testing.T) {
 		ConversationID: child.ConversationID,
 		Type:           db.MessageTypeAgent,
 		UsageData: map[string]any{
-			"input_tokens": 1_000_000, "output_tokens": 1_000_000, "cost_usd": 1.25,
+			"input_tokens": 1_000_000, "output_tokens": 1_000_000,
 		},
 		ModelName: "claude-opus-4-6",
 		LLMAPIURL: "https://llm.int.exe.xyz/v1/messages",
@@ -43,7 +43,7 @@ func TestSubagentUsageIncludesOtherUsage(t *testing.T) {
 		LLMData:        llm.Message{Role: llm.MessageRoleUser},
 		OtherUsageData: []llm.PurposedUsage{{
 			Purpose: "keyword_search",
-			Usage:   llm.Usage{InputTokens: 1_000_000, CostUSD: 0.75, Model: "claude-opus-4-6", URL: "https://llm.int.exe.xyz/v1/messages"},
+			Usage:   llm.Usage{InputTokens: 1_000_000, Model: "claude-opus-4-6", URL: "https://llm.int.exe.xyz/v1/messages"},
 		}},
 	}); err != nil {
 		t.Fatal(err)
@@ -55,7 +55,7 @@ func TestSubagentUsageIncludesOtherUsage(t *testing.T) {
 		LLMData:        llm.Message{Role: llm.MessageRoleUser},
 		OtherUsageData: []llm.PurposedUsage{{
 			Purpose: "compaction",
-			Usage:   llm.Usage{InputTokens: 999, CostUSD: 9, Model: "claude-opus-4-6", URL: "https://llm.int.exe.xyz/v1/messages"},
+			Usage:   llm.Usage{InputTokens: 999, Model: "claude-opus-4-6", URL: "https://llm.int.exe.xyz/v1/messages"},
 		}},
 	}); err != nil {
 		t.Fatal(err)
@@ -70,7 +70,6 @@ func TestSubagentUsageIncludesOtherUsage(t *testing.T) {
 	var res struct {
 		LLMCalls      int64   `json:"llm_calls"`
 		EstimatedUsd  float64 `json:"estimated_usd"`
-		ReportedUsd   float64 `json:"reported_usd"`
 		UnpricedCalls int64   `json:"unpriced_calls"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
@@ -81,9 +80,6 @@ func TestSubagentUsageIncludesOtherUsage(t *testing.T) {
 	}
 	if res.EstimatedUsd < 34.99 || res.EstimatedUsd > 35.01 {
 		t.Errorf("estimated_usd = %v, want ~35", res.EstimatedUsd)
-	}
-	if res.ReportedUsd != 2.0 {
-		t.Errorf("reported_usd = %v, want 2.0", res.ReportedUsd)
 	}
 	if res.UnpricedCalls != 0 {
 		t.Errorf("unpriced_calls = %d, want 0", res.UnpricedCalls)

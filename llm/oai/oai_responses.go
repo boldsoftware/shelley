@@ -273,7 +273,6 @@ type responsesUsage struct {
 	OutputTokens        int                           `json:"output_tokens"`
 	OutputTokensDetails *responsesOutputTokensDetails `json:"output_tokens_details,omitempty"`
 	TotalTokens         int                           `json:"total_tokens"`
-	Cost                float64                       `json:"cost,omitempty"` // OpenRouter billed cost
 }
 
 type responsesOutputTokensDetails struct {
@@ -570,14 +569,14 @@ func responsesInstructionsFromLLMSystem(systemContent []llm.SystemContent) strin
 }
 
 // toLLMResponseFromResponses converts Responses API response to llm.Response
-func (s *ResponsesService) toLLMResponseFromResponses(resp *responsesResponse, headers http.Header) *llm.Response {
+func (s *ResponsesService) toLLMResponseFromResponses(resp *responsesResponse) *llm.Response {
 	if len(resp.Output) == 0 {
 		return &llm.Response{
 			ID:         resp.ID,
 			Model:      resp.Model,
 			Role:       llm.MessageRoleAssistant,
 			StopReason: responsesStopReason(resp, llm.StopReasonStopSequence),
-			Usage:      s.toLLMUsageFromResponses(resp.Usage, headers),
+			Usage:      toLLMUsageFromResponses(resp.Usage),
 		}
 	}
 
@@ -690,7 +689,7 @@ func (s *ResponsesService) toLLMResponseFromResponses(resp *responsesResponse, h
 		Role:       llm.MessageRoleAssistant,
 		Content:    contents,
 		StopReason: stopReason,
-		Usage:      s.toLLMUsageFromResponses(resp.Usage, headers),
+		Usage:      toLLMUsageFromResponses(resp.Usage),
 	}
 }
 
@@ -708,13 +707,9 @@ func responsesStopReason(resp *responsesResponse, stopReason llm.StopReason) llm
 }
 
 // toLLMUsageFromResponses converts Responses API usage to llm.Usage.
-func (s *ResponsesService) toLLMUsageFromResponses(usage responsesUsage, headers http.Header) llm.Usage {
+func toLLMUsageFromResponses(usage responsesUsage) llm.Usage {
 	u := splitOpenAIInputUsage(usage.InputTokens, usage.InputTokensDetails)
 	u.OutputTokens = uint64(usage.OutputTokens)
-	u.CostUSD = llm.CostUSDFromResponse(headers)
-	if headers.Get("Exedev-Gateway-Cost") == "" {
-		u.CostUSD = usage.Cost
-	}
 	return u
 }
 
@@ -1174,7 +1169,7 @@ func (s *ResponsesService) doResponses(ctx context.Context, ir *llm.Request, req
 			}
 		}
 
-		result := s.toLLMResponseFromResponses(&resp, httpResp.Header)
+		result := s.toLLMResponseFromResponses(&resp)
 		result.URL = fullURL
 		result.Origin = &origin
 		endTime := time.Now()
@@ -1261,7 +1256,7 @@ func (s *ResponsesService) WarmCache(ctx context.Context, ir *llm.Request) (llm.
 	if len(resp.Output) > 0 || resp.Usage.OutputTokens > 0 {
 		return llm.Usage{}, fmt.Errorf("openai prewarm generated output: status %q, %d output items, %d tokens", resp.Status, len(resp.Output), resp.Usage.OutputTokens)
 	}
-	usage := s.toLLMUsageFromResponses(resp.Usage, httpResp.Header)
+	usage := toLLMUsageFromResponses(resp.Usage)
 	usage.Model = resp.Model
 	return usage, nil
 }

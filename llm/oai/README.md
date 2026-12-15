@@ -47,9 +47,9 @@ the configured budget. Completed checkpoints and content-filter stops do not
 resume. Repeated checkpoints, missing output usage, or more than 16 hops fail.
 Interrupted-stream checkpoint recovery is not implemented.
 
-Billable input, output, and cost are summed across hops. Context-window checks
-use the first hop's input plus all output, rather than counting the prompt again
-on every hop. OpenRouter's `usage.cost` is used when no gateway cost header exists.
+Billable input and output are summed across hops. Context-window checks use the
+first hop's input plus all output, rather than counting the prompt again on
+every hop.
 
 Protocol: https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/gemini-4#responses-api
 

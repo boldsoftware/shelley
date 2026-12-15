@@ -234,7 +234,7 @@ func TestLoggingServiceUsageCollector(t *testing.T) {
 	if r.purpose != "keyword_search" || r.usage.Model != "test-model" {
 		t.Errorf("collected purpose=%q model=%q, want keyword_search/test-model", r.purpose, r.usage.Model)
 	}
-	if r.usage.InputTokens != 10 || r.usage.OutputTokens != 5 || r.usage.CostUSD != 0.001 {
+	if r.usage.InputTokens != 10 || r.usage.OutputTokens != 5 {
 		t.Errorf("collected usage = %+v", r.usage)
 	}
 
@@ -272,7 +272,7 @@ type mockLLMService struct {
 func (m *mockLLMService) Do(ctx context.Context, request *llm.Request) (*llm.Response, error) {
 	return &llm.Response{
 		Content: llm.TextContent("Hello, world!"),
-		Usage:   llm.Usage{InputTokens: 10, OutputTokens: 5, CostUSD: 0.001},
+		Usage:   llm.Usage{InputTokens: 10, OutputTokens: 5},
 	}, nil
 }
 
