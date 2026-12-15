@@ -179,10 +179,7 @@ func TestBackgroundJobExitAfterNoticeIsSilent(t *testing.T) {
 				s, database, _ := newTestServer(t)
 				defer stopActiveConversationLoops(s)
 				job := recordStaleBackgroundJob(t, s)
-				// What such a Shelley ran on reporting a job.
-				if err := database.Pool().Exec(t.Context(), "UPDATE background_jobs SET notified = TRUE WHERE job_id = ?", job.ID); err != nil {
-					t.Fatal(err)
-				}
+				reportLikeShelleyWithoutExited(t, database, job.ID)
 				if action == "recover" {
 					if err := s.recoverBackgroundJobs(t.Context()); err != nil {
 						t.Fatal(err)
@@ -199,5 +196,18 @@ func TestBackgroundJobExitAfterNoticeIsSilent(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// reportLikeShelleyWithoutExited marks job reported the way a Shelley
+// predating the exited column did: notified alone. Such a Shelley still
+// ran against upgraded databases (see 6ccb29031c), and today's queries
+// set both.
+//
+//rawsql:exempt historical fixture: the write a pre-exited-column Shelley made (6ccb29031c)
+func reportLikeShelleyWithoutExited(t *testing.T, database *db.DB, jobID string) {
+	t.Helper()
+	if err := database.Pool().Exec(t.Context(), "UPDATE background_jobs SET notified = TRUE WHERE job_id = ?", jobID); err != nil {
+		t.Fatal(err)
 	}
 }
