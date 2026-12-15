@@ -6989,6 +6989,10 @@ function setupScrollObservers() {
               restorationConfirmationFrame = null;
               if (pendingBareRestorationScroll && !sentinelAtBottom) {
                 stopSavedBottomRestoration();
+                // A slow frame lets handleScroll's debounced save run first,
+                // still writing "bottom"; nothing else rewrites it until the
+                // next scroll, so persist the confirmed position now.
+                if (!loadingFlag) saveScroll(container.scrollTop);
               }
             });
           }

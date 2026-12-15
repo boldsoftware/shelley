@@ -533,6 +533,22 @@ func TestE2EScrollSavedBottomRestoration(t *testing.T) {
 	})
 }
 
+// A bare scroll-up (Find, accessibility, programmatic) releases a saved
+// bottom one frame after the sentinel leaves view. With frames slower than
+// the 100ms debounced save, that save still sees the bottom; nothing but the
+// release itself may then persist where the reader went. No beforeunload
+// here: leaving the page saves afresh and would hide the bug.
+func TestE2EScrollBareScrollUpSavedDespiteSlowFrames(t *testing.T) {
+	e2e(t, useful(0), scrollTerms+scrollMediumSetup+`A bare scroll-up is saved even when animation frames run late. KEY is the localStorage item "shelley_scroll_{{ID}}". Never dispatch beforeunload or any other event in this test.
+1. Open the conversation. Wait until localStorage.getItem(KEY) is exactly "bottom" (allow 10s).
+2. In one eval, make every animation frame run late: keep the original window.requestAnimationFrame and replace it with (callback) => original((time) => setTimeout(() => callback(time), 300)).
+3. Eval setting the container's scrollTop to 0 (nothing else). The button should become visible (allow 10s).
+4. Wait until localStorage.getItem(KEY) is exactly "0" (allow 5s).`, func(s *shelley) {
+		s.device(desktop)
+		scrollMediumConversation(s)
+	})
+}
+
 func TestE2EScrollLeavingAfterScrollToBottomKeepsBottom(t *testing.T) {
 	e2e(t, useful(0), scrollTerms+scrollMediumSetup+`Leaving right after Scroll to bottom saves the bottom, not a pixel offset. The conversation's saved scroll position is localStorage item "shelley_scroll_{{ID}}"; "what leaving saves" is the value of that item right after window.dispatchEvent(new Event("beforeunload")).
 1. Open the conversation.
@@ -1071,7 +1087,7 @@ func TestE2EScrollMouseHeldStreamingFollows(t *testing.T) {
 // regression test for the row-click behavior rather than a mobile drawer
 // test.
 func TestE2EScrollDrawerOpensReadConversationAtBottom(t *testing.T) {
-	e2e(t, useful(0), scrollTerms+`Selecting a previously read conversation in the drawer opens it at the bottom. The test seeds three conversations, with IDs {{FIRST}} and {{SECOND}} (long) and {{THIRD}} (shorter). "The row" of a conversation X is ".conversation-item[data-conversation-id=\"X\"]" in the drawer, which stays visible on this desktop window. A conversation's saved scroll position is localStorage item "shelley_scroll_<its ID>". "Many messages" means: wait until document.querySelectorAll('[data-testid="message"]').length > 100 is true. Once call "hold third" has run, the server's answer to the page's load of {{THIRD}} (a GET of /api/conversation/{{THIRD}} with no query) is held back until call "release third"; call "third requested" says whether such a load has arrived ("true" or "false").
+	e2e(t, useful(1), scrollTerms+`Selecting a previously read conversation in the drawer opens it at the bottom. The test seeds three conversations, with IDs {{FIRST}} and {{SECOND}} (long) and {{THIRD}} (shorter). "The row" of a conversation X is ".conversation-item[data-conversation-id=\"X\"]" in the drawer, which stays visible on this desktop window. A conversation's saved scroll position is localStorage item "shelley_scroll_<its ID>". "Many messages" means: wait until document.querySelectorAll('[data-testid="message"]').length > 100 is true. Once call "hold third" has run, the server's answer to the page's load of {{THIRD}} (a GET of /api/conversation/{{THIRD}} with no query) is held back until call "release third"; call "third requested" says whether such a load has arrived ("true" or "false").
 1. Navigate to /c/{{FIRST}}; wait for the message input ([data-testid="message-input"]) to be visible (allow 30s). Many messages.
 2. Eval setting the container's scrollTop to 0. The button should become visible (allow 10s). Wait until localStorage.getItem("shelley_scroll_{{FIRST}}") is exactly "0".
 3. Click {{SECOND}}'s row. Wait until new RegExp("/c/[^/]*{{SECOND}}").test(location.href) is true (allow 30s). Many messages.

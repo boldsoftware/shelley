@@ -1,0 +1,65 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "\"The container\" is the messages container (\".messages-container\"), \"the button\" the scroll-to-bottom button (\".scroll-to-bottom-button\"), and \"the gap\" the container's scrollHeight - clientHeight - scrollTop. To \"send\" a message, fill the message input ([data-testid=\"message-input\"]) with it and click the send button ([data-testid=\"send-button\"]). Check every assertion with an eval that has \"expect\" (or an assert_* or wait_* step): an eval without \"expect\" asserts nothing. When a step says to record something, do it in one eval without \"expect\" that stores it in the named window variable, then check that variable. Perform the steps in order. The test seeds a long conversation with ID {{ID}}; to \"open the conversation\", navigate to /c/{{ID}}, wait for the message input ([data-testid=\"message-input\"]) to be visible (allow 30s), then wait for the first [data-testid=\"message\"] element to be visible (allow 30s). A bare scroll-up is saved even when animation frames run late. KEY is the localStorage item \"shelley_scroll_{{ID}}\". Never dispatch beforeunload or any other event in this test.\n1. Open the conversation. Wait until localStorage.getItem(KEY) is exactly \"bottom\" (allow 10s).\n2. In one eval, make every animation frame run late: keep the original window.requestAnimationFrame and replace it with (callback) =\u003e original((time) =\u003e setTimeout(() =\u003e callback(time), 300)).\n3. Eval setting the container's scrollTop to 0 (nothing else). The button should become visible (allow 10s).\n4. Wait until localStorage.getItem(KEY) is exactly \"0\" (allow 5s).",
+  "version": 1,
+  "steps": [
+    {
+      "action": "set_viewport",
+      "width": 1280,
+      "height": 720,
+      "scale": 1,
+      "mobile": false,
+      "touch": false
+    },
+    {
+      "action": "navigate",
+      "url": "/c/{{ID}}"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='message-input']",
+      "timeout": "30s"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='message']",
+      "timeout": "30s"
+    },
+    {
+      "action": "eval",
+      "expression": "localStorage.getItem('shelley_scroll_{{ID}}')",
+      "expect": "bottom",
+      "timeout": "10s"
+    },
+    {
+      "action": "eval",
+      "expression": "(function() { var original = window.requestAnimationFrame; window.requestAnimationFrame = function(callback) { return original(function(time) { setTimeout(function() { callback(time); }, 300); }); }; })(); 'done'",
+      "expect": "done"
+    },
+    {
+      "action": "eval",
+      "expression": "document.querySelector('.messages-container').scrollTop = 0; 'done'",
+      "expect": "done"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".scroll-to-bottom-button",
+      "timeout": "10s"
+    },
+    {
+      "action": "eval",
+      "expression": "localStorage.getItem('shelley_scroll_{{ID}}')",
+      "expect": "0",
+      "timeout": "5s"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-15T16:33:06.514025511Z",
+    "hostname": "deflaker",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 24410,
+    "output_tokens": 1002,
+    "estimated_cost_usd": 0.05229255000000001,
+    "mode": "generated"
+  }
+}
