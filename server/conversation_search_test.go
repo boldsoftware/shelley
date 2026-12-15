@@ -7,11 +7,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"shelley.exe.dev/db"
+	"shelley.exe.dev/llm"
 )
 
 func TestConversationSearchErrors(t *testing.T) {
@@ -120,9 +122,19 @@ func TestRankedSearchHandler(t *testing.T) {
 		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/conversations/search/ranked?"+query, nil))
 		return w
 	}
-	slug := "pelican-notes"
-	conv, err := database.CreateConversation(t.Context(), &slug, true, nil, nil, db.ConversationOptions{})
+	slug, cwd := "pelican-notes", "/home/exedev/birds"
+	conv, err := database.CreateConversation(t.Context(), &slug, true, &cwd, nil, db.ConversationOptions{})
 	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := database.UpdateConversationTags(t.Context(), conv.ConversationID, []string{"birds"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.CreateMessage(t.Context(), db.CreateMessageParams{
+		ConversationID: conv.ConversationID, Type: db.MessageTypeUser, UserEmail: "philip@bold.dev",
+		LLMData: llm.Message{Role: llm.MessageRoleUser, Content: []llm.Content{{Type: llm.ContentTypeText, Text: "Count the pelicans"}}},
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -136,10 +148,28 @@ func TestRankedSearchHandler(t *testing.T) {
 	if len(got.Conversations) != 1 || got.Conversations[0]["conversation_id"] != conv.ConversationID || got.Conversations[0]["slug"] != slug {
 		t.Fatalf("conversations %v", got.Conversations)
 	}
-	for _, key := range []string{"updated_at", "working", "archived", "score", "matches"} {
-		if _, ok := got.Conversations[0][key]; !ok {
-			t.Errorf("result lacks %q: %v", key, got.Conversations[0])
-		}
+	// Each result is the conversation's list row, as /api/conversations
+	// has it, so that a list can show it, with its score and matches.
+	ranked := got.Conversations[0]
+	if _, ok := ranked["score"].(float64); !ok || len(ranked["matches"].([]any)) == 0 {
+		t.Errorf("score or matches missing: %v", ranked)
+	}
+	delete(ranked, "score")
+	delete(ranked, "matches")
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/conversations", nil))
+	var list []map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &list); w.Code != http.StatusOK || err != nil || len(list) != 1 {
+		t.Fatalf("list: HTTP %d %s: %v", w.Code, w.Body, err)
+	}
+	for _, k := range []string{"read_at", "unread_at", "unread"} {
+		delete(list[0], k) // a user's read state, not the conversation's
+	}
+	if !reflect.DeepEqual(ranked, list[0]) {
+		t.Errorf("ranked row\n%v\nlist row\n%v", ranked, list[0])
+	}
+	if ranked["cwd"] != cwd || ranked["tags"] == "[]" || ranked["max_sequence_id"] == 0.0 || ranked["participants"] == nil {
+		t.Errorf("row not filled in: %v", ranked)
 	}
 	if w := get("q=nothing"); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"conversations":[]}` {
 		t.Errorf("no match: HTTP %d %s", w.Code, w.Body)

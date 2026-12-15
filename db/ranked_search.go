@@ -3,10 +3,10 @@ package db
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -23,15 +23,16 @@ type RankedMatch struct {
 	rowid   int64  // the message's, 0 for the slug
 }
 
-// RankedConversation is a top-level conversation found by RankedSearch.
+// RankedConversation is a top-level conversation found by RankedSearch:
+// its list row, as ListConversations has it, and how it matched.
 type RankedConversation struct {
-	ConversationID string        `json:"conversation_id"`
-	Slug           *string       `json:"slug"`
-	UpdatedAt      time.Time     `json:"updated_at"`
-	Working        bool          `json:"working"`
-	Archived       bool          `json:"archived"`
-	Score          float64       `json:"score"`
-	Matches        []RankedMatch `json:"matches"`
+	ConversationListItem
+	// LastAttentionAt is as the list has it (see ConversationAttention).
+	LastAttentionAt int64 `json:"last_attention_at,omitempty"`
+	// Working is whether it or one of its subagents is working.
+	Working bool          `json:"working"`
+	Score   float64       `json:"score"`
+	Matches []RankedMatch `json:"matches"`
 }
 
 // Ranking constants; see RankedSearch.
@@ -130,6 +131,9 @@ func (db *DB) RankedSearch(ctx context.Context, query string, limit int) ([]Rank
 			return err
 		}
 		results = rankConversations(terms, idf, idfSum, hits, convs, limit)
+		if err := listItems(ctx, q, results); err != nil {
+			return err
+		}
 		// Snippets, of only the messages shown: one FTS5 pass.
 		var rowids []*int64
 		for _, r := range results {
@@ -168,6 +172,50 @@ func (db *DB) RankedSearch(ctx context.Context, query string, limit int) ([]Rank
 		return nil
 	})
 	return results, err
+}
+
+// listItems fills in the list rows of results, and their attention.
+func listItems(ctx context.Context, q *generated.Queries, results []RankedConversation) error {
+	if len(results) == 0 {
+		return nil
+	}
+	ids := make([]string, len(results))
+	for i, r := range results {
+		ids[i] = r.ConversationID
+	}
+	working, err := workingSubagents(ctx, q)
+	if err != nil {
+		return err
+	}
+	rows, err := q.ListConversationsByID(ctx, ids)
+	if err != nil {
+		return err
+	}
+	attention, err := q.ConversationAttention(ctx, ids)
+	if err != nil {
+		return err
+	}
+	items := make(map[string]ConversationListItem, len(rows))
+	for _, r := range rows {
+		item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, working)
+		if err != nil {
+			return err
+		}
+		items[item.ConversationID] = item
+	}
+	marked := make(map[string]int64, len(attention))
+	for _, a := range attention {
+		marked[a.ConversationID] = a.MarkedAt
+	}
+	for i := range results {
+		item, ok := items[results[i].ConversationID]
+		if !ok {
+			return fmt.Errorf("conversation %s not listed", results[i].ConversationID)
+		}
+		results[i].ConversationListItem = item
+		results[i].LastAttentionAt = marked[item.ConversationID]
+	}
+	return nil
 }
 
 type ftsTerm struct {
@@ -307,14 +355,15 @@ func rankConversations(terms []ftsTerm, idf []float64, idfSum float64, hits []ge
 		if len(messages) == 0 && (c.Slug == nil || !slugAll) {
 			continue
 		}
+		// To find and order it by; listItems reads its row.
 		result := RankedConversation{
-			ConversationID: c.ConversationID,
-			Slug:           c.Slug,
-			UpdatedAt:      c.UpdatedAt,
-			Working:        working[c.ConversationID],
-			Archived:       c.Archived,
-			Score:          rankedSlugWeight * slugIDF / idfSum,
-			Matches:        []RankedMatch{},
+			ConversationListItem: ConversationListItem{Conversation: generated.Conversation{
+				ConversationID: c.ConversationID,
+				UpdatedAt:      c.UpdatedAt,
+			}},
+			Working: working[c.ConversationID],
+			Score:   rankedSlugWeight * slugIDF / idfSum,
+			Matches: []RankedMatch{},
 		}
 		if slugIDF > 0 {
 			result.Matches = append(result.Matches, RankedMatch{Field: "slug", Snippet: *c.Slug})

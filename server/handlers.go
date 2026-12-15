@@ -3634,7 +3634,8 @@ func (s *Server) handleSearchConversations(w http.ResponseWriter, r *http.Reques
 
 // handleRankedSearch handles GET /api/conversations/search/ranked?q=&limit=,
 // a read-only search of all top-level conversations, best match first (see
-// db.RankedSearch). limit defaults to 20, at most 100.
+// db.RankedSearch), each its list row with its score and matches. limit
+// defaults to 20, at most 100.
 func (s *Server) handleRankedSearch(w http.ResponseWriter, r *http.Request) {
 	params := r.URL.Query()
 	query := strings.TrimSpace(params.Get("q"))

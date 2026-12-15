@@ -1261,6 +1261,108 @@ func (q *Queries) ListConversations(ctx context.Context, arg ListConversationsPa
 	return items, nil
 }
 
+const listConversationsByID = `-- name: ListConversationsByID :many
+SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, c.cwd, c.archived, c.parent_conversation_id, c.model, c.conversation_options, c.current_generation, c.agent_working, c.tags, c.is_draft, c.draft, c.queued_messages, c.turn_interrupted, c.external_conversation_id, c.external_endpoint, c.next_prompt_suggestion, c.next_prompt_suggestion_seq, c.draft_updated_at, c.next_prompt_quick_replies, c.moved_to,
+  -- See conversation_previews.
+  CAST(COALESCE((
+    SELECT p.preview_packed FROM conversation_previews p
+     WHERE p.conversation_id = c.conversation_id), '') AS TEXT) AS preview_packed,
+  CAST(COALESCE((
+    SELECT MAX(m.sequence_id) FROM messages m
+     WHERE m.conversation_id = c.conversation_id), 0) AS INTEGER) AS max_sequence_id,
+  -- See participants_json note on ListConversations.
+  CAST(COALESCE((
+    SELECT json_group_array(json_object(
+             'email', participant.user_email,
+             'message_count', participant.message_count))
+      FROM (
+        SELECT m.user_email, COUNT(*) AS message_count
+          FROM messages m
+         WHERE m.conversation_id = c.conversation_id
+           AND m.user_email IS NOT NULL AND m.user_email <> ''
+         GROUP BY m.user_email
+      ) participant), '[]') AS TEXT) AS participants_json,
+  CAST((SELECT COUNT(*) FROM conversations sub
+         WHERE sub.parent_conversation_id = c.conversation_id) AS INTEGER) AS subagent_count,
+  CAST((SELECT COUNT(*) FROM background_jobs bj
+         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs
+FROM conversations c
+WHERE c.conversation_id IN (/*SLICE:ids*/?)
+`
+
+type ListConversationsByIDRow struct {
+	Conversation          Conversation `json:"conversation"`
+	PreviewPacked         string       `json:"preview_packed"`
+	MaxSequenceID         int64        `json:"max_sequence_id"`
+	ParticipantsJson      string       `json:"participants_json"`
+	SubagentCount         int64        `json:"subagent_count"`
+	RunningBackgroundJobs int64        `json:"running_background_jobs"`
+}
+
+// The list rows of the conversations @ids, as ListConversations has them.
+func (q *Queries) ListConversationsByID(ctx context.Context, ids []string) ([]ListConversationsByIDRow, error) {
+	query := listConversationsByID
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListConversationsByIDRow{}
+	for rows.Next() {
+		var i ListConversationsByIDRow
+		if err := rows.Scan(
+			&i.Conversation.ConversationID,
+			&i.Conversation.Slug,
+			&i.Conversation.UserInitiated,
+			&i.Conversation.CreatedAt,
+			&i.Conversation.UpdatedAt,
+			&i.Conversation.Cwd,
+			&i.Conversation.Archived,
+			&i.Conversation.ParentConversationID,
+			&i.Conversation.Model,
+			&i.Conversation.ConversationOptions,
+			&i.Conversation.CurrentGeneration,
+			&i.Conversation.AgentWorking,
+			&i.Conversation.Tags,
+			&i.Conversation.IsDraft,
+			&i.Conversation.Draft,
+			&i.Conversation.QueuedMessages,
+			&i.Conversation.TurnInterrupted,
+			&i.Conversation.ExternalConversationID,
+			&i.Conversation.ExternalEndpoint,
+			&i.Conversation.NextPromptSuggestion,
+			&i.Conversation.NextPromptSuggestionSeq,
+			&i.Conversation.DraftUpdatedAt,
+			&i.Conversation.NextPromptQuickReplies,
+			&i.Conversation.MovedTo,
+			&i.PreviewPacked,
+			&i.MaxSequenceID,
+			&i.ParticipantsJson,
+			&i.SubagentCount,
+			&i.RunningBackgroundJobs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConversationsWithQueuedTranscriptions = `-- name: ListConversationsWithQueuedTranscriptions :many
 SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to FROM conversations
 WHERE queued_messages LIKE '%"kind":"transcription"%'

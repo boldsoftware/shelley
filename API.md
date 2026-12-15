@@ -75,11 +75,14 @@ Unless noted, results exclude **archived** conversations.
   the slug, except that a term in over a fifth of all messages is dropped
   while a rarer one remains; terms of four or more characters match
   prefixes. Only one search runs at a time. `limit` defaults
-  to 20, at most 100. Snippets mark matches with `\x02`...`\x03`; `field`
-  is `slug`, `user`, `agent` or `tool`.
+  to 20, at most 100. Each result is the conversation's list row, with
+  `working` true if it or a subagent is working, its `score`, and its
+  `matches`. Snippets mark matches with `\x02`...`\x03`; `field` is
+  `slug`, `user`, `agent` or `tool`.
   ```json
   {"conversations": [{"conversation_id": "c...", "slug": "guest-kernel",
-    "updated_at": "...", "working": false, "archived": false, "score": 5.7,
+    "updated_at": "...", "archived": false, ..., "working": false,
+    "score": 5.7,
     "matches": [{"field": "slug", "snippet": "guest-kernel"},
                 {"field": "user", "snippet": "..."}]}]}
   ```

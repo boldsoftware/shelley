@@ -101,6 +101,35 @@ WHERE c.archived = FALSE AND c.parent_conversation_id IS NULL
 ORDER BY c.updated_at DESC
 LIMIT ? OFFSET ?;
 
+-- name: ListConversationsByID :many
+-- The list rows of the conversations @ids, as ListConversations has them.
+SELECT sqlc.embed(c),
+  -- See conversation_previews.
+  CAST(COALESCE((
+    SELECT p.preview_packed FROM conversation_previews p
+     WHERE p.conversation_id = c.conversation_id), '') AS TEXT) AS preview_packed,
+  CAST(COALESCE((
+    SELECT MAX(m.sequence_id) FROM messages m
+     WHERE m.conversation_id = c.conversation_id), 0) AS INTEGER) AS max_sequence_id,
+  -- See participants_json note on ListConversations.
+  CAST(COALESCE((
+    SELECT json_group_array(json_object(
+             'email', participant.user_email,
+             'message_count', participant.message_count))
+      FROM (
+        SELECT m.user_email, COUNT(*) AS message_count
+          FROM messages m
+         WHERE m.conversation_id = c.conversation_id
+           AND m.user_email IS NOT NULL AND m.user_email <> ''
+         GROUP BY m.user_email
+      ) participant), '[]') AS TEXT) AS participants_json,
+  CAST((SELECT COUNT(*) FROM conversations sub
+         WHERE sub.parent_conversation_id = c.conversation_id) AS INTEGER) AS subagent_count,
+  CAST((SELECT COUNT(*) FROM background_jobs bj
+         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs
+FROM conversations c
+WHERE c.conversation_id IN (sqlc.slice('ids'));
+
 -- name: ListAllConversations :many
 -- Like ListConversations but includes subagents. Used by the conversation
 -- list patch stream so the UI can render subagents inline and pick up their
