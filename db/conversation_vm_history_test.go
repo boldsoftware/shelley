@@ -1,6 +1,10 @@
 package db
 
-import "testing"
+import (
+	"testing"
+
+	"shelley.exe.dev/db/generated"
+)
 
 // Migration 067 keeps every conversation's VM as its current one.
 func TestConversationVMHistoryMigration(t *testing.T) {
@@ -24,9 +28,11 @@ func TestConversationVMHistoryMigration(t *testing.T) {
 		}
 	}
 	// Still one current VM per conversation.
-	if err := database.pool.Exec(ctx, `INSERT INTO conversation_vms
-		(conversation_id, vm_name, base_vm, integration, status, created_at, updated_at)
-		VALUES ('c1', 'other', '', 'i', 'pending', '', '')`); err == nil {
+	if err := database.QueriesTx(ctx, func(q *generated.Queries) error {
+		return q.CreateConversationVM(ctx, generated.CreateConversationVMParams{
+			ConversationID: "c1", VmName: "other", Integration: "i", Status: ConversationVMPending,
+		})
+	}); err == nil {
 		t.Fatal("a second current VM was accepted")
 	}
 }
