@@ -862,8 +862,8 @@ func TestPinnedAssistantMigration(t *testing.T) {
 			if err := database.Migrate(ctx); err != nil {
 				t.Fatal(err)
 			}
-			if err := database.pool.Exec(ctx, `INSERT INTO conversations(conversation_id, conversation_options, created_at, user_initiated)
-				VALUES('later', '{"profile":"Assistant"}', '2027-01-01 00:00:00', 1)`); err != nil {
+			// Newer than every row above, by the clock.
+			if _, err := database.CreateConversation(ctx, nil, true, nil, nil, ConversationOptions{Profile: AssistantProfile}); err != nil {
 				t.Fatal(err)
 			}
 			id, err := database.GetAssistantID(ctx)
@@ -1025,12 +1025,7 @@ func TestAssistantProfileMigrationMarkers(t *testing.T) {
 		return v
 	}
 	for id, w := range want {
-		var got string
-		if err := database.pool.Rx(ctx, func(ctx context.Context, rx *Rx) error {
-			return rx.Conn().QueryRowContext(ctx, "SELECT user_data FROM messages WHERE message_id = ?", id).Scan(&got)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		got := userDataAt088(t, database, id)
 		if !reflect.DeepEqual(parse(got), parse(w)) {
 			t.Errorf("%s: user_data = %s, want %s", id, got, w)
 		}
@@ -1105,40 +1100,14 @@ func TestAssistantProfileMigrationDefault(t *testing.T) {
 		if err := database.runMigration(ctx, "088-assistant-profile.sql", 88); err != nil {
 			t.Fatal(err)
 		}
-		var got []string
-		if err := database.pool.Rx(ctx, func(ctx context.Context, rx *Rx) error {
-			// A restored Default is the built-in one.
-			rows, err := rx.Conn().QueryContext(ctx, "SELECT name || CASE WHEN builtin AND NOT user_edited THEN ' (built-in)' ELSE '' END FROM profiles WHERE is_default")
-			if err != nil {
-				return err
-			}
-			defer rows.Close()
-			for rows.Next() {
-				var name string
-				if err := rows.Scan(&name); err != nil {
-					return err
-				}
-				got = append(got, name)
-			}
-			return rows.Err()
-		}); err != nil {
-			t.Fatal(err)
-		}
+		got := defaultProfilesAt088(t, database)
 		if len(got) != 1 || got[0] != tc.want {
 			t.Errorf("%s: default profiles %q, want %q", tc.setup, got, tc.want)
 		}
 		if id, err := database.GetAssistantID(ctx); err != nil || id != tc.assistant {
 			t.Errorf("%s: Assistant = %q, %v; want %q", tc.setup, id, err, tc.assistant)
 		}
-		var project, bProfile, aSaved, bSaved string
-		if err := database.pool.Rx(ctx, func(ctx context.Context, rx *Rx) error {
-			return rx.Conn().QueryRowContext(ctx, `SELECT COALESCE((SELECT group_concat(profile) FROM profile_projects), ''),
-				COALESCE((SELECT json_extract(conversation_options, '$.profile') FROM conversations WHERE conversation_id = 'b'), ''),
-				COALESCE((SELECT json_extract(user_data, '$.previous.profile') FROM messages WHERE message_id = 'a1'), ''),
-				COALESCE((SELECT json_extract(user_data, '$.previous.profile') FROM messages WHERE message_id = 'b1'), '')`).Scan(&project, &bProfile, &aSaved, &bSaved)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		project, bProfile, aSaved, bSaved := assistantProfilesAt088(t, database)
 		if project != tc.project || tc.project == "Assistant project 2" && bProfile != tc.project {
 			t.Errorf("%s: projects %q, b's profile %q; want project %q", tc.setup, project, bProfile, tc.project)
 		}
@@ -1150,6 +1119,68 @@ func TestAssistantProfileMigrationDefault(t *testing.T) {
 		}
 		database.Close()
 	}
+}
+
+// userDataAt088 returns the user_data of message id in a database migrated
+// through 088 only.
+//
+//rawsql:exempt historical schema: the generated message queries name columns a database at 088 lacks
+func userDataAt088(t *testing.T, database *DB, id string) string {
+	t.Helper()
+	var got string
+	if err := database.pool.Rx(t.Context(), func(ctx context.Context, rx *Rx) error {
+		return rx.Conn().QueryRowContext(ctx, "SELECT user_data FROM messages WHERE message_id = ?", id).Scan(&got)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// defaultProfilesAt088 returns the names of the default profiles in a
+// database migrated through 088 only, each marked if it is the built-in
+// one.
+//
+//rawsql:exempt historical schema: the generated profile queries name columns a database at 088 lacks
+func defaultProfilesAt088(t *testing.T, database *DB) []string {
+	t.Helper()
+	var got []string
+	if err := database.pool.Rx(t.Context(), func(ctx context.Context, rx *Rx) error {
+		// A restored Default is the built-in one.
+		rows, err := rx.Conn().QueryContext(ctx, "SELECT name || CASE WHEN builtin AND NOT user_edited THEN ' (built-in)' ELSE '' END FROM profiles WHERE is_default")
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				return err
+			}
+			got = append(got, name)
+		}
+		return rows.Err()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// assistantProfilesAt088 returns, in a database migrated through 088 only,
+// the projects' profiles, conversation b's profile, and the profiles that
+// the markers a1 and b1 saved.
+//
+//rawsql:exempt historical schema: the generated queries name columns a database at 088 lacks
+func assistantProfilesAt088(t *testing.T, database *DB) (project, bProfile, aSaved, bSaved string) {
+	t.Helper()
+	if err := database.pool.Rx(t.Context(), func(ctx context.Context, rx *Rx) error {
+		return rx.Conn().QueryRowContext(ctx, `SELECT COALESCE((SELECT group_concat(profile) FROM profile_projects), ''),
+			COALESCE((SELECT json_extract(conversation_options, '$.profile') FROM conversations WHERE conversation_id = 'b'), ''),
+			COALESCE((SELECT json_extract(user_data, '$.previous.profile') FROM messages WHERE message_id = 'a1'), ''),
+			COALESCE((SELECT json_extract(user_data, '$.previous.profile') FROM messages WHERE message_id = 'b1'), '')`).Scan(&project, &bProfile, &aSaved, &bSaved)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return project, bProfile, aSaved, bSaved
 }
 
 // Startup drains texted messages queued in any conversation, an earlier
