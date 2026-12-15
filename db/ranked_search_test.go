@@ -64,11 +64,12 @@ func (f rankedFixture) msg(conv, from, text string) {
 	}
 }
 
-func (f rankedFixture) updated(conv string, at time.Time) {
+// convAt imports a started conversation last updated at, which a
+// conversation created here can't be: its updated_at is the time it was
+// created.
+func (f rankedFixture) convAt(slug string, at time.Time) string {
 	f.t.Helper()
-	if err := f.db.Pool().Exec(f.t.Context(), "UPDATE conversations SET updated_at = ? WHERE conversation_id = ?", at.UTC().Format(time.DateTime), conv); err != nil {
-		f.t.Fatal(err)
-	}
+	return importConversationAt(f.t, f.db, slug, at).ConversationID
 }
 
 func (f rankedFixture) search(query string) []RankedConversation {
@@ -102,16 +103,16 @@ func newRankedFixture(t *testing.T) rankedFixture {
 
 func TestRankedSearchFieldWeights(t *testing.T) {
 	f := newRankedFixture(t)
-	tool := f.conv("a", ConversationOptions{})
+	tool := f.convAt("a", time.Now().Add(-time.Hour))
 	f.msg(tool, "tool", "the pelican flies")
-	agent := f.conv("b", ConversationOptions{})
+	agent := f.convAt("b", time.Now().Add(-time.Hour))
 	f.msg(agent, "agent", "the pelican flies")
 	user := f.conv("c", ConversationOptions{})
 	f.msg(user, "user", "the pelican flies")
 	// Machines' messages in the user's place.
-	job := f.conv("d", ConversationOptions{})
+	job := f.convAt("d", time.Now())
 	f.msg(job, "job", "the pelican flies")
-	sender := f.conv("e", ConversationOptions{})
+	sender := f.convAt("e", time.Now())
 	f.msg(sender, "sender", "the pelican flies")
 	slug := f.conv("pelican-notes", ConversationOptions{})
 	f.msg(slug, "agent", "nothing to see")
@@ -119,8 +120,6 @@ func TestRankedSearchFieldWeights(t *testing.T) {
 	f.msg(both, "user", "the pelican flies")
 
 	// sender ties agent, and job tool: the newer first.
-	f.updated(agent, time.Now().Add(-time.Hour))
-	f.updated(tool, time.Now().Add(-time.Hour))
 	res := f.search("pelican")
 	if got, want := rankedIDs(res), []string{both, slug, user, sender, agent, job, tool}; !slices.Equal(got, want) {
 		t.Fatalf("order %v, want %v", got, want)
@@ -282,17 +281,14 @@ func TestRankedSearchSubagentsAndState(t *testing.T) {
 func TestRankedSearchBreadthRecencyLimits(t *testing.T) {
 	f := newRankedFixture(t)
 	now := time.Now()
-	old := f.conv("", ConversationOptions{})
+	old := f.convAt("", now.Add(-48*time.Hour))
 	f.msg(old, "user", "pelican")
-	f.updated(old, now.Add(-48*time.Hour))
-	newer := f.conv("", ConversationOptions{})
+	newer := f.convAt("", now.Add(-24*time.Hour))
 	f.msg(newer, "user", "pelican")
-	f.updated(newer, now.Add(-24*time.Hour))
-	many := f.conv("", ConversationOptions{})
+	many := f.convAt("", now.Add(-72*time.Hour))
 	for range 6 {
 		f.msg(many, "user", "pelican")
 	}
-	f.updated(many, now.Add(-72*time.Hour))
 
 	// More matching messages rank higher; equal scores go to the newest.
 	res := f.search("pelican")

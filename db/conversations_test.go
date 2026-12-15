@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -741,42 +742,19 @@ func TestArchivedConversations_SortedByUpdatedAt_NotArchiveTime(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
-	// Create three conversations
-	convA, err := db.CreateConversation(ctx, stringPtr("conv-oldest-activity"), true, nil, nil, ConversationOptions{})
-	if err != nil {
-		t.Fatalf("Failed to create conversation A: %v", err)
-	}
-	convB, err := db.CreateConversation(ctx, stringPtr("conv-newest-activity"), true, nil, nil, ConversationOptions{})
-	if err != nil {
-		t.Fatalf("Failed to create conversation B: %v", err)
-	}
-	convC, err := db.CreateConversation(ctx, stringPtr("conv-middle-activity"), true, nil, nil, ConversationOptions{})
-	if err != nil {
-		t.Fatalf("Failed to create conversation C: %v", err)
-	}
-
-	// Simulate different activity times by directly setting updated_at.
-	// SQLite CURRENT_TIMESTAMP has second precision, so we use explicit
-	// timestamps to avoid timing issues.
+	// Three conversations with different activity times. An imported
+	// conversation keeps its updated_at; SQLite's CURRENT_TIMESTAMP is to
+	// the second, so conversations created here could tie.
 	//
 	// Activity order (oldest to newest): A < C < B
-	err = db.Pool().Exec(ctx, "UPDATE conversations SET updated_at = '2024-01-01 10:00:00' WHERE conversation_id = ?", convA.ConversationID)
-	if err != nil {
-		t.Fatalf("Failed to set updated_at for conv A: %v", err)
-	}
-	err = db.Pool().Exec(ctx, "UPDATE conversations SET updated_at = '2024-01-01 12:00:00' WHERE conversation_id = ?", convC.ConversationID)
-	if err != nil {
-		t.Fatalf("Failed to set updated_at for conv C: %v", err)
-	}
-	err = db.Pool().Exec(ctx, "UPDATE conversations SET updated_at = '2024-01-01 14:00:00' WHERE conversation_id = ?", convB.ConversationID)
-	if err != nil {
-		t.Fatalf("Failed to set updated_at for conv B: %v", err)
-	}
+	convA := importConversationAt(t, db, "conv-oldest-activity", time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC))
+	convB := importConversationAt(t, db, "conv-newest-activity", time.Date(2024, 1, 1, 14, 0, 0, 0, time.UTC))
+	convC := importConversationAt(t, db, "conv-middle-activity", time.Date(2024, 1, 1, 12, 0, 0, 0, time.UTC))
 
 	// Archive in a DIFFERENT order than activity order: C first, then B, then A.
 	// If archive incorrectly bumps updated_at, the sort order would follow
 	// archive order instead of activity order.
-	_, err = db.ArchiveConversation(ctx, convC.ConversationID)
+	_, err := db.ArchiveConversation(ctx, convC.ConversationID)
 	if err != nil {
 		t.Fatalf("Failed to archive conv C: %v", err)
 	}
@@ -835,17 +813,8 @@ func TestArchiveDoesNotChangeUpdatedAt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	// Create a conversation
-	conv, err := db.CreateConversation(ctx, stringPtr("test-archive-timestamp"), true, nil, nil, ConversationOptions{})
-	if err != nil {
-		t.Fatalf("Failed to create conversation: %v", err)
-	}
-
-	// Set a known timestamp
-	err = db.Pool().Exec(ctx, "UPDATE conversations SET updated_at = '2024-06-15 09:30:00' WHERE conversation_id = ?", conv.ConversationID)
-	if err != nil {
-		t.Fatalf("Failed to set updated_at: %v", err)
-	}
+	// A conversation with a known updated_at.
+	conv := importConversationAt(t, db, "test-archive-timestamp", time.Date(2024, 6, 15, 9, 30, 0, 0, time.UTC))
 
 	// Archive the conversation
 	archived, err := db.ArchiveConversation(ctx, conv.ConversationID)
@@ -879,36 +848,13 @@ func TestUnarchivePreservesSortOrder(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	// Create three conversations with known activity times
-	convOld, err := db.CreateConversation(ctx, stringPtr("conv-old"), true, nil, nil, ConversationOptions{})
-	if err != nil {
-		t.Fatalf("Failed to create conv-old: %v", err)
-	}
-	convMid, err := db.CreateConversation(ctx, stringPtr("conv-mid"), true, nil, nil, ConversationOptions{})
-	if err != nil {
-		t.Fatalf("Failed to create conv-mid: %v", err)
-	}
-	convNew, err := db.CreateConversation(ctx, stringPtr("conv-new"), true, nil, nil, ConversationOptions{})
-	if err != nil {
-		t.Fatalf("Failed to create conv-new: %v", err)
-	}
-
-	// Set activity times: old < mid < new
-	err = db.Pool().Exec(ctx, "UPDATE conversations SET updated_at = '2024-01-01 08:00:00' WHERE conversation_id = ?", convOld.ConversationID)
-	if err != nil {
-		t.Fatalf("Failed to set updated_at for conv-old: %v", err)
-	}
-	err = db.Pool().Exec(ctx, "UPDATE conversations SET updated_at = '2024-01-01 12:00:00' WHERE conversation_id = ?", convMid.ConversationID)
-	if err != nil {
-		t.Fatalf("Failed to set updated_at for conv-mid: %v", err)
-	}
-	err = db.Pool().Exec(ctx, "UPDATE conversations SET updated_at = '2024-01-01 16:00:00' WHERE conversation_id = ?", convNew.ConversationID)
-	if err != nil {
-		t.Fatalf("Failed to set updated_at for conv-new: %v", err)
-	}
+	// Three conversations with known activity times: old < mid < new
+	convOld := importConversationAt(t, db, "conv-old", time.Date(2024, 1, 1, 8, 0, 0, 0, time.UTC))
+	convMid := importConversationAt(t, db, "conv-mid", time.Date(2024, 1, 1, 12, 0, 0, 0, time.UTC))
+	convNew := importConversationAt(t, db, "conv-new", time.Date(2024, 1, 1, 16, 0, 0, 0, time.UTC))
 
 	// Archive the middle conversation, then unarchive it
-	_, err = db.ArchiveConversation(ctx, convMid.ConversationID)
+	_, err := db.ArchiveConversation(ctx, convMid.ConversationID)
 	if err != nil {
 		t.Fatalf("Failed to archive conv-mid: %v", err)
 	}
@@ -2200,4 +2146,51 @@ func TestPrepareSubagentConfigurationFailureLeavesSlugAvailable(t *testing.T) {
 	if err != nil || !created || *child.Slug != "worker" || ParseConversationOptions(child.ConversationOptions).SubagentProfile != "Ready" {
 		t.Fatalf("retry = %+v, %v, %v", child, created, err)
 	}
+}
+
+// importConversationAt imports an idle, started conversation with slug
+// ("" for none), last updated at updatedAt (to the second), into the project
+// "imported", and returns it. An imported conversation keeps its own
+// updated_at, as a conversation copied from another Shelley does.
+//
+// Its created_at mirrors updatedAt about the start of 2000, so every
+// fixture was created before any was updated, and in the reverse order of
+// their activity: a list that sorts by creation instead of activity gets
+// them backwards.
+func importConversationAt(t *testing.T, database *DB, slug string, updatedAt time.Time) *generated.Conversation {
+	t.Helper()
+	ctx := t.Context()
+	if _, err := database.GetProject(ctx, "imported"); errors.Is(err, sql.ErrNoRows) {
+		if _, err := database.CreateProject(ctx, Project{Name: "imported"}, ""); err != nil {
+			t.Fatalf("CreateProject: %v", err)
+		}
+	} else if err != nil {
+		t.Fatalf("GetProject: %v", err)
+	}
+	id, err := GenerateConversationID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv := generated.Conversation{
+		ConversationID: id, UserInitiated: true, CreatedAt: importCreatedAt(updatedAt), UpdatedAt: updatedAt,
+		ConversationOptions: "{}", CurrentGeneration: 1, Tags: "[]",
+	}
+	if slug != "" {
+		conv.Slug = &slug
+	}
+	if err := database.ImportConversations(ctx, "imported", []ImportConversation{{Conversation: ImportedConversation{Conversation: conv}}}); err != nil {
+		t.Fatalf("ImportConversations: %v", err)
+	}
+	got, err := database.GetConversationByID(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// importCreatedAt is the created_at importConversationAt gives a
+// conversation last updated at updatedAt (after 2000).
+func importCreatedAt(updatedAt time.Time) time.Time {
+	mirror := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	return mirror.Add(-updatedAt.Sub(mirror))
 }

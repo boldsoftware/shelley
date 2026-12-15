@@ -19,23 +19,25 @@ func TestSearchConversationsPreferSlugMatches(t *testing.T) {
 		slug     *string
 		archived bool
 		message  bool
-		updated  string
+		updated  time.Time
 	}{
-		{stringPtr("pelican-older"), false, false, "2024-01-01 00:00:00"},
-		{stringPtr("project-pelican-notes"), false, true, "2024-01-02 00:00:00"},
-		{stringPtr("archived-pelican"), true, false, "2024-01-03 00:00:00"},
-		{stringPtr("active-notes"), false, true, "2024-01-04 00:00:00"},
-		{nil, false, true, "2024-01-05 00:00:00"},
-		{stringPtr("active-latest"), false, true, "2024-01-06 00:00:00"},
-		{stringPtr("archived-notes"), true, true, "2024-01-07 00:00:00"},
-		{stringPtr("unrelated"), false, false, "2024-01-08 00:00:00"},
+		{stringPtr("pelican-older"), false, false, time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)},
+		{stringPtr("project-pelican-notes"), false, true, time.Date(2024, 1, 2, 0, 0, 0, 0, time.UTC)},
+		{stringPtr("archived-pelican"), true, false, time.Date(2024, 1, 3, 0, 0, 0, 0, time.UTC)},
+		{stringPtr("active-notes"), false, true, time.Date(2024, 1, 4, 0, 0, 0, 0, time.UTC)},
+		{nil, false, true, time.Date(2024, 1, 5, 0, 0, 0, 0, time.UTC)},
+		{stringPtr("active-latest"), false, true, time.Date(2024, 1, 6, 0, 0, 0, 0, time.UTC)},
+		{stringPtr("archived-notes"), true, true, time.Date(2024, 1, 7, 0, 0, 0, 0, time.UTC)},
+		{stringPtr("unrelated"), false, false, time.Date(2024, 1, 8, 0, 0, 0, 0, time.UTC)},
 	}
 	ids := make([]string, len(fixtures))
 	for i, fixture := range fixtures {
-		conv, err := db.CreateConversation(ctx, fixture.slug, true, nil, nil, ConversationOptions{})
-		if err != nil {
-			t.Fatal(err)
+		var slug string
+		if fixture.slug != nil {
+			slug = *fixture.slug
 		}
+		// Messages and archiving leave updated_at as imported.
+		conv := importConversationAt(t, db, slug, fixture.updated)
 		ids[i] = conv.ConversationID
 		if fixture.message {
 			for range 2 {
@@ -52,9 +54,6 @@ func TestSearchConversationsPreferSlugMatches(t *testing.T) {
 			if _, err := db.ArchiveConversation(ctx, conv.ConversationID); err != nil {
 				t.Fatal(err)
 			}
-		}
-		if err := db.Pool().Exec(ctx, "UPDATE conversations SET updated_at = ? WHERE conversation_id = ?", fixture.updated, conv.ConversationID); err != nil {
-			t.Fatal(err)
 		}
 	}
 
@@ -413,21 +412,16 @@ func TestSearchConversationsFTSStripsCitationMarkers(t *testing.T) {
 func TestSearchConversationsFTSBodyPaginationUsesUpdatedOrder(t *testing.T) {
 	database := setupTestDB(t)
 	defer database.Close()
+	// The first is the more recently updated.
+	now := time.Now()
 	var ids []string
-	for _, name := range []string{"first", "second"} {
-		slug := name
-		c, err := database.CreateConversation(t.Context(), &slug, true, nil, nil, ConversationOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = database.CreateMessage(t.Context(), CreateMessageParams{ConversationID: c.ConversationID, Type: MessageTypeUser, LLMData: map[string]any{"Content": []any{map[string]any{"Type": 2, "Text": "needle"}}}})
+	for i, name := range []string{"first", "second"} {
+		c := importConversationAt(t, database, name, now.Add(-time.Duration(i)*time.Hour))
+		_, err := database.CreateMessage(t.Context(), CreateMessageParams{ConversationID: c.ConversationID, Type: MessageTypeUser, LLMData: map[string]any{"Content": []any{map[string]any{"Type": 2, "Text": "needle"}}}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, c.ConversationID)
-	}
-	if err := database.Pool().Exec(t.Context(), "UPDATE conversations SET updated_at='2099-01-01T00:00:00Z' WHERE conversation_id=?", ids[0]); err != nil {
-		t.Fatal(err)
 	}
 	for offset, want := range ids {
 		hits, err := database.SearchConversationsFTS(t.Context(), "needle", false, 1, int64(offset))
