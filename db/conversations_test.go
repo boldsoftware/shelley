@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"shelley.exe.dev/db/generated"
@@ -2062,77 +2062,75 @@ func TestDraftUpdatedAtMigration(t *testing.T) {
 // Two clients' edits within one second are distinct versions: a send names
 // the version it was composed from, and must not consume a later one.
 func TestDraftUpdatedAtHasMilliseconds(t *testing.T) {
-	t.Parallel()
-	database := setupTestDB(t)
-	ctx := t.Context()
-	conv, err := database.CreateConversation(ctx, nil, true, nil, nil, ConversationOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := "typed"
-	if _, err := database.UpdateDraft(ctx, conv.ConversationID, &text, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	var stored string
-	if err := database.pool.Rx(ctx, func(ctx context.Context, rx *Rx) error {
-		return rx.Conn().QueryRowContext(ctx, "SELECT CAST(draft_updated_at AS TEXT) FROM conversations WHERE conversation_id = ?", conv.ConversationID).Scan(&stored)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if !regexp.MustCompile(`:\d\d\.\d{3}$`).MatchString(stored) {
-		t.Fatalf("draft_updated_at %q has no milliseconds", stored)
-	}
-}
-
-// Each version of a conversation's text gets its own stamp, even when two
-// land within a millisecond or the clock steps back: the stamp is a
-// millisecond past the last one if the clock isn't ahead of it.
-func TestDraftUpdatedAtIncreases(t *testing.T) {
-	t.Parallel()
-	database := setupTestDB(t)
-	ctx := t.Context()
-	conv, err := database.CreateConversation(ctx, nil, true, nil, nil, ConversationOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	future := time.Now().UTC().Add(time.Hour).Truncate(time.Millisecond)
-	if err := database.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
-		_, err := tx.Conn().ExecContext(ctx, "UPDATE conversations SET draft = 'old', draft_updated_at = ? WHERE conversation_id = ?",
-			future.Format("2006-01-02 15:04:05.000"), conv.ConversationID)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	want := future
-	for _, step := range []struct {
-		name string
-		run  func() error
-	}{
-		{"edit", func() error {
-			text := "new"
-			_, err := database.UpdateDraft(ctx, conv.ConversationID, &text, nil, nil)
-			return err
-		}},
-		{"clear", func() error {
-			got, err := database.GetConversationByID(ctx, conv.ConversationID)
-			if err != nil {
-				return err
-			}
-			return database.ClearSentDraft(ctx, conv.ConversationID, SentDraft{At: got.DraftUpdatedAt})
-		}},
-	} {
-		if err := step.run(); err != nil {
-			t.Fatalf("%s: %v", step.name, err)
-		}
-		got, err := database.GetConversationByID(ctx, conv.ConversationID)
+	synctest.Test(t, func(t *testing.T) {
+		database := setupTestDB(t)
+		ctx := t.Context()
+		conv, err := database.CreateConversation(ctx, nil, true, nil, nil, ConversationOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		want = want.Add(time.Millisecond)
-		if got.DraftUpdatedAt == nil || !got.DraftUpdatedAt.Equal(want) {
-			t.Fatalf("%s: draft_updated_at = %v, want %v", step.name, got.DraftUpdatedAt, want)
+		start := time.Now()
+		time.Sleep(1234567 * time.Microsecond)
+		text := "typed"
+		got, err := database.UpdateDraft(ctx, conv.ConversationID, &text, nil, nil)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
+		if want := start.Add(1234 * time.Millisecond).UTC(); got.DraftUpdatedAt == nil || !got.DraftUpdatedAt.Equal(want) {
+			t.Fatalf("draft_updated_at = %v, want %v", got.DraftUpdatedAt, want)
+		}
+	})
+}
+
+// Each version of a conversation's text gets its own stamp, even when
+// several land within a millisecond: the stamp is a millisecond past the
+// last one if the clock isn't ahead of it.
+func TestDraftUpdatedAtIncreases(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		database := setupTestDB(t)
+		ctx := t.Context()
+		conv, err := database.CreateConversation(ctx, nil, true, nil, nil, ConversationOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The bubble's clock stands still, so every write below lands in
+		// the same millisecond.
+		want := time.Now().UTC()
+		for _, step := range []struct {
+			name string
+			run  func() error
+		}{
+			{"first edit", func() error {
+				text := "old"
+				_, err := database.UpdateDraft(ctx, conv.ConversationID, &text, nil, nil)
+				return err
+			}},
+			{"edit", func() error {
+				text := "new"
+				_, err := database.UpdateDraft(ctx, conv.ConversationID, &text, nil, nil)
+				return err
+			}},
+			{"clear", func() error {
+				got, err := database.GetConversationByID(ctx, conv.ConversationID)
+				if err != nil {
+					return err
+				}
+				return database.ClearSentDraft(ctx, conv.ConversationID, SentDraft{At: got.DraftUpdatedAt})
+			}},
+		} {
+			if err := step.run(); err != nil {
+				t.Fatalf("%s: %v", step.name, err)
+			}
+			got, err := database.GetConversationByID(ctx, conv.ConversationID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.DraftUpdatedAt == nil || !got.DraftUpdatedAt.Equal(want) {
+				t.Fatalf("%s: draft_updated_at = %v, want %v", step.name, got.DraftUpdatedAt, want)
+			}
+			want = want.Add(time.Millisecond)
+		}
+	})
 }
 
 // Quick replies are written with the suggestion, under its sequence id, and
