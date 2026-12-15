@@ -167,12 +167,28 @@ func TestAssistantAtomicSingleton(t *testing.T) {
 	if _, err := database.GetWorkspaceConversation(ctx, newConversation.ConversationID); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("new conversation in a project: %v", err)
 	}
-	var count int
-	if err := database.pool.Rx(ctx, func(ctx context.Context, rx *Rx) error {
-		return rx.Conn().QueryRowContext(ctx, "SELECT count(*) FROM conversations WHERE conversation_id NOT IN (?,?,?,?,?,?)",
-			active.ConversationID, archived.ConversationID, internal.ConversationID, child.ConversationID, channel.ConversationID, newConversation.ConversationID).Scan(&count)
-	}); err != nil || count != 1 {
-		t.Fatalf("orphan assistants: count=%d err=%v", count, err)
+	// Every conversation, archived or not, is one made above or the one
+	// Assistant: no racer left another behind.
+	listed, err := database.ListAllConversations(ctx, 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := []string{}
+	for _, c := range listed {
+		all = append(all, c.ConversationID)
+	}
+	archivedList, err := database.ListArchivedConversations(ctx, 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range archivedList {
+		all = append(all, c.ConversationID)
+	}
+	slices.Sort(all)
+	want := []string{active.ConversationID, archived.ConversationID, internal.ConversationID, child.ConversationID, channel.ConversationID, newConversation.ConversationID, assistantID}
+	slices.Sort(want)
+	if !slices.Equal(all, want) {
+		t.Fatalf("conversations %v, want %v", all, want)
 	}
 	AddTestProject(t, database, "Docs")
 	if err := database.MoveConversation(ctx, assistantID, "Docs"); !errors.Is(err, ErrConflict) {
@@ -457,19 +473,19 @@ func TestActionPendingWorkGuardsAndSuccessRetention(t *testing.T) {
 	if err := database.SetConversationAgentWorking(ctx, "active-child", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
-		_, err := tx.Conn().ExecContext(ctx, `INSERT INTO background_jobs(job_id,conversation_id,tool_use_id,command,pid,process_start_time,log_path,exit_path,started_at)
-			VALUES('job','active-child','tool','true',1,1,'log','exit',CURRENT_TIMESTAMP)`)
-		return err
+	if err := database.QueriesTx(ctx, func(q *generated.Queries) error {
+		return q.InsertBackgroundJob(ctx, generated.InsertBackgroundJobParams{
+			JobID: "job", ConversationID: "active-child", ToolUseID: "tool", Command: "true",
+			Pid: 1, ProcessStartTime: 1, LogPath: "log", ExitPath: "exit", StartedAt: time.Now().UTC(),
+		})
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := database.BeginAction(ctx, id, "release"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("descendant job allowed action: %v", err)
 	}
-	if err := database.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
-		_, err := tx.Conn().ExecContext(ctx, "UPDATE background_jobs SET exited=TRUE,notified=TRUE WHERE job_id='job'")
-		return err
+	if err := database.QueriesTx(ctx, func(q *generated.Queries) error {
+		return q.MarkBackgroundJobNotified(ctx, "job")
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -919,13 +935,15 @@ func TestAssistantProfileMigration(t *testing.T) {
 		// Conversations and the profile with its name turn on the tools the
 		// Assistant answers with, which are no longer on by default, unless
 		// they chose otherwise.
-		var profile string
-		if err := database.pool.Rx(ctx, func(ctx context.Context, rx *Rx) error {
-			return rx.Conn().QueryRowContext(ctx, "SELECT settings FROM profiles WHERE name = 'Assistant'").Scan(&profile)
+		var profile generated.Profile
+		if err := database.Queries(ctx, func(q *generated.Queries) error {
+			var err error
+			profile, err = q.GetProfile(ctx, "Assistant")
+			return err
 		}); err != nil {
 			t.Fatal(err)
 		}
-		profileOpts := ParseConversationOptions(profile)
+		profileOpts := ParseConversationOptions(profile.Settings)
 		chosen := func(settings, name string) string {
 			if strings.Contains(settings, `"`+name+`":"off"`) {
 				return "off"
