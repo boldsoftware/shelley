@@ -90,6 +90,8 @@ func (s *shelley) messageUserFork(id string) convo {
 // messageUserSeedCompaction writes a finished legacy compaction of a
 // conversation straight into the server's database, as an old Shelley left
 // it: a new generation that carries copies of every message.
+//
+//rawsql:exempt historical fixture: the compaction Shelley wrote before 1b89d5cd36 removed it
 func (s *shelley) messageUserSeedCompaction(id string) {
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(s.dir, "test.db"))
 	s.check(err)
