@@ -407,12 +407,9 @@ func TestCustomOpenAIModelsCapLegacyMaxOutputTokens(t *testing.T) {
 			modelID := "legacy-" + tc.provider
 			if _, err := testDB.CreateModel(context.Background(), generated.CreateModelParams{
 				ModelID: modelID, DisplayName: modelID, ProviderType: tc.provider,
-				Endpoint: server.URL, ApiKey: "test-key", ModelName: "gpt-5.6-sol",
+				Endpoint: server.URL, ApiKey: "test-key", ModelName: "gpt-5.6-sol", MaxTokens: 200000,
 			}); err != nil {
 				t.Fatalf("create model: %v", err)
-			}
-			if err := testDB.Pool().Exec(context.Background(), "UPDATE models SET max_tokens = ? WHERE model_id = ?", 200000, modelID); err != nil {
-				t.Fatalf("seed legacy max_tokens: %v", err)
 			}
 
 			manager, err := NewManager(&Config{DB: testDB, HTTPC: server.Client()})
