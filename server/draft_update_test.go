@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"shelley.exe.dev/db"
@@ -166,16 +167,9 @@ func TestUpdateDraftTextOnStartedConversation(t *testing.T) {
 	t.Parallel()
 	server, database, _ := newTestServer(t)
 
-	model := "test-model"
-	conv, err := database.CreateConversation(t.Context(), nil, true, nil, &model, db.ConversationOptions{})
-	if err != nil {
-		t.Fatalf("failed to create conversation: %v", err)
-	}
-	id := conv.ConversationID
+	// An imported conversation keeps its updated_at, so a move is visible.
 	backdated := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-	if err := database.Pool().Exec(t.Context(), "UPDATE conversations SET updated_at = ? WHERE conversation_id = ?", backdated, id); err != nil {
-		t.Fatalf("backdate updated_at: %v", err)
-	}
+	id := importStartedConversation(t, database, backdated)
 
 	w := draftPut(t, server, id, map[string]string{"draft": "next message"})
 	if w.Code != http.StatusOK {
@@ -199,21 +193,20 @@ func TestUpdateDraftTextOnStartedConversation(t *testing.T) {
 		t.Fatalf("saving text moved updated_at: %v, want %v", got.UpdatedAt, backdated)
 	}
 
-	// The same text again keeps its version; empty text clears it.
-	if err := database.Pool().Exec(t.Context(), "UPDATE conversations SET draft_updated_at = ? WHERE conversation_id = ?", backdated, id); err != nil {
-		t.Fatalf("backdate draft_updated_at: %v", err)
-	}
+	// The same text again keeps its version (any new one is later, if only
+	// by a millisecond); empty text clears it.
+	version := *got.DraftUpdatedAt
 	if w := draftPut(t, server, id, map[string]string{"draft": "next message"}); w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
-	if got, _ = database.GetConversationByID(t.Context(), id); !got.DraftUpdatedAt.Equal(backdated) {
-		t.Fatalf("unchanged text moved draft_updated_at: %v", got.DraftUpdatedAt)
+	if got, _ = database.GetConversationByID(t.Context(), id); !got.DraftUpdatedAt.Equal(version) {
+		t.Fatalf("unchanged text moved draft_updated_at: %v, want %v", got.DraftUpdatedAt, version)
 	}
 	if w := draftPut(t, server, id, map[string]string{"draft": ""}); w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
 	got, _ = database.GetConversationByID(t.Context(), id)
-	if got.Draft != "" || !got.DraftUpdatedAt.After(backdated) {
+	if got.Draft != "" || !got.DraftUpdatedAt.After(version) {
 		t.Fatalf("cleared: draft=%q draft_updated_at=%v", got.Draft, got.DraftUpdatedAt)
 	}
 	if !got.UpdatedAt.Equal(backdated) {
@@ -339,35 +332,57 @@ func TestUpdateDraftModelFlowsToOmittedModelPromote(t *testing.T) {
 // but still bumps updated_at (the conversation-list reorder key and the
 // draft-cache arbiter both key off it).
 func TestUpdateDraftEmptyBodyBumpsUpdatedAt(t *testing.T) {
-	t.Parallel()
-	server, database, _ := newTestServer(t)
+	synctest.Test(t, func(t *testing.T) {
+		server, database, _ := newTestServer(t)
 
-	origModel := "test-model"
-	origCwd := "/tmp/orig"
-	draft, err := database.CreateDraftConversation(t.Context(), &origCwd, &origModel, db.ConversationOptions{}, "my unsent draft")
-	if err != nil {
-		t.Fatalf("failed to create draft conversation: %v", err)
-	}
+		origModel := "test-model"
+		origCwd := "/tmp/orig"
+		draft, err := database.CreateDraftConversation(t.Context(), &origCwd, &origModel, db.ConversationOptions{}, "my unsent draft")
+		if err != nil {
+			t.Fatalf("failed to create draft conversation: %v", err)
+		}
+		if w := draftPut(t, server, draft.ConversationID, map[string]string{}); w.Code != http.StatusOK {
+			t.Fatalf("expected 200 for empty body, got %d: %s", w.Code, w.Body.String())
+		}
+		before, err := database.GetConversationByID(t.Context(), draft.ConversationID)
+		if err != nil {
+			t.Fatalf("reload conversation: %v", err)
+		}
 
-	// CURRENT_TIMESTAMP is second-granular; backdate the row so the bump
-	// is observable without sleeping.
-	backdated := time.Now().Add(-time.Hour).UTC()
-	if err := database.Pool().Exec(t.Context(), "UPDATE conversations SET updated_at = ? WHERE conversation_id = ?", backdated, draft.ConversationID); err != nil {
-		t.Fatalf("backdate updated_at: %v", err)
-	}
+		// updated_at is to the second; move the bubble's clock well past it.
+		time.Sleep(time.Hour)
+		w := draftPut(t, server, draft.ConversationID, map[string]string{})
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200 for empty body, got %d: %s", w.Code, w.Body.String())
+		}
+		got, err := database.GetConversationByID(t.Context(), draft.ConversationID)
+		if err != nil {
+			t.Fatalf("reload conversation: %v", err)
+		}
+		if got.Draft != "my unsent draft" || got.Model == nil || *got.Model != origModel || got.Cwd == nil || *got.Cwd != origCwd {
+			t.Fatalf("empty body changed fields: draft=%q model=%v cwd=%v", got.Draft, got.Model, got.Cwd)
+		}
+		if !got.UpdatedAt.Equal(before.UpdatedAt.Add(time.Hour)) {
+			t.Fatalf("updated_at = %v, want bumped an hour past %v", got.UpdatedAt, before.UpdatedAt)
+		}
+	})
+}
 
-	w := draftPut(t, server, draft.ConversationID, map[string]string{})
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200 for empty body, got %d: %s", w.Code, w.Body.String())
+// importStartedConversation imports an idle, started conversation last
+// updated at updatedAt into a project of its own, and returns its id.
+func importStartedConversation(t *testing.T, database *db.DB, updatedAt time.Time) string {
+	t.Helper()
+	ctx := t.Context()
+	if _, err := database.CreateProject(ctx, db.Project{Name: "imported"}, ""); err != nil {
+		t.Fatalf("CreateProject: %v", err)
 	}
-	got, err := database.GetConversationByID(t.Context(), draft.ConversationID)
-	if err != nil {
-		t.Fatalf("reload conversation: %v", err)
+	model := "test-model"
+	conv := generated.Conversation{
+		ConversationID: "imported-conversation", UserInitiated: true, CreatedAt: updatedAt, UpdatedAt: updatedAt,
+		Model: &model, ConversationOptions: "{}", CurrentGeneration: 1, Tags: "[]",
 	}
-	if got.Draft != "my unsent draft" || got.Model == nil || *got.Model != origModel || got.Cwd == nil || *got.Cwd != origCwd {
-		t.Fatalf("empty body changed fields: draft=%q model=%v cwd=%v", got.Draft, got.Model, got.Cwd)
+	if err := database.ImportConversations(ctx, "imported", []db.ImportConversation{{Conversation: db.ImportedConversation{Conversation: conv}}}); err != nil {
+		t.Fatalf("ImportConversations: %v", err)
 	}
-	if !got.UpdatedAt.After(backdated.Add(time.Minute)) {
-		t.Fatalf("updated_at not bumped: still %v", got.UpdatedAt)
-	}
+	return conv.ConversationID
 }
