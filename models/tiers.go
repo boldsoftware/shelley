@@ -79,6 +79,9 @@ var shadowPairs = []shadowPair{
 	// 1017 is a minor update to V4.1 Flash at the identical rate card, better on
 	// every axis DeepSeek reports, and shorter-winded per task.
 	{Better: "deepseek-v4.1-flash-1017-fireworks", Worse: "deepseek-v4.1-flash-fireworks"},
+	// 1214 is the next upgrade on both, at half of 1017's rate card.
+	{Better: "deepseek-v4.1-flash-1214-fireworks", Worse: "deepseek-v4.1-flash-1017-fireworks"},
+	{Better: "deepseek-v4.1-flash-1214-fireworks", Worse: "deepseek-v4.1-flash-fireworks"},
 	// Gemini 4 dropped the Pro name: Neon and Carbon succeed 3.1 Pro.
 	{Better: "gemini-4-neon", Worse: "gemini-3.1-pro"},
 	{Better: "gemini-4-carbon", Worse: "gemini-3.1-pro"},

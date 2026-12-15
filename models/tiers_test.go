@@ -194,6 +194,19 @@ func TestAssignTiers(t *testing.T) {
 		}
 	})
 
+	t.Run("deepseek v4.1 flash 1214 shadows 1017 and v4.1 flash", func(t *testing.T) {
+		tiers := AssignTiers([]string{"deepseek-v4.1-flash-1214-fireworks", "deepseek-v4.1-flash-1017-fireworks", "deepseek-v4.1-flash-fireworks"})
+		for id, want := range map[string]int{
+			"deepseek-v4.1-flash-1214-fireworks": Tier1,
+			"deepseek-v4.1-flash-1017-fireworks": Tier2,
+			"deepseek-v4.1-flash-fireworks":      Tier2,
+		} {
+			if tiers[id] != want {
+				t.Errorf("%s tier = %d, want %d", id, tiers[id], want)
+			}
+		}
+	})
+
 	t.Run("Gemini 4 shadows Gemini 3.x", func(t *testing.T) {
 		tiers := AssignTiers([]string{"gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-3.8-flash", "gemini-3.1-pro"})
 		for id, want := range map[string]int{

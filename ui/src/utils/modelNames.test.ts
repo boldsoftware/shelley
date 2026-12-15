@@ -69,6 +69,8 @@ eq("deepseek-v4p1-flash", "DeepSeek V4.1 Flash");
 // A dated point release keeps its date token on both spellings.
 eq("deepseek-v4.1-flash-1017-fireworks", "DeepSeek V4.1 Flash 1017");
 eq("deepseek-v4p1-flash-1017", "DeepSeek V4.1 Flash 1017");
+eq("deepseek-v4.1-flash-1214-fireworks", "DeepSeek V4.1 Flash 1214");
+eq("deepseek-v4p1-flash-1214", "DeepSeek V4.1 Flash 1214");
 eq("grok-4.5", "Grok 4.5");
 eq("kimi-k3-fireworks", "Kimi K3");
 eq("kimi-k2.7-code-fireworks", "Kimi K2.7 Code");

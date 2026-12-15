@@ -81,6 +81,15 @@ var (
 		SupportsImages:   true,
 	}
 
+	DeepseekV41Flash1214Fireworks = Model{
+		ModelName:        "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+		TextVerbosity:    "",
+		URL:              FireworksURL,
+		APIKeyEnv:        FireworksAPIKeyEnv,
+		IsReasoningModel: true,
+		SupportsImages:   true,
+	}
+
 	DeepseekV41Flash1017Fireworks = Model{
 		ModelName:        "accounts/fireworks/models/deepseek-v4p1-flash-1017",
 		TextVerbosity:    "",
