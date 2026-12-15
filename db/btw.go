@@ -120,7 +120,7 @@ func (db *DB) CreateBtwReaderConversation(ctx context.Context, params CreateBtwR
 				UserData: params.UserData, MarkAgentStart: true, BumpTimestamp: true,
 			},
 		} {
-			if _, err := insertMessageTx(ctx, q, message); err != nil {
+			if _, err := insertMessageTx(ctx, tx, message); err != nil {
 				return err
 			}
 		}

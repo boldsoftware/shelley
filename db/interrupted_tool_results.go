@@ -69,7 +69,7 @@ func (db *DB) RecordInterruptedToolResults(ctx context.Context, conversationID s
 		if len(results) == 0 {
 			return nil
 		}
-		message, err := insertMessageTx(ctx, q, CreateMessageParams{
+		message, err := insertMessageTx(ctx, tx, CreateMessageParams{
 			ConversationID: conversationID,
 			Type:           MessageTypeUser,
 			LLMData:        llm.Message{Role: llm.MessageRoleUser, Content: results},

@@ -523,15 +523,18 @@ func (db *DB) CreateDraftConversation(ctx context.Context, cwd, model *string, o
 		return nil, fmt.Errorf("failed to marshal conversation options: %w", err)
 	}
 	var conversation generated.Conversation
-	conversation, err = db.QueriesTxRes(ctx, func(q *generated.Queries) (generated.Conversation, error) {
-		return q.CreateDraftConversation(ctx, generated.CreateDraftConversationParams{
+	err = db.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
+		var err error
+		conversation, err = generated.New(tx.Conn()).CreateDraftConversation(ctx, generated.CreateDraftConversationParams{
 			ConversationID:      conversationID,
 			Slug:                nil,
 			Cwd:                 cwd,
 			Model:               model,
 			ConversationOptions: string(optsJSON),
 			Draft:               draft,
+			Now:                 tx.sqliteNow(),
 		})
+		return err
 	})
 	return &conversation, err
 }
@@ -551,6 +554,7 @@ func (db *DB) UpdateDraft(ctx context.Context, conversationID string, draft, mod
 		conv, err = q.UpdateConversationDraft(ctx, generated.UpdateConversationDraftParams{
 			ConversationID: conversationID,
 			Draft:          draft,
+			Now:            tx.sqliteNow(),
 			Model:          model,
 			Cwd:            cwd,
 		})
@@ -592,6 +596,7 @@ func (db *DB) PromoteDraft(ctx context.Context, conversationID string, cwd, mode
 		// race, the overrides must not touch the now-active conversation.
 		_, err := q.UpdateConversationDraft(ctx, generated.UpdateConversationDraftParams{
 			ConversationID: conversationID,
+			Now:            tx.sqliteNow(),
 			Model:          model,
 			Cwd:            cwd,
 		})
@@ -799,7 +804,7 @@ func (db *DB) AppendQueuedMessage(ctx context.Context, conversationID string, qm
 			return err
 		}
 		if sent.clears(conv) {
-			if err := q.ClearConversationDraft(ctx, conversationID); err != nil {
+			if err := q.ClearConversationDraft(ctx, generated.ClearConversationDraftParams{Now: tx.sqliteNow(), ConversationID: conversationID}); err != nil {
 				return err
 			}
 			conv, err = q.GetConversation(ctx, conversationID)
@@ -837,7 +842,7 @@ func (db *DB) ClearSentDraft(ctx context.Context, conversationID string, sent Se
 		if err != nil || !sent.clears(conv) {
 			return err
 		}
-		return q.ClearConversationDraft(ctx, conversationID)
+		return q.ClearConversationDraft(ctx, generated.ClearConversationDraftParams{Now: tx.sqliteNow(), ConversationID: conversationID})
 	})
 }
 
@@ -1938,6 +1943,11 @@ func nullableString(s string) *string {
 // unable to read an explicitly-stamped created_at back out.
 const sqliteDateTimeFormat = "2006-01-02T15:04:05.000Z"
 
+// sqliteNow is the transaction's start time, in a format SQLite's date and
+// time functions parse, to the millisecond (truncated, as SQLite's own
+// 'now' is).
+func (tx *Tx) sqliteNow() string { return tx.Now.UTC().Format(sqliteDateTimeFormat) }
+
 // sqliteTimeArg formats an explicit CreatedAt override for the generated
 // query's created_at arg, or nil to let SQL's COALESCE(..., CURRENT_TIMESTAMP)
 // apply the default.
@@ -1983,7 +1993,8 @@ func marshalMessageJSON(params CreateMessageParams) (llmDataJSON, userDataJSON, 
 // insertMessageTx inserts one message within an open Tx, allocating its
 // sequence_id and stamping the conversation's current generation. Shared by
 // CreateMessage and CreateMessages so single and bulk inserts are identical.
-func insertMessageTx(ctx context.Context, q *generated.Queries, params CreateMessageParams) (generated.Message, error) {
+func insertMessageTx(ctx context.Context, tx *Tx, params CreateMessageParams) (generated.Message, error) {
+	q := generated.New(tx.Conn())
 	if params.MarkAgentDone && params.MarkAgentStart {
 		return generated.Message{}, fmt.Errorf("insertMessageTx: MarkAgentDone and MarkAgentStart are mutually exclusive")
 	}
@@ -2068,7 +2079,7 @@ func insertMessageTx(ctx context.Context, q *generated.Queries, params CreateMes
 		}
 	}
 	if params.SentDraft.clears(conversation) {
-		if err := q.ClearConversationDraft(ctx, params.ConversationID); err != nil {
+		if err := q.ClearConversationDraft(ctx, generated.ClearConversationDraftParams{Now: tx.sqliteNow(), ConversationID: params.ConversationID}); err != nil {
 			return generated.Message{}, err
 		}
 	}
@@ -2083,7 +2094,7 @@ func (db *DB) CreateMessage(ctx context.Context, params CreateMessageParams) (*g
 	var message generated.Message
 	err := db.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
 		var err error
-		message, err = insertMessageTx(ctx, generated.New(tx.Conn()), params)
+		message, err = insertMessageTx(ctx, tx, params)
 		return err
 	})
 	return &message, err
@@ -2108,7 +2119,7 @@ func (db *DB) CreateMessages(ctx context.Context, paramsList []CreateMessagePara
 			if params.ConversationID != conversationID {
 				return fmt.Errorf("CreateMessages: all messages must share a conversation (%q != %q)", params.ConversationID, conversationID)
 			}
-			msg, err := insertMessageTx(ctx, q, params)
+			msg, err := insertMessageTx(ctx, tx, params)
 			if err != nil {
 				return err
 			}

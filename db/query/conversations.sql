@@ -8,7 +8,8 @@ RETURNING *;
 -- Drafts have no messages; the chat handler clears is_draft / draft when
 -- the user sends their first message via PromoteDraftConversation.
 INSERT INTO conversations (conversation_id, slug, user_initiated, cwd, model, conversation_options, is_draft, draft, draft_updated_at)
-VALUES (?, ?, TRUE, ?, ?, ?, TRUE, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'))
+VALUES (sqlc.arg(conversation_id), sqlc.arg(slug), TRUE, sqlc.arg(cwd), sqlc.arg(model), sqlc.arg(conversation_options), TRUE, sqlc.arg(draft),
+    strftime('%Y-%m-%d %H:%M:%f', CAST(sqlc.arg(now) AS TEXT)))
 RETURNING *;
 
 -- name: UpdateConversationDraft :one
@@ -23,17 +24,17 @@ RETURNING *;
 -- naming either yields no rows (ErrConversationNotDraft), atomically with a
 -- concurrent promotion. A draft's updated_at bumps so the conversation list
 -- reorders; a started conversation's stays, so saving its text leaves the
--- list as it is.
+-- list as it is. now is the transaction's time, to the millisecond.
 UPDATE conversations
 SET draft = COALESCE(sqlc.narg('draft'), draft),
     draft_updated_at = CASE
       WHEN sqlc.narg('draft') IS NULL OR sqlc.narg('draft') = draft THEN draft_updated_at
-      ELSE MAX(strftime('%Y-%m-%d %H:%M:%f', 'now'),
+      ELSE MAX(strftime('%Y-%m-%d %H:%M:%f', CAST(sqlc.arg(now) AS TEXT)),
                COALESCE(strftime('%Y-%m-%d %H:%M:%f', draft_updated_at, '+0.001 seconds'), ''))
     END,
     model = COALESCE(sqlc.narg('model'), model),
     cwd = COALESCE(sqlc.narg('cwd'), cwd),
-    updated_at = CASE WHEN is_draft THEN CURRENT_TIMESTAMP ELSE updated_at END
+    updated_at = CASE WHEN is_draft THEN strftime('%Y-%m-%d %H:%M:%S', CAST(sqlc.arg(now) AS TEXT)) ELSE updated_at END
 WHERE conversation_id = sqlc.arg('conversation_id')
   AND (is_draft = TRUE OR (sqlc.narg('model') IS NULL AND sqlc.narg('cwd') IS NULL))
 RETURNING *;
@@ -51,9 +52,9 @@ RETURNING *;
 -- Clears the composer's saved text once a message sent from it went out.
 UPDATE conversations
 SET draft = '',
-    draft_updated_at = MAX(strftime('%Y-%m-%d %H:%M:%f', 'now'),
+    draft_updated_at = MAX(strftime('%Y-%m-%d %H:%M:%f', CAST(sqlc.arg(now) AS TEXT)),
                            COALESCE(strftime('%Y-%m-%d %H:%M:%f', draft_updated_at, '+0.001 seconds'), ''))
-WHERE conversation_id = ? AND draft <> '';
+WHERE conversation_id = sqlc.arg(conversation_id) AND draft <> '';
 
 -- name: GetConversation :one
 SELECT * FROM conversations

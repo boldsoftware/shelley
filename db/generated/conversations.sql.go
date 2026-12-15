@@ -104,14 +104,19 @@ func (q *Queries) ClaimUpgradeInterruptedTurn(ctx context.Context, arg ClaimUpgr
 const clearConversationDraft = `-- name: ClearConversationDraft :exec
 UPDATE conversations
 SET draft = '',
-    draft_updated_at = MAX(strftime('%Y-%m-%d %H:%M:%f', 'now'),
+    draft_updated_at = MAX(strftime('%Y-%m-%d %H:%M:%f', CAST(?1 AS TEXT)),
                            COALESCE(strftime('%Y-%m-%d %H:%M:%f', draft_updated_at, '+0.001 seconds'), ''))
-WHERE conversation_id = ? AND draft <> ''
+WHERE conversation_id = ?2 AND draft <> ''
 `
 
+type ClearConversationDraftParams struct {
+	Now            string `json:"now"`
+	ConversationID string `json:"conversation_id"`
+}
+
 // Clears the composer's saved text once a message sent from it went out.
-func (q *Queries) ClearConversationDraft(ctx context.Context, conversationID string) error {
-	_, err := q.db.ExecContext(ctx, clearConversationDraft, conversationID)
+func (q *Queries) ClearConversationDraft(ctx context.Context, arg ClearConversationDraftParams) error {
+	_, err := q.db.ExecContext(ctx, clearConversationDraft, arg.Now, arg.ConversationID)
 	return err
 }
 
@@ -322,7 +327,8 @@ func (q *Queries) CreateConversation(ctx context.Context, arg CreateConversation
 
 const createDraftConversation = `-- name: CreateDraftConversation :one
 INSERT INTO conversations (conversation_id, slug, user_initiated, cwd, model, conversation_options, is_draft, draft, draft_updated_at)
-VALUES (?, ?, TRUE, ?, ?, ?, TRUE, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'))
+VALUES (?1, ?2, TRUE, ?3, ?4, ?5, TRUE, ?6,
+    strftime('%Y-%m-%d %H:%M:%f', CAST(?7 AS TEXT)))
 RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to
 `
 
@@ -333,6 +339,7 @@ type CreateDraftConversationParams struct {
 	Model               *string `json:"model"`
 	ConversationOptions string  `json:"conversation_options"`
 	Draft               string  `json:"draft"`
+	Now                 string  `json:"now"`
 }
 
 // Creates a conversation in draft state with the given initial draft text.
@@ -346,6 +353,7 @@ func (q *Queries) CreateDraftConversation(ctx context.Context, arg CreateDraftCo
 		arg.Model,
 		arg.ConversationOptions,
 		arg.Draft,
+		arg.Now,
 	)
 	var i Conversation
 	err := row.Scan(
@@ -2442,19 +2450,20 @@ UPDATE conversations
 SET draft = COALESCE(?1, draft),
     draft_updated_at = CASE
       WHEN ?1 IS NULL OR ?1 = draft THEN draft_updated_at
-      ELSE MAX(strftime('%Y-%m-%d %H:%M:%f', 'now'),
+      ELSE MAX(strftime('%Y-%m-%d %H:%M:%f', CAST(?2 AS TEXT)),
                COALESCE(strftime('%Y-%m-%d %H:%M:%f', draft_updated_at, '+0.001 seconds'), ''))
     END,
-    model = COALESCE(?2, model),
-    cwd = COALESCE(?3, cwd),
-    updated_at = CASE WHEN is_draft THEN CURRENT_TIMESTAMP ELSE updated_at END
-WHERE conversation_id = ?4
-  AND (is_draft = TRUE OR (?2 IS NULL AND ?3 IS NULL))
+    model = COALESCE(?3, model),
+    cwd = COALESCE(?4, cwd),
+    updated_at = CASE WHEN is_draft THEN strftime('%Y-%m-%d %H:%M:%S', CAST(?2 AS TEXT)) ELSE updated_at END
+WHERE conversation_id = ?5
+  AND (is_draft = TRUE OR (?3 IS NULL AND ?4 IS NULL))
 RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to
 `
 
 type UpdateConversationDraftParams struct {
 	Draft          *string `json:"draft"`
+	Now            string  `json:"now"`
 	Model          *string `json:"model"`
 	Cwd            *string `json:"cwd"`
 	ConversationID string  `json:"conversation_id"`
@@ -2471,10 +2480,11 @@ type UpdateConversationDraftParams struct {
 // naming either yields no rows (ErrConversationNotDraft), atomically with a
 // concurrent promotion. A draft's updated_at bumps so the conversation list
 // reorders; a started conversation's stays, so saving its text leaves the
-// list as it is.
+// list as it is. now is the transaction's time, to the millisecond.
 func (q *Queries) UpdateConversationDraft(ctx context.Context, arg UpdateConversationDraftParams) (Conversation, error) {
 	row := q.db.QueryRowContext(ctx, updateConversationDraft,
 		arg.Draft,
+		arg.Now,
 		arg.Model,
 		arg.Cwd,
 		arg.ConversationID,
