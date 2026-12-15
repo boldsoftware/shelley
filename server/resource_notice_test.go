@@ -552,16 +552,13 @@ func TestDiskSpaceCriticalEscalation(t *testing.T) {
 	}
 }
 
-// fillTestDB stops the database file from growing, then uses up its free pages
-// and the slack in the settings table, so inserts there (and anything that
-// needs a new page) fail with a real SQLITE_FULL.
+// fillTestDB stops the database file from growing, then uses up its free
+// pages and the slack in the settings table, so inserts there (and anything
+// that needs a new page) fail with a real SQLITE_FULL.
 func fillTestDB(t *testing.T, database *db.DB) {
 	t.Helper()
 	ctx := t.Context()
 	p := database.Pool()
-	if err := p.Exec(ctx, "CREATE TABLE disk_full_filler (b BLOB)"); err != nil {
-		t.Fatal(err)
-	}
 	var pages int
 	if err := p.Rx(ctx, func(ctx context.Context, rx *db.Rx) error {
 		return rx.Conn().QueryRowContext(ctx, "PRAGMA page_count").Scan(&pages)
@@ -571,12 +568,12 @@ func fillTestDB(t *testing.T, database *db.DB) {
 	if err := p.Exec(ctx, fmt.Sprintf("PRAGMA max_page_count=%d", pages)); err != nil {
 		t.Fatal(err)
 	}
-	for _, insert := range []func(i int) error{
-		func(int) error { return p.Exec(ctx, "INSERT INTO disk_full_filler VALUES (zeroblob(100))") },
-		func(i int) error { return database.SetSetting(ctx, fmt.Sprintf("test.filler.%d", i), "x") },
-	} {
+	// Large settings take the free pages; small ones then the slack the
+	// large ones leave.
+	for _, size := range []int{1000, 100, 1} {
+		value := strings.Repeat("x", size)
 		for i := 0; ; i++ {
-			err := insert(i)
+			err := database.SetSetting(ctx, fmt.Sprintf("test.filler.%d.%d", size, i), value)
 			if db.IsDiskFull(err) {
 				break
 			}
