@@ -32,6 +32,7 @@ import (
 	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
+	"shelley.exe.dev/exeenv"
 	"shelley.exe.dev/llm"
 	"shelley.exe.dev/mcp"
 	"shelley.exe.dev/modelproviders"
@@ -1872,15 +1873,27 @@ func (s *Server) notifyConversationListChanged() {
 	s.conversationListStream.notify()
 }
 
-// publicHostname returns the server's public hostname.
+// publicHostname returns the hostname this box has on exe.dev. Everything
+// that names the box to its owner asks here: the system prompt, the page,
+// links to a conversation and notifications.
+//
+// On exe.dev it asks the metadata service for the box's name each time, so
+// it follows a rename, and so a registered machine, whose own hostname is
+// whatever its owner called it, gets the name exe.dev knows it by.
 func publicHostname() string {
-	if h, err := os.Hostname(); err == nil {
-		if !strings.Contains(h, ".") {
-			return h + ".exe.xyz"
-		}
-		return h
+	h, err := os.Hostname()
+	if err != nil {
+		return "localhost"
 	}
-	return "localhost"
+	var env exeenv.Environment
+	var name string
+	if exeenv.OnExeDev() {
+		if e, err := exeenv.Current(); err == nil {
+			env = e
+			name, _ = exeenv.Name()
+		}
+	}
+	return env.PublicHostname(name, h)
 }
 
 // conversationURL returns the full URL for a conversation, using slug if available.

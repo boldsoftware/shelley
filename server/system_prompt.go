@@ -937,11 +937,8 @@ func collectSystemData(workingDir string, integrationSkills []skills.Skill, opts
 		if envErr == nil {
 			data.SudoAskURL = sudoAskURL(env.WebURL())
 		}
-		if hostname, err := os.Hostname(); err == nil {
-			// Asked each time: the box may have been renamed since
-			// Shelley started.
-			name, _ := exeenv.Name()
-			data.Hostname = env.PublicHostname(name, hostname)
+		if _, err := os.Hostname(); err == nil {
+			data.Hostname = publicHostname()
 		}
 		data.DefaultPort = exeDevDefaultPort()
 	}
