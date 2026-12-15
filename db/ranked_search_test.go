@@ -325,3 +325,18 @@ func TestRankedSearchSnippetsStripCitations(t *testing.T) {
 		t.Errorf("snippet %q", s)
 	}
 }
+
+// A conversation titled with every term outranks any that only mentions
+// them, however often.
+func TestRankedSearchTitleFirst(t *testing.T) {
+	f := newRankedFixture(t)
+	chatty := f.conv("", ConversationOptions{})
+	for range 3 {
+		f.msg(chatty, "user", "backups backups backups")
+	}
+	titled := f.convAt("backups", time.Now().Add(-time.Hour))
+	f.msg(titled, "agent", "nothing to see")
+	if got, want := rankedIDs(f.search("backups")), []string{titled, chatty}; !slices.Equal(got, want) {
+		t.Fatalf("order %v, want %v", got, want)
+	}
+}

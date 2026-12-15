@@ -41,7 +41,7 @@ const (
 	// those of every conversation that could rank, but for very common
 	// terms. Reading them costs about 0.3 s, warm, on a 7 GB database.
 	rankedHitLimit     = 5000
-	rankedSlugWeight   = 2.0
+	rankedSlugWeight   = 5.0
 	rankedMessageDecay = 0.5
 	rankedSnippets     = 2
 	// A term in more than rankedCommonShare of messages, as "the", is left
@@ -73,10 +73,12 @@ var rankedSearches = make(chan struct{}, 1)
 //
 // A conversation scores rankedSlugWeight times the idf share of the terms
 // its slug contains, plus its messages' scores, best first, decayed 1, 1/2,
-// 1/4, and so on: breadth counts, but less than double. A conversation
-// without matching messages needs every term in its slug. Ties go to the
-// most recently updated. Only the best rankedHitLimit messages count. Ask
-// Shelley's search conversations are left out.
+// 1/4, and so on: breadth counts, but less than double. A message scores
+// under FTS5's k1+1 = 2.2, and rankedSlugWeight is over twice that: a slug
+// with every term ranks above any conversation that only mentions them. A
+// conversation without matching messages needs every term in its slug.
+// Ties go to the most recently updated. Only the best rankedHitLimit
+// messages count. Ask Shelley's search conversations are left out.
 func (db *DB) RankedSearch(ctx context.Context, query string, limit int) ([]RankedConversation, error) {
 	terms := ftsTerms(query)
 	if len(terms) == 0 || limit <= 0 {

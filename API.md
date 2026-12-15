@@ -70,8 +70,9 @@ Unless noted, results exclude **archived** conversations.
 - `GET /api/conversations/archived` — archived list.
 - `GET /api/conversations/search/ranked?q=&limit=` — read-only
   full-text search of all top-level conversations, archived or not, best
-  match first. Matches in the slug weigh most, then user messages, then
-  agent text, then tool output. Every term must match in one message or
+  match first. A slug with every term ranks above any conversation that
+  only mentions them; then user messages weigh most, then agent text, then
+  tool output. Every term must match in one message or
   the slug, except that a term in over a fifth of all messages is dropped
   while a rarer one remains; terms of four or more characters match
   prefixes. Only one search runs at a time. `limit` defaults
