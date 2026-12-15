@@ -41,14 +41,7 @@ func TestBackgroundJobExitWriteFailure(t *testing.T) {
 		defer stopActiveConversationLoops(s)
 		job := recordStaleBackgroundJob(t, s)
 		// Fail the commit after the UPDATE returns its row.
-		if err := database.Pool().Exec(t.Context(), `
-			CREATE TABLE exit_parent (id INTEGER PRIMARY KEY);
-			CREATE TABLE exit_child (id INTEGER REFERENCES exit_parent(id) DEFERRABLE INITIALLY DEFERRED);
-			CREATE TRIGGER fail_job_exit AFTER UPDATE OF exited ON background_jobs
-			BEGIN INSERT INTO exit_child VALUES (1); END;
-		`); err != nil {
-			t.Fatal(err)
-		}
+		lift := failCommitAfter(t, database, "UPDATE OF exited ON background_jobs")
 		if w := stopBackgroundJob(t, s, job); w.Code != http.StatusInternalServerError {
 			t.Fatalf("stop: %d %s, want 500", w.Code, w.Body.String())
 		}
@@ -62,9 +55,7 @@ func TestBackgroundJobExitWriteFailure(t *testing.T) {
 		if notices := backgroundJobNotices(t, database, job.ConversationID); len(notices) != 0 {
 			t.Fatalf("failed commit sent notices: %+v", notices)
 		}
-		if err := database.Pool().Exec(t.Context(), "DROP TRIGGER fail_job_exit"); err != nil {
-			t.Fatal(err)
-		}
+		lift()
 		if w := stopBackgroundJob(t, s, job); w.Code != http.StatusNoContent {
 			t.Fatalf("retry stop: %d %s", w.Code, w.Body.String())
 		}

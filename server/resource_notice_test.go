@@ -246,14 +246,7 @@ func TestDiskSpaceDismissWriteError(t *testing.T) {
 	initTestDiskSpace(t, s, &available)
 	before := s.diskSpace.Load().snapshot()
 	// Fail at COMMIT, not in the settings statement itself.
-	if err := database.Pool().Exec(t.Context(), `
-		CREATE TABLE disk_parent (id INTEGER PRIMARY KEY);
-		CREATE TABLE disk_child (id INTEGER REFERENCES disk_parent(id) DEFERRABLE INITIALLY DEFERRED);
-		CREATE TRIGGER fail_disk_dismiss AFTER UPDATE ON settings WHEN NEW.key = 'internal.disk_space'
-		BEGIN INSERT INTO disk_child VALUES (1); END;
-	`); err != nil {
-		t.Fatal(err)
-	}
+	failCommitAfter(t, database, "UPDATE ON settings WHEN NEW.key = 'internal.disk_space'")
 	mux := http.NewServeMux()
 	s.RegisterRoutes(mux)
 	w := httptest.NewRecorder()
@@ -668,11 +661,7 @@ func TestStartOnFullDiskWithWorkingConversation(t *testing.T) {
 	s, database, _ := newTestServer(t)
 	seedInterruptedConversation(t, database, nil)
 	// In-place updates need no new pages, so make them grow the database.
-	if err := database.Pool().Exec(t.Context(), `CREATE TRIGGER grow_on_update AFTER UPDATE ON conversations BEGIN
-		INSERT OR REPLACE INTO settings (key, value) VALUES ('test.grow', hex(zeroblob(4096)));
-	END`); err != nil {
-		t.Fatal(err)
-	}
+	growOnUpdate(t, database, "conversations")
 	fillTestDB(t, database)
 	if _, err := database.ConsumeResumeAfterUpgrade(t.Context(), nil); !db.IsDiskFull(err) {
 		t.Fatalf("ConsumeResumeAfterUpgrade error = %v, want disk full", err)
