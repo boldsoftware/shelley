@@ -116,24 +116,45 @@ func importBody(path, project, id string) string {
 	return string(body)
 }
 
-// renameSourceConversation gives a conversation of the source database at
-// path another id, as someone editing it by hand might.
-func renameSourceConversation(t *testing.T, path, from, to string) {
+// renamedImportSource makes another Shelley's database, like
+// newImportSource's, whose conversation and subagent have the ids parent
+// and child, which this Shelley wouldn't have made: it imports them so.
+func renamedImportSource(t *testing.T, parent, child string) (path string) {
 	t.Helper()
-	raw, err := sql.Open("sqlite", path)
+	ctx := t.Context()
+	dir := t.TempDir()
+	orig, p, _ := newImportSource(t, filepath.Join(dir, "orig.db"))
+	orig.Close()
+	imps, err := db.ReadConversationsForImport(ctx, filepath.Join(dir, "orig.db"), []string{p.ConversationID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer raw.Close()
-	for _, stmt := range []string{
-		"UPDATE conversations SET conversation_id = ? WHERE conversation_id = ?",
-		"UPDATE conversations SET parent_conversation_id = ? WHERE parent_conversation_id = ?",
-		"UPDATE messages SET conversation_id = ? WHERE conversation_id = ?",
-	} {
-		if _, err := raw.Exec(stmt, to, from); err != nil {
-			t.Fatal(err)
+	imp := imps[0]
+	rename := func(c *db.ImportedConversation, id string) {
+		c.Conversation.ConversationID = id
+		for i := range c.Messages {
+			c.Messages[i].ConversationID = id
 		}
 	}
+	rename(&imp, parent)
+	rename(&imp.Subagents[0], child)
+	imp.Subagents[0].Conversation.ParentConversationID = &parent
+	path = filepath.Join(dir, "source.db")
+	source, err := db.New(db.Config{DSN: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	if err := source.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.CreateProject(ctx, db.Project{Name: "imported"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.ImportConversations(ctx, "imported", []db.ImportConversation{{Conversation: imp}}); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func TestImportConversations(t *testing.T) {
@@ -300,25 +321,16 @@ func TestImportConversationsRefused(t *testing.T) {
 	wantAttention(t, database, nil, parent.ConversationID, child.ConversationID)
 }
 
-// Conversation ids someone renamed import, unless they aren't printable
-// UTF-8 or a single path element. An own VM's name comes
-// from its conversation's id, so a VM project refuses ids that don't make
-// an exe.dev VM name.
+// Conversation ids this Shelley wouldn't make import (the ones it can't
+// use are refused by db.ImportConversations). An own VM's name comes from
+// its conversation's id, so a VM project refuses ids that don't make an
+// exe.dev VM name.
 func TestImportConversationsRenamed(t *testing.T) {
 	t.Parallel()
 	s, database, _, _ := newActionFixture(t, "true", false)
 	s.conversationVMs.exe = (&fakeExeDev{vms: map[string]string{}}).exec
 	vmProject := workspaceResponse[db.Project](t, workspaceAPI(s, "POST", "/api/projects",
 		`{"name":"Remote","cwd":"/home/exedev/repo","vm":{"base":"repo-base","integration":"me-exe"}}`), 201).Name
-	source := func(parent, child string) (path string) {
-		t.Helper()
-		path = filepath.Join(t.TempDir(), "source.db")
-		src, p, c := newImportSource(t, path)
-		src.Close()
-		renameSourceConversation(t, path, p.ConversationID, parent)
-		renameSourceConversation(t, path, c.ConversationID, child)
-		return path
-	}
 	refuse := func(name, path, project, id, reason string) {
 		t.Helper()
 		response := workspaceAPI(s, "POST", "/api/conversations/import", importBody(path, project, id))
@@ -329,16 +341,8 @@ func TestImportConversationsRenamed(t *testing.T) {
 			t.Fatalf("%s: imported anyway", name)
 		}
 	}
-	const unusable = "not a single path element of printable UTF-8"
-	refuse("newline", source("cabc\nMatch all", "chelper"), "Commands", "cabc\nMatch all", unusable)
-	refuse("tab in subagent", source("cparent", "c\thelper"), "Commands", "cparent", unusable)
-	refuse("DEL in subagent", source("cparent", "chelper\x7f"), "Commands", "cparent", unusable)
-	refuse("invalid UTF-8 in subagent", source("cparent", "c\xffhelper"), "Commands", "cparent", unusable)
-	refuse("slash", source("../../escape", "chelper"), "Commands", "../../escape", unusable)
-	refuse("dot-dot subagent", source("cparent", ".."), "Commands", "cparent", unusable)
-	refuse("empty subagent", source("cparent", ""), "Commands", "cparent", unusable)
 
-	path := source("My Task 1", "My Task 1 helper")
+	path := renamedImportSource(t, "My Task 1", "My Task 1 helper")
 	refuse("VM project", path, vmProject, "My Task 1", `"repo-base-my task 1" is not an exe.dev VM name`)
 	workspaceResponse[map[string]any](t, workspaceAPI(s, "POST", "/api/conversations/import", importBody(path, "Commands", "My Task 1")), http.StatusCreated)
 	for _, id := range []string{"My Task 1", "My Task 1 helper"} {
