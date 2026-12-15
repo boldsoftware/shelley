@@ -769,24 +769,13 @@ func TestCreateMessageFoldsAgentWorkingAndTimestamp(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	conv, err := database.CreateConversation(ctx, stringPtr("fold"), true, nil, nil, ConversationOptions{})
-	if err != nil {
-		t.Fatalf("CreateConversation: %v", err)
-	}
+	// An hour-old conversation, so a CURRENT_TIMESTAMP bump (second
+	// granularity) is observably newer even within one wall-clock second.
+	conv := importConversationAt(t, database, "fold", time.Now().Add(-time.Hour))
 	if conv.AgentWorking {
 		t.Fatalf("new conversation should not be agent_working")
 	}
-
-	// Backdate updated_at so a CURRENT_TIMESTAMP bump (second granularity) is
-	// observably newer even when the test runs within the same wall-clock second.
-	backdated := time.Now().Add(-time.Hour).UTC()
-	if err := database.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
-		_, err := tx.Conn().ExecContext(ctx, "UPDATE conversations SET updated_at = ? WHERE conversation_id = ?", backdated, conv.ConversationID)
-		return err
-	}); err != nil {
-		t.Fatalf("backdate updated_at: %v", err)
-	}
-	startTimestamp := backdated
+	startTimestamp := conv.UpdatedAt
 
 	// MarkAgentStart + BumpTimestamp in one Tx (one commit hook).
 	var commits int
