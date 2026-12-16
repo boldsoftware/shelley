@@ -24,6 +24,9 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	exeenv.Configure(env) // server tests must not reach the VM metadata service
+	// Nor ask it the VM's name: a connection made for a test in a synctest
+	// bubble may serve another test's request, which is fatal.
+	os.Setenv(exeenv.MetadataAddrEnv, "127.0.0.1:1")
 	exeDevDefaultPortHTTPClient = &http.Client{Transport: defaultPortTestTransport{}}
 	// Default to a failing reflection client so server tests never make real
 	// network calls. Tests that exercise reflection override this explicitly.
