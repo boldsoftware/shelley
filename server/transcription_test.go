@@ -189,30 +189,6 @@ func TestValidateTranscriptionPath(t *testing.T) {
 	}
 }
 
-func TestProbeHasVideo(t *testing.T) {
-	for _, tt := range []struct {
-		probe string
-		want  bool
-	}{
-		{`{"streams":[{"codec_type":"audio"},{"codec_type":"video"}],"format":{}}`, true},
-		{`{"streams":[{"codec_type":"audio"}],"format":{}}`, false},
-	} {
-		run := func(_ context.Context, name string, args ...string) ([]byte, error) {
-			if name != "ffprobe" || args[len(args)-1] != "/tmp/media.webm" {
-				return nil, fmt.Errorf("unexpected command: %s %v", name, args)
-			}
-			return []byte(tt.probe), nil
-		}
-		got, err := probeHasVideo(context.Background(), "/tmp/media.webm", run)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != tt.want {
-			t.Errorf("probeHasVideo(%s) = %v, want %v", tt.probe, got, tt.want)
-		}
-	}
-}
-
 func queuedTranscriptionReceipt(t *testing.T, w *httptest.ResponseRecorder, database *db.DB, parentID string) db.QueuedMessage {
 	t.Helper()
 	var receipt map[string]string
@@ -916,7 +892,7 @@ func TestQueuedTranscriptionRecoveryResumesInterruptedWork(t *testing.T) {
 	_, queued, err := database.CreateQueuedTranscription(t.Context(), parent.ConversationID, db.QueuedMessage{
 		ID: "interrupted-queued", CreatedAt: time.Now().UTC(), Model: "predictable",
 		Kind: db.QueuedMessageKindTranscription, State: db.QueuedMessageStateWorking,
-		Transcription: &db.QueuedTranscription{MediaPath: "/tmp/interrupted.webm"},
+		Transcription: &db.QueuedTranscription{MediaPath: transcriptionTestFile(t, "interrupted.webm")},
 	}, db.SentDraft{})
 	if err != nil {
 		t.Fatal(err)
@@ -951,7 +927,7 @@ func TestQueuedTranscriptionRecoveryIncludesArchivedParents(t *testing.T) {
 	_, queued, err := database.CreateQueuedTranscription(t.Context(), parent.ConversationID, db.QueuedMessage{
 		ID: "archived-queued", CreatedAt: time.Now().UTC(), Model: "predictable",
 		Kind: db.QueuedMessageKindTranscription, State: db.QueuedMessageStateWorking,
-		Transcription: &db.QueuedTranscription{MediaPath: "/tmp/archived.webm"},
+		Transcription: &db.QueuedTranscription{MediaPath: transcriptionTestFile(t, "archived.webm")},
 	}, db.SentDraft{})
 	if err != nil {
 		t.Fatal(err)
@@ -985,7 +961,7 @@ func TestQueuedTranscriptionRecoveryIsIdempotent(t *testing.T) {
 	_, queued, err := database.CreateQueuedTranscription(t.Context(), parent.ConversationID, db.QueuedMessage{
 		ID: "recovery-queued", CreatedAt: time.Now().UTC(), Model: "predictable",
 		Kind: db.QueuedMessageKindTranscription, State: db.QueuedMessageStateWorking,
-		Transcription: &db.QueuedTranscription{MediaPath: "/tmp/recovery.webm"},
+		Transcription: &db.QueuedTranscription{MediaPath: transcriptionTestFile(t, "recovery.webm")},
 	}, db.SentDraft{})
 	if err != nil {
 		t.Fatal(err)

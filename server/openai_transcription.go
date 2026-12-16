@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -339,6 +340,9 @@ func (t *openAIRecordingTranscriber) prepareUpload(ctx context.Context, mediaPat
 	cleanup := func() { _ = os.Remove(preparedPath) }
 	if _, err := t.mediaRun(ctx, "ffmpeg", "-y", "-i", mediaPath, "-map", "0:a:0", "-vn", "-c:a", "aac", "-b:a", "64k", preparedPath); err != nil {
 		cleanup()
+		if errors.Is(err, exec.ErrNotFound) {
+			return "", func() {}, errors.New("recording is larger than 25 MB, and FFmpeg, which shrinks it, isn't installed; install FFmpeg or send a shorter recording")
+		}
 		return "", func() {}, fmt.Errorf("prepare oversized recording audio: %w", err)
 	}
 	preparedInfo, err := os.Stat(preparedPath)

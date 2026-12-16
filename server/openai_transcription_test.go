@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -771,5 +772,25 @@ func TestOpenAIRecordingTranscriberRejectsStillOversizedPreparedAudio(t *testing
 	}
 	if _, err := os.Stat(preparedPath); !os.IsNotExist(err) {
 		t.Fatalf("rejected prepared audio was not removed: %v", err)
+	}
+}
+
+func TestOpenAIRecordingTranscriberOversizedWithoutFFmpeg(t *testing.T) {
+	mediaPath := transcriptionTestFile(t, "long.webm")
+	if err := os.Truncate(mediaPath, maxTranscriptionUpload+1); err != nil {
+		t.Fatal(err)
+	}
+	transcriber := &openAIRecordingTranscriber{
+		client: http.DefaultClient,
+		resolveModel: func(modelName string) (models.TranscriptionModel, error) {
+			return models.TranscriptionModel{Model: modelName, Endpoint: "http://unused.invalid"}, nil
+		},
+		mediaRun: func(_ context.Context, name string, _ ...string) ([]byte, error) {
+			return nil, fmt.Errorf("%s: %w", name, &exec.Error{Name: name, Err: exec.ErrNotFound})
+		},
+	}
+	_, err := transcriber.Transcribe(t.Context(), mediaPath, "context", nil, false)
+	if err == nil || !strings.Contains(err.Error(), "install FFmpeg or send a shorter recording") {
+		t.Fatalf("error = %v", err)
 	}
 }

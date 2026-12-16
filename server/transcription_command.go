@@ -103,28 +103,6 @@ func runMediaCommand(ctx context.Context, name string, args ...string) ([]byte, 
 	return out, nil
 }
 
-// probeHasVideo reports whether the media at path has a video stream.
-func probeHasVideo(ctx context.Context, path string, run mediaCommandRunner) (bool, error) {
-	out, err := run(ctx, "ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "json", path)
-	if err != nil {
-		return false, err
-	}
-	var probe struct {
-		Streams []struct {
-			CodecType string `json:"codec_type"`
-		} `json:"streams"`
-	}
-	if err := json.Unmarshal(out, &probe); err != nil {
-		return false, fmt.Errorf("parse ffprobe output: %w", err)
-	}
-	for _, stream := range probe.Streams {
-		if stream.CodecType == "video" {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 // validateTranscriptionCommand reports whether message is a built-in
 // /transcription command and, if so, validates its uploaded media path.
 func validateTranscriptionCommand(message string) (mediaPath, context string, isTranscription bool, err error) {
