@@ -3516,54 +3516,57 @@ func (s *Server) handleDismissUpgradePrompt(w http.ResponseWriter, r *http.Reque
 // handleModelRefresh refreshes the non-custom model catalog and returns the
 // same shape as GET /api/models.
 func (s *Server) handleModelRefresh(w http.ResponseWriter, r *http.Request) {
-	if s.refreshBuiltModels == nil && s.refreshModelCatalog == nil {
-		http.Error(w, "model refresh is not configured", http.StatusNotImplemented)
-		return
-	}
-	refresher, ok := s.llmManager.(builtModelRefresher)
-	if !ok {
-		http.Error(w, "model manager does not support refresh", http.StatusInternalServerError)
-		return
-	}
-	s.modelRefreshMu.Lock()
-	defer s.modelRefreshMu.Unlock()
-	var builtModels []models.Built
-	var incomplete bool
-	var err error
-	if s.refreshModelCatalog != nil {
-		builtModels, incomplete, err = s.refreshModelCatalog(r.Context())
-	} else {
-		builtModels, err = s.refreshBuiltModels(r.Context())
-	}
+	modelList, incomplete, status, err := s.refreshModels(r.Context())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, err.Error(), status)
 		return
 	}
-	s.modelCatalogMu.Lock()
-	if err := r.Context().Err(); err != nil {
-		s.modelCatalogMu.Unlock()
-		http.Error(w, err.Error(), http.StatusRequestTimeout)
-		return
-	}
-	if err := refresher.RefreshBuiltModels(builtModels); err != nil {
-		s.modelCatalogMu.Unlock()
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	s.modelDiscoveryIncomplete = incomplete
-	modelList := s.getModelList()
-	s.modelCatalogMu.Unlock()
 	if incomplete {
 		w.Header().Set("X-Shelley-Model-Discovery-Incomplete", "true")
 	}
-	s.notifyModelsChanged()
-
 	if err := s.hideDismissedUpgrades(r.Context(), modelList); err != nil {
 		s.internalError(w, "Failed to read dismissed upgrades", err)
 		return
 	}
 	markDefaultModel(modelList, s.effectiveDefaultModel(modelList))
 	writeJSON(w, http.StatusOK, modelList)
+}
+
+// refreshModels rediscovers the model catalog, publishes it, and returns
+// it. On error it returns the HTTP status that describes the failure.
+func (s *Server) refreshModels(ctx context.Context) (modelList []ModelInfo, incomplete bool, status int, err error) {
+	if s.refreshBuiltModels == nil && s.refreshModelCatalog == nil {
+		return nil, false, http.StatusNotImplemented, errors.New("model refresh is not configured")
+	}
+	refresher, ok := s.llmManager.(builtModelRefresher)
+	if !ok {
+		return nil, false, http.StatusInternalServerError, errors.New("model manager does not support refresh")
+	}
+	s.modelRefreshMu.Lock()
+	defer s.modelRefreshMu.Unlock()
+	var builtModels []models.Built
+	if s.refreshModelCatalog != nil {
+		builtModels, incomplete, err = s.refreshModelCatalog(ctx)
+	} else {
+		builtModels, err = s.refreshBuiltModels(ctx)
+	}
+	if err != nil {
+		return nil, false, http.StatusInternalServerError, err
+	}
+	s.modelCatalogMu.Lock()
+	if err := ctx.Err(); err != nil {
+		s.modelCatalogMu.Unlock()
+		return nil, false, http.StatusRequestTimeout, err
+	}
+	if err := refresher.RefreshBuiltModels(builtModels); err != nil {
+		s.modelCatalogMu.Unlock()
+		return nil, false, http.StatusInternalServerError, err
+	}
+	s.modelDiscoveryIncomplete = incomplete
+	modelList = s.getModelList()
+	s.modelCatalogMu.Unlock()
+	s.notifyModelsChanged()
+	return modelList, incomplete, http.StatusOK, nil
 }
 
 // markDefaultModel sets IsDefault=true on the entry matching defaultID.

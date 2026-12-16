@@ -2452,6 +2452,7 @@ func (s *Server) StartWithListeners(tcpListener net.Listener, socketPath string)
 	// Start auto-upgrade routine
 	go s.autoUpgradeRoutine()
 	go s.idleRestartRoutine()
+	go s.workspaceModelRefreshRoutine(s.shutdownCh)
 
 	// Get actual port from listener. With -listen-unix the web UI is reachable
 	// only through a Unix socket; there is no port then, and

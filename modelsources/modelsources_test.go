@@ -1474,6 +1474,33 @@ func TestLLMIntegrationPreferredReasoningAppliesToPreferredModel(t *testing.T) {
 	}
 }
 
+// exed's auto default suggests these levels for these models; the models
+// manager applies them only if the model's service supports them.
+func TestLLMIntegrationPreferredReasoningReachesService(t *testing.T) {
+	for _, tc := range []struct{ id, provider, native, api, level string }{
+		{"anthropic/claude-opus-5-5", "anthropic", "claude-opus-5-5", "anthropic_messages", "high"},
+		{"anthropic/claude-opus-5-5", "anthropic", "claude-opus-5-5", "anthropic_messages", "medium"},
+		{"openai/gpt-6.3-astra", "openai", "gpt-6.3-astra", "openai_responses", "medium"},
+	} {
+		built := Build(models.All(), []Source{LLMIntegration(&LLMIntegrationConfig{
+			Name: "llm", Host: "llm.int.exe.xyz", URL: "https://llm.int.exe.xyz",
+			PreferredModel: tc.id, PreferredReasoning: tc.level,
+			Models: []IntegrationModel{{ID: tc.id, Provider: tc.provider, NativeID: tc.native, APIs: []string{tc.api}}},
+		}, "")}, &http.Client{}, nil)
+		mgr, err := models.NewManager(&models.Config{Models: built})
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc, err := mgr.GetService(built[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := llm.ServiceDefaultReasoningLevel(svc); got != tc.level {
+			t.Errorf("%s with preferred reasoning %s: default reasoning %q", tc.id, tc.level, got)
+		}
+	}
+}
+
 // An exe.dev LLM integration serves Gemini's native API under /google.
 func TestIntegrationBuildsGeminiModels(t *testing.T) {
 	var paths []string
