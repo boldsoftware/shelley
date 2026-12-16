@@ -436,10 +436,13 @@ type Server struct {
 	activeConversations   map[string]*ConversationManager
 	// Serialize fallback delivery with Stop so a late completion cannot
 	// restart a parent whose queue was just cleared.
-	stoppedParents           map[string]bool        // guarded by mu
-	stoppingParents          map[string]bool        // guarded by mu; a send during Stop must not reopen the fence
-	owedTurnEnds             map[string]owedTurnEnd // guarded by mu; see announceTurnEnd
-	owedTurnEndSeq           uint64                 // guarded by mu
+	stoppedParents  map[string]bool         // guarded by mu
+	stoppingParents map[string]bool         // guarded by mu; a send during Stop must not reopen the fence
+	owedTurnEnds    map[string]*owedTurnEnd // guarded by mu; see announceTurnEnd
+	// judgingTurnEnds has, per conversation, the sequence id of the message
+	// that ended the turn the model is being asked about (guarded by mu); see
+	// turnEndJudged.
+	judgingTurnEnds          map[string]int64
 	searchChatMu             sync.Mutex
 	mu                       sync.Mutex
 	deletingConversations    map[string]bool
@@ -596,7 +599,8 @@ func NewServer(database *db.DB, llmManager LLMProvider, toolSetConfig claudetool
 		activeConversations:   make(map[string]*ConversationManager),
 		stoppedParents:        make(map[string]bool),
 		stoppingParents:       make(map[string]bool),
-		owedTurnEnds:          make(map[string]owedTurnEnd),
+		owedTurnEnds:          make(map[string]*owedTurnEnd),
+		judgingTurnEnds:       make(map[string]int64),
 		exePushed:             make(map[string]int64),
 		heldTurnEnds:          make(map[string]*heldTurnEnd),
 		deletingConversations: make(map[string]bool),
@@ -1560,18 +1564,33 @@ func (s *Server) insertMessages(ctx context.Context, conversationID string, para
 	s.mu.Lock()
 	mgr := s.activeConversations[conversationID]
 	s.mu.Unlock()
+	turnStarts := slices.ContainsFunc(params, func(p db.CreateMessageParams) bool { return p.MarkAgentStart })
+	if mgr != nil && turnStarts {
+		mgr.syncAgentWorking(true)
+	}
+	if turnStarts {
+		// The conversation moved on, by its user's hand or by itself: a
+		// push for its last turn end is stale. After the turn end stopped
+		// being owed, so its pushes are held by now or never will be.
+		s.seeTurnEnd(conversationID, math.MaxInt64)
+	}
 	if mgr != nil {
-		if slices.ContainsFunc(params, func(p db.CreateMessageParams) bool { return p.MarkAgentStart }) {
-			mgr.syncAgentWorking(true)
-		}
 		if slices.ContainsFunc(params, func(p db.CreateMessageParams) bool { return p.MarkAgentDone }) {
-			mgr.syncAgentWorking(false)
 			// Only an actual successful turn arms the idle timer. Compaction
 			// carries old end-of-turn rows through this same insertion path.
-			if i := slices.IndexFunc(params, func(p db.CreateMessageParams) bool {
+			i := slices.IndexFunc(params, func(p db.CreateMessageParams) bool {
 				return p.MarkAgentDone && p.Type == db.MessageTypeAgent
-			}); i >= 0 {
-				mgr.scheduleIdleWork(created[i].SequenceID)
+			})
+			if i >= 0 {
+				// Its announcement waits for the verdict the idle work asks
+				// for.
+				s.mu.Lock()
+				s.judgingTurnEnds[conversationID] = created[i].SequenceID
+				s.mu.Unlock()
+			}
+			mgr.syncAgentWorking(false)
+			if i >= 0 && !mgr.scheduleIdleWork(created[i].SequenceID) {
+				s.turnEndJudged(conversationID, created[i].SequenceID, "")
 			}
 		}
 		mgr.Touch()
@@ -1978,14 +1997,20 @@ func (s *Server) hasActiveDelegatedWork(ctx context.Context, conversationID stri
 // message will start a turn, or already has. Delegated work is checked first
 // because it queues its message before it stops counting, and draining a
 // message marks the conversation working in the transaction that dequeues
-// it, so the conversation read after sees the message either way. The loop
-// is checked after the conversation for the same reason: it marks the
-// conversation working before it stops reporting the turn it took.
+// it, so the conversation read after sees the message either way.
 func (s *Server) willWorkAgain(ctx context.Context, conversationID string) (bool, error) {
 	delegated, err := s.hasActiveDelegatedWork(ctx, conversationID)
 	if err != nil || delegated {
 		return delegated, err
 	}
+	return s.turnStarting(ctx, conversationID)
+}
+
+// turnStarting reports whether a queued message will start a turn of
+// conversationID, or already has. The loop is checked after the conversation
+// because it marks the conversation working before it stops reporting the
+// turn it took.
+func (s *Server) turnStarting(ctx context.Context, conversationID string) (bool, error) {
 	conv, err := s.db.GetConversationByID(ctx, conversationID)
 	if err != nil {
 		return false, fmt.Errorf("load conversation: %w", err)
@@ -2018,11 +2043,31 @@ func (s *Server) willWorkAgain(ctx context.Context, conversationID string) (bool
 	return cm != nil && cm.undrainableID() != head.ID, nil
 }
 
-// owedTurnEnd is an ended turn whose notifications wait for its conversation
-// to go idle.
+// turnEndVerdictGrace is how long a turn end's notifications wait for the
+// model's verdict on what the conversation awaits.
+const turnEndVerdictGrace = 10 * time.Second
+
+// owedTurnEnd is an ended turn whose notifications wait: for the model's
+// verdict on whether its conversation awaits the user, or for the work the
+// conversation waits on. Its fields are guarded by Server.mu.
 type owedTurnEnd struct {
 	model string
-	seq   uint64 // tells apart turns of one conversation
+	// endSeq is the sequence id of the message that ended the turn, if the
+	// model is asked about it.
+	endSeq int64
+	// judging is set while the verdict is awaited.
+	judging bool
+	// awaiting is the verdict, db.AwaitingUser or db.AwaitingWork, if there
+	// is one.
+	awaiting string
+	// heldForWork is set once the turn end waited on delegated work.
+	heldForWork bool
+	// waited is set once the turn end, its verdict in, waited on delegated
+	// work or on a queued message.
+	waited bool
+	// seen is the highest sequence id a client reported seeing meanwhile:
+	// see holdTurnEnd.
+	seen int64
 }
 
 // publishConversationState broadcasts a conversation state update to ALL active
@@ -2037,6 +2082,7 @@ func (s *Server) publishConversationState(state ConversationState) {
 		// This turn's end is announced instead.
 		s.mu.Lock()
 		delete(s.owedTurnEnds, state.ConversationID)
+		delete(s.judgingTurnEnds, state.ConversationID)
 		s.mu.Unlock()
 	} else {
 		notifEvent = s.announceTurnEnd(state.ConversationID, state.Model)
@@ -2050,9 +2096,16 @@ func (s *Server) publishConversationState(state ConversationState) {
 
 // announceTurnEnd sends the notifications for the turn of conversationID that
 // just ended, and returns the event the UI raises a browser notification from,
-// or nil if nothing was sent. Only an idle conversation is announced: one that
-// will work again owes the announcement until it goes idle (see
-// settleTurnEnds), since a later turn may be the one worth announcing.
+// or nil if nothing was sent. A turn end is announced once the conversation
+// awaits its user. The model is asked (see requestAfterTurn), and the
+// announcement is owed until it answers. If it says yes, the turn end is
+// announced, whatever else is running. If it says no, the conversation
+// expects to carry on by itself: its turn end is announced only if delegated
+// work it waited on ends without starting another turn (see settleTurnEnds).
+// With no verdict, an idle conversation is announced: one that delegated work
+// will wake owes the announcement until it goes idle, since a later turn may
+// be the one worth announcing. What is owed is forgotten if the server
+// restarts.
 func (s *Server) announceTurnEnd(conversationID, model string) *notifications.Event {
 	ctx := context.Background()
 	conv, err := s.db.GetConversationByID(ctx, conversationID)
@@ -2079,11 +2132,47 @@ func (s *Server) announceTurnEnd(conversationID, model string) *notifications.Ev
 	}
 	// Owe the announcement before checking for pending work, so whatever
 	// ends that work and settles finds it.
+	owed := &owedTurnEnd{model: model}
 	s.mu.Lock()
-	s.owedTurnEndSeq++
-	s.owedTurnEnds[conversationID] = owedTurnEnd{model: model, seq: s.owedTurnEndSeq}
+	owed.endSeq = s.judgingTurnEnds[conversationID]
+	judging := owed.endSeq != 0
+	owed.judging = judging
+	s.owedTurnEnds[conversationID] = owed
 	s.mu.Unlock()
+	if judging {
+		time.AfterFunc(turnEndVerdictGrace, func() {
+			s.mu.Lock()
+			waiting := s.owedTurnEnds[conversationID] == owed && owed.judging
+			owed.judging = false
+			s.mu.Unlock()
+			if waiting {
+				s.settleTurnEnds(conversationID)
+			}
+		})
+	}
 	return s.takeOwedTurnEnd(ctx, conversationID)
+}
+
+// turnEndJudged takes the model's verdict on the turn of conversationID that
+// ended at endSeq: db.AwaitingUser or db.AwaitingWork, or "" if the model
+// was not asked or gave no usable answer. A verdict later than
+// turnEndVerdictGrace still counts if the turn end is still owed.
+func (s *Server) turnEndJudged(conversationID string, endSeq int64, awaiting string) {
+	s.mu.Lock()
+	if s.judgingTurnEnds[conversationID] == endSeq {
+		delete(s.judgingTurnEnds, conversationID)
+	}
+	owed := s.owedTurnEnds[conversationID]
+	if owed == nil || owed.endSeq != endSeq {
+		s.mu.Unlock()
+		return
+	}
+	owed.judging = false
+	if awaiting != "" {
+		owed.awaiting = awaiting
+	}
+	s.mu.Unlock()
+	s.settleTurnEnds(conversationID)
 }
 
 // announcesTurnEnds reports whether conv's turn ends are announced at all.
@@ -2099,10 +2188,10 @@ func (s *Server) announcesTurnEnds(conv *generated.Conversation) bool {
 }
 
 // settleTurnEnds announces the turn end that conversationID or any of its
-// ancestors owes, once that conversation is idle: the work it waited on ended
-// without starting another turn (a subagent that did not report back, a
-// queue the user cleared or that cannot drain, a job notice answered before
-// it was marked delivered).
+// ancestors owes, if it is due now: its verdict came, or the work it waited
+// on ended without starting another turn (a subagent that did not report
+// back, a queue the user cleared or that cannot drain, a job notice answered
+// before it was marked delivered).
 func (s *Server) settleTurnEnds(conversationID string) {
 	s.mu.Lock()
 	none := len(s.owedTurnEnds) == 0
@@ -2121,13 +2210,13 @@ func (s *Server) settleTurnEnds(conversationID string) {
 	}
 }
 
-// takeOwedTurnEnd sends conversationID's owed turn end if it is idle now, and
-// returns the event; nil if nothing was sent.
+// takeOwedTurnEnd sends conversationID's owed turn end if it is due now (see
+// announceTurnEnd), and returns the event; nil if nothing was sent.
 func (s *Server) takeOwedTurnEnd(ctx context.Context, conversationID string) *notifications.Event {
 	s.mu.Lock()
-	owed, ok := s.owedTurnEnds[conversationID]
+	owed := s.owedTurnEnds[conversationID]
 	s.mu.Unlock()
-	if !ok {
+	if owed == nil {
 		return nil
 	}
 	conv, err := s.db.GetConversationByID(ctx, conversationID)
@@ -2139,33 +2228,73 @@ func (s *Server) takeOwedTurnEnd(ctx context.Context, conversationID string) *no
 		s.dropOwedTurnEnd(conversationID, owed) // deleted or opted out since
 		return nil
 	}
-	busy, err := s.willWorkAgain(ctx, conversationID)
+	// In willWorkAgain's order.
+	delegated, err := s.hasActiveDelegatedWork(ctx, conversationID)
+	starting := false
+	if err == nil {
+		starting, err = s.turnStarting(ctx, conversationID)
+	}
 	if err != nil {
 		// Don't announce a finish that may not be one.
 		s.logger.Error("Failed to check for pending work", "conversationID", conversationID, "error", err)
-	}
-	if busy || err != nil || !s.dropOwedTurnEnd(conversationID, owed) {
 		return nil
 	}
-	return s.sendTurnEnd(ctx, conv, owed.model)
+	s.mu.Lock()
+	if s.owedTurnEnds[conversationID] != owed {
+		s.mu.Unlock()
+		return nil
+	}
+	awaiting := owed.awaiting
+	var send, drop bool
+	switch {
+	case owed.judging:
+		// Work that ends before the verdict comes was still waited on.
+		owed.heldForWork = owed.heldForWork || delegated
+	case starting:
+		// That turn's end is announced instead.
+		owed.waited = true
+	case awaiting == db.AwaitingUser:
+		send = true
+	case delegated:
+		owed.heldForWork, owed.waited = true, true
+	case awaiting != "" && !owed.heldForWork:
+		// It expects to carry on, on work Shelley can't see: a wakeup it
+		// scheduled, say.
+		drop = true
+	default:
+		send = true
+		// Work that ended before the verdict came counts as waited on.
+		owed.waited = owed.waited || owed.heldForWork
+	}
+	if drop {
+		delete(s.owedTurnEnds, conversationID)
+	}
+	s.mu.Unlock()
+	if drop {
+		s.logger.Info("Turn end not announced: the conversation does not await its user", "conversationID", conversationID)
+	}
+	if !send {
+		return nil
+	}
+	return s.sendTurnEnd(ctx, conv, owed, awaiting)
 }
 
-// dropOwedTurnEnd forgets owed and reports whether it was still owed: it
-// was not sent already, and no other turn started meanwhile.
-func (s *Server) dropOwedTurnEnd(conversationID string, owed owedTurnEnd) bool {
+// dropOwedTurnEnd forgets owed, if it is still owed.
+func (s *Server) dropOwedTurnEnd(conversationID string, owed *owedTurnEnd) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.owedTurnEnds[conversationID] != owed {
-		return false
+	if s.owedTurnEnds[conversationID] == owed {
+		delete(s.owedTurnEnds, conversationID)
 	}
-	delete(s.owedTurnEnds, conversationID)
-	return true
 }
 
-// sendTurnEnd sends conv's end-of-turn notifications: to the hooks
-// directory now, and to notification channels and end-of-turn hooks unless a
-// client sees the turn end first (see holdTurnEnd). It returns the event.
-func (s *Server) sendTurnEnd(ctx context.Context, conv *generated.Conversation, model string) *notifications.Event {
+// sendTurnEnd sends conv's end-of-turn notifications, if owed is still owed:
+// to the hooks directory now, and to notification channels and end-of-turn
+// hooks unless a client sees the turn end first (see holdTurnEnd).
+// awaiting is the model's verdict on the turn, if any. It returns the
+// event; nil if nothing was sent.
+func (s *Server) sendTurnEnd(ctx context.Context, conv *generated.Conversation, owed *owedTurnEnd, awaiting string) *notifications.Event {
+	model := owed.model
 	// From conv, not the manager: an owed turn end may settle after the
 	// manager was cleaned up.
 	hooks := db.ParseConversationOptions(conv.ConversationOptions).EndOfTurnHooks
@@ -2206,12 +2335,18 @@ func (s *Server) sendTurnEnd(ctx context.Context, conv *generated.Conversation, 
 		Payload:        payload,
 		SequenceID:     seq,
 	}
+	// The pushes speak of the turn's end, not of what was recorded about
+	// it since.
+	seenSeq := seq
+	if owed.endSeq != 0 && owed.endSeq < seq {
+		seenSeq = owed.endSeq
+	}
 	pushCtx := context.WithoutCancel(ctx)
-	s.holdTurnEnd(conv.ConversationID, seq, func() {
+	held := s.holdTurnEnd(conv.ConversationID, seenSeq, owed, func() {
 		// Mark before sending, so a message racing the push still clears it.
 		if slices.ContainsFunc(hooks, func(h db.ConversationHook) bool { return h.URL == exeNotifyGatewayURL }) {
 			s.mu.Lock()
-			s.exePushed[conv.ConversationID] = seq
+			s.exePushed[conv.ConversationID] = seenSeq
 			s.mu.Unlock()
 		}
 		for _, hook := range hooks {
@@ -2219,6 +2354,9 @@ func (s *Server) sendTurnEnd(ctx context.Context, conv *generated.Conversation, 
 		}
 		s.notifDispatcher.Dispatch(pushCtx, event)
 	})
+	if !held {
+		return nil // another turn started meanwhile
+	}
 	// The end-of-turn hook is a side-channel for local automation
 	// (sounds, desktop notifications, etc). Fire-and-forget on a
 	// background goroutine so a slow hook doesn't delay the SSE
@@ -2234,6 +2372,7 @@ func (s *Server) sendTurnEnd(ctx context.Context, conv *generated.Conversation, 
 		ConversationURL: payload.ConversationURL,
 		VMName:          payload.VMName,
 		FinalResponse:   payload.FinalResponse,
+		Awaiting:        awaiting,
 	}
 	go func() {
 		err := RunEndOfTurnHookIn(s.hooksDir, input)

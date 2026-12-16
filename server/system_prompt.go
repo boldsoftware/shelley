@@ -577,6 +577,10 @@ type EndOfTurnHookInput struct {
 	ConversationURL string `json:"conversation_url,omitempty"`
 	VMName          string `json:"vm_name,omitempty"`
 	FinalResponse   string `json:"final_response,omitempty"`
+
+	// Awaiting is the model's verdict, if it gave one, on what the
+	// conversation now waits on: db.AwaitingUser or db.AwaitingWork.
+	Awaiting string `json:"awaiting,omitempty"`
 }
 
 // RunEndOfTurnHookIn runs the end-of-turn hook from an explicit hooks

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -876,6 +877,7 @@ func (cm *ConversationManager) RetryLastLLMRequest(ctx context.Context) error {
 	logger.Info("retrying last LLM request", "message_id", latest.MessageID)
 
 	cm.SetAgentWorking(true)
+	cm.server.seeTurnEnd(cm.conversationID, math.MaxInt64) // as a message would
 	loopInstance.Retry()
 	return nil
 }
@@ -1002,6 +1004,7 @@ func (cm *ConversationManager) ContinueAfterRefusal(ctx context.Context, models 
 
 	logger.Info("continuing after refusal on new model", "message_id", latest.MessageID, "model", modelID)
 	cm.SetAgentWorking(true)
+	cm.server.seeTurnEnd(cm.conversationID, math.MaxInt64) // as a message would
 	loopInstance.Retry()
 	return nil
 }

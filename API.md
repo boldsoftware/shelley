@@ -180,15 +180,24 @@ These timestamps are private to the requesting identity.
 
 #### Turn seen
 
-A top-level turn end streams its `notification_event` (`agent_done`) and runs
-the hooks directory's `end_of_turn` script at once, but holds its pushes (the
+A top-level turn end is announced once the conversation waits on its user.
+If the model's verdict (the row's `awaiting`) is `"user"`, that is when the
+verdict comes, unless a queued message is about to start another turn. If it
+is `"work"`, the turn end is announced only if a subagent or background job
+the conversation waited on ends without starting another turn. With no
+verdict within 10 seconds, it is announced once no subagent or background
+job is running.
+
+An announced turn end streams its `notification_event` (`agent_done`) and runs
+the hooks directory's `end-of-turn` script at once, but holds its pushes (the
 exe.dev push, the conversation's end-of-turn hooks, and the notification
 channels) for 5 seconds. `POST /api/conversation/<id>/seen` (capability
 `turn-seen`) with `{"sequence_id": number}`, the highest sequence_id the client
 rendered, returns 204. Within the 5 seconds, it cancels the pushes if
 `sequence_id` reaches the conversation's latest at the turn end; after a push
 went out, it clears that push from the user's devices once `sequence_id`
-reaches the turn's. Sending a message does both, whatever the sequence_id.
+reaches the turn's. Sending a message does both, whatever the sequence_id,
+and so does a turn the conversation starts by itself.
 
 Send it only for the conversation on screen, while the user attends it: the
 page is visible and focused, and they interacted with it by hand (pointer

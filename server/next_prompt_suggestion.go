@@ -83,13 +83,15 @@ func turnEndPrompt(ask turnEndAsk) string {
 // turn's dictation got wrong, whichever are on and apply.
 // The request is the next turn's would-be prefix, the turn's last request and
 // what followed it, plus the prompt, so the provider's prompt cache covers
-// nearly all of it. Idle work cancellation stops it. The caller holds mu.
-func (cm *ConversationManager) requestAfterTurnLocked(endSeq int64) {
+// nearly all of it. Idle work cancellation stops it. It reports whether it
+// asked: if so, it tells the server the verdict on awaiting the user, or that
+// there is none, when the request is over. The caller holds mu.
+func (cm *ConversationManager) requestAfterTurnLocked(endSeq int64) bool {
 	tail := cm.cacheWarmTail
 	// Providers reject empty messages, and an empty reply leaves nothing to
 	// follow up on anyway.
 	if cm.cacheWarmRequest == nil || len(tail) == 0 || slices.ContainsFunc(tail, func(m llm.Message) bool { return len(m.Content) == 0 }) {
-		return
+		return false
 	}
 	req := *cm.cacheWarmRequest
 	req.Messages = slices.Concat(req.Messages, tail)
@@ -98,13 +100,18 @@ func (cm *ConversationManager) requestAfterTurnLocked(endSeq int64) {
 	cm.cancelSuggestion = cancel
 	go func() {
 		defer cancel()
-		if err := cm.requestAfterTurn(ctx, endSeq, service, &req); err != nil && !errors.Is(ctx.Err(), context.Canceled) {
+		awaiting, err := cm.requestAfterTurn(ctx, endSeq, service, &req)
+		if err != nil && !errors.Is(ctx.Err(), context.Canceled) {
 			cm.logger.Warn("turn-end request failed", "error", err)
 		}
+		cm.server.turnEndJudged(cm.conversationID, endSeq, awaiting)
 	}()
+	return true
 }
 
-func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int64, service llm.Service, req *llm.Request) error {
+// requestAfterTurn returns the model's verdict on what the conversation
+// awaits, once recorded; "" if it wasn't asked or didn't say.
+func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int64, service llm.Service, req *llm.Request) (string, error) {
 	s := cm.server
 	var ask turnEndAsk
 	var err error
@@ -124,8 +131,12 @@ func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int6
 		}
 	}
 	ask.vocabulary = len(dictated) > 0
+	if !ask.awaitingUser {
+		// Nothing for the turn end's notifications to wait for.
+		s.turnEndJudged(cm.conversationID, endSeq, "")
+	}
 	if ask == (turnEndAsk{}) {
-		return nil
+		return "", nil
 	}
 	history := req.Messages
 	req.Messages = append(history, llm.UserStringMessage(turnEndPrompt(ask)))
@@ -140,7 +151,7 @@ func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int6
 	for attempt := 1; ; attempt++ {
 		r, err := service.Do(ctx, req)
 		if err != nil && resp == nil {
-			return err
+			return "", err
 		}
 		if err != nil {
 			// What the replies so far cost and said still counts.
@@ -171,13 +182,13 @@ func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int6
 	}
 	marker, err := s.db.RecordTurnEndReply(context.WithoutCancel(ctx), cm.conversationID, endSeq, reply)
 	if err != nil {
-		return err
+		return "", err
 	}
 	s.notifySubscribers(context.WithoutCancel(ctx), cm.conversationID, *marker)
 	if ask.vocabulary {
 		cm.learnDictationVocabulary(resp, dictated, req.System, history)
 	}
-	return nil
+	return reply.Awaiting, nil
 }
 
 // parseAwaiting returns what the conversation awaits by the awaiting_user

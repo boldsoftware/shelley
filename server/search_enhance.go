@@ -151,6 +151,9 @@ func (s *Server) reuseSearchConversation(ctx context.Context, name, modelID, ema
 			}
 			return q.IncrementConversationGeneration(ctx, conversation.ConversationID)
 		})
+		if err == nil {
+			s.forgetTurnEnd(conversation.ConversationID)
+		}
 		return err
 	})
 	return &conversation, err

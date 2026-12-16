@@ -77,7 +77,8 @@ stdin JSON:
   "slug": "my-slug",
   "conversation_url": "https://host.exe.xyz/c/my-slug",
   "vm_name": "host",
-  "final_response": "agent's last text or tool-call summary"
+  "final_response": "agent's last text or tool-call summary",
+  "awaiting": "user"
 }
 ```
 

@@ -90,12 +90,13 @@ func (cm *ConversationManager) idleWorkBlockedLocked() bool {
 // scheduleIdleWork arms the idle policies after a successful turn, which
 // ended at sequence id endSeq: the turn-end request, one compaction attempt,
 // and cache refreshes until then or the keep-warm window ends, whichever is
-// first: compaction replaces the context the cache holds.
-func (cm *ConversationManager) scheduleIdleWork(endSeq int64) {
+// first: compaction replaces the context the cache holds. It reports whether
+// it made the turn-end request: see requestAfterTurnLocked.
+func (cm *ConversationManager) scheduleIdleWork(endSeq int64) bool {
 	cm.mu.Lock()
 	defer cm.mu.Unlock()
 	if cm.role != roleTopLevel || cm.idleWorkBlockedLocked() {
-		return
+		return false
 	}
 	if cm.idleCompacting {
 		cm.idleCompacting = false
@@ -104,7 +105,7 @@ func (cm *ConversationManager) scheduleIdleWork(endSeq int64) {
 		if awaiting := cm.idleCompactingAwaiting; awaiting != "" {
 			go cm.recordTurnEnd(db.TurnEnd{SequenceID: endSeq, Awaiting: awaiting})
 		}
-		return
+		return false
 	}
 	cm.cancelIdleCompactionLocked()
 	version := cm.idleCompactionVersion
@@ -123,8 +124,9 @@ func (cm *ConversationManager) scheduleIdleWork(endSeq int64) {
 	}
 	now := time.Now()
 	cm.scheduleCacheWarmLocked(version, now.Add(warmFor), now)
-	cm.requestAfterTurnLocked(endSeq)
+	asked := cm.requestAfterTurnLocked(endSeq)
 	cm.indexChaptersLocked(endSeq)
+	return asked
 }
 
 // recordTurnEnd records and publishes turnEnd.

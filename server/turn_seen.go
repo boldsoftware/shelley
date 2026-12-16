@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"time"
 )
@@ -20,13 +21,25 @@ type heldTurnEnd struct {
 
 // holdTurnEnd runs push after turnSeenGrace, unless seeTurnEnd sees the turn
 // end (through seq) first, or a later turn end of the conversation replaces
-// it.
-func (s *Server) holdTurnEnd(conversationID string, seq int64, push func()) {
+// it. The turn end stops being owed as its pushes are held, so whatever
+// overtakes it finds one or the other: holdTurnEnd reports whether owed was
+// still owed, and holds nothing if not. Nor does it if a client saw the turn
+// end while it was owed for its verdict; after a wait on work, the pushes say
+// more than that client saw: that the conversation went idle.
+func (s *Server) holdTurnEnd(conversationID string, seq int64, owed *owedTurnEnd, push func()) bool {
 	held := &heldTurnEnd{seq: seq}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.owedTurnEnds[conversationID] != owed {
+		return false
+	}
+	delete(s.owedTurnEnds, conversationID)
 	if prev := s.heldTurnEnds[conversationID]; prev != nil {
 		prev.timer.Stop()
+		delete(s.heldTurnEnds, conversationID)
+	}
+	if owed.seen != 0 && owed.seen >= seq && !owed.waited {
+		return true
 	}
 	s.heldTurnEnds[conversationID] = held
 	held.timer = time.AfterFunc(turnSeenGrace, func() {
@@ -40,15 +53,31 @@ func (s *Server) holdTurnEnd(conversationID string, seq int64, push func()) {
 			push()
 		}
 	})
+	return true
+}
+
+// forgetTurnEnd drops what was to be said of conversationID's last turn end,
+// and takes back what was: the conversation started over.
+func (s *Server) forgetTurnEnd(conversationID string) {
+	s.mu.Lock()
+	delete(s.owedTurnEnds, conversationID)
+	delete(s.judgingTurnEnds, conversationID)
+	s.mu.Unlock()
+	s.seeTurnEnd(conversationID, math.MaxInt64)
 }
 
 // seeTurnEnd records that the user saw conversationID through sequence_id
-// seq: a turn end held up to there is not pushed, and the conversation's
-// delivered exe.dev pushes ("turn done", ...) up to there are cleared, if any
-// went out since the last clear. Gateways that predate clears reject the
-// request, which is logged and otherwise harmless.
+// seq, or that it moved on past there: a turn end held up to there is not
+// pushed, and the conversation's delivered exe.dev pushes ("turn done", ...)
+// up to there are cleared, if any went out since the last clear. Gateways
+// that predate clears reject the request, which is logged and otherwise
+// harmless.
 func (s *Server) seeTurnEnd(conversationID string, seq int64) {
 	s.mu.Lock()
+	if owed := s.owedTurnEnds[conversationID]; owed != nil {
+		// Its pushes aren't held yet.
+		owed.seen = max(owed.seen, seq)
+	}
 	if held := s.heldTurnEnds[conversationID]; held != nil && held.seq <= seq {
 		held.timer.Stop()
 		delete(s.heldTurnEnds, conversationID)

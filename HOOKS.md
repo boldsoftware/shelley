@@ -119,7 +119,8 @@ Stdout (empty = no-op):
   "model": "predictable",
   "conversation_url": "https://vm.exe.xyz/",
   "vm_name": "vm",
-  "final_response": "Done."
+  "final_response": "Done.",
+  "awaiting": "user"
 }
 ```
 

@@ -1718,11 +1718,12 @@ func (s *Server) handleChatConversation(w http.ResponseWriter, r *http.Request, 
 		if !req.Queue {
 			queue = manager.InjectMessage
 		}
+		// Before the message can start a turn, whose end they have not seen.
+		s.seeTurnEnd(conversationID, math.MaxInt64)
 		if err := queue(ctx, modelID, userMessage); err != nil {
 			s.internalError(w, "Failed to queue user message", err, "conversationID", conversationID)
 			return
 		}
-		s.seeTurnEnd(conversationID, math.MaxInt64)
 		writeJSON(w, http.StatusAccepted, map[string]string{"status": "queued", "message": req.Message})
 		return
 	}
@@ -1749,8 +1750,6 @@ func (s *Server) handleChatConversation(w http.ResponseWriter, r *http.Request, 
 	if firstMessage {
 		s.generateSlugAsync(conversationID, req.Message, modelID)
 	}
-	// The user moved on: the conversation's earlier pushes are stale.
-	s.seeTurnEnd(conversationID, math.MaxInt64)
 
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "accepted", "message": req.Message})
 }
@@ -4741,6 +4740,9 @@ func (s *Server) startNewGeneration(ctx context.Context, conversationID string) 
 		conversation, err = s.db.QueriesTxRes(ctx, func(q *generated.Queries) (generated.Conversation, error) {
 			return q.IncrementConversationGeneration(ctx, conversationID)
 		})
+		if err == nil {
+			s.forgetTurnEnd(conversationID)
+		}
 		return err
 	})
 	if err != nil {
