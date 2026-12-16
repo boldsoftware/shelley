@@ -1187,7 +1187,7 @@ func parseSSEStream(ctx context.Context, r io.Reader, onStream func(llm.StreamDe
 // Do sends a streaming request to Anthropic and collects the full response.
 func (s *Service) Do(ctx context.Context, ir *llm.Request) (*llm.Response, error) {
 	var err error
-	ir, err = llm.PrepareRequestCitations(ctx, ir, "anthropic", adaptCitation)
+	ir, err = llm.PrepareReadOnlyCitations(ctx, ir, "anthropic", adaptCitation)
 	if err != nil {
 		return nil, err
 	}
@@ -1347,7 +1347,7 @@ func (s *Service) CacheTTL() time.Duration { return 5 * time.Minute }
 // key, so such requests are not warmed. It makes one attempt: a late retry
 // would pay for a fresh cache write rather than refresh one.
 func (s *Service) WarmCache(ctx context.Context, ir *llm.Request) (llm.Usage, error) {
-	ir, err := llm.PrepareRequestCitations(ctx, ir, "anthropic", adaptCitation)
+	ir, err := llm.PrepareReadOnlyCitations(ctx, ir, "anthropic", adaptCitation)
 	if err != nil {
 		return llm.Usage{}, err
 	}

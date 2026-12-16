@@ -80,6 +80,16 @@ const (
 	responsesMaxImagePatchCount = 30000
 )
 
+func hasImageData(content []llm.Content) bool {
+	for i := range content {
+		c := &content[i]
+		if (c.Data != "" && isImageContent(*c)) || (len(c.ToolResult) > 0 && hasImageData(c.ToolResult)) {
+			return true
+		}
+	}
+	return false
+}
+
 // fitResponsesImagesToPatchLimit copies messages and downsizes image content
 // that the Responses API would reject. This runs at request time, rather than
 // only when a tool first creates an image, so old conversations containing a
@@ -764,7 +774,7 @@ func (s *ResponsesService) MaxImageBytes() int { return maxImageBytes }
 // buildRequest converts ir into a streaming Responses API request.
 func (s *ResponsesService) buildRequest(ctx context.Context, ir *llm.Request) (responsesRequest, string, llm.MessageOrigin, error) {
 	var err error
-	ir, err = llm.PrepareRequestCitations(ctx, ir, "openai-responses", s.adaptCitation)
+	ir, err = llm.PrepareReadOnlyCitations(ctx, ir, "openai-responses", s.adaptCitation)
 	if err != nil {
 		return responsesRequest{}, "", llm.MessageOrigin{}, err
 	}
@@ -790,7 +800,7 @@ func (s *ResponsesService) buildRequest(ctx context.Context, ir *llm.Request) (r
 
 	var allInput []responsesInputItem
 	messages := ir.Messages
-	if openAIResponses {
+	if openAIResponses && slices.ContainsFunc(messages, func(m llm.Message) bool { return hasImageData(m.Content) }) {
 		fittedMessages, err := fitResponsesImagesToPatchLimit(messages, responsesImagePatchSize, responsesMaxImagePatchCount)
 		if err != nil {
 			return responsesRequest{}, "", llm.MessageOrigin{}, fmt.Errorf("prepare Responses API images: %w", err)

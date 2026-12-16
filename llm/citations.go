@@ -21,11 +21,32 @@ type citationConversion struct {
 	types []string
 }
 
+type citationAdapter = func(position CitationContext, kind string, fields map[string]json.RawMessage) (reference string, retain bool, err error)
+
 // PrepareRequestCitations copies request history and adapts citations before any
 // provider filtering or retries. adapt owns citation type and field policy; it
 // returns either a text reference or retain=true to preserve the opaque object.
 // destination is only a diagnostic label. Logs never include source payloads.
-func PrepareRequestCitations(ctx context.Context, req *Request, destination string, adapt func(position CitationContext, kind string, fields map[string]json.RawMessage) (reference string, retain bool, err error)) (*Request, error) {
+func PrepareRequestCitations(ctx context.Context, req *Request, destination string, adapt citationAdapter) (*Request, error) {
+	return prepareRequestCitations(ctx, req, destination, adapt, false)
+}
+
+// PrepareReadOnlyCitations may share uncited content with req. Callers must not edit it.
+func PrepareReadOnlyCitations(ctx context.Context, req *Request, destination string, adapt citationAdapter) (*Request, error) {
+	return prepareRequestCitations(ctx, req, destination, adapt, true)
+}
+
+func hasCitationMetadata(content []Content) bool {
+	for i := range content {
+		c := &content[i]
+		if c.Citations != nil || (len(c.ToolResult) > 0 && hasCitationMetadata(c.ToolResult)) {
+			return true
+		}
+	}
+	return false
+}
+
+func prepareRequestCitations(ctx context.Context, req *Request, destination string, adapt citationAdapter, readOnly bool) (*Request, error) {
 	if req == nil {
 		return nil, fmt.Errorf("prepare citations for %s: nil request", destination)
 	}
@@ -33,7 +54,11 @@ func PrepareRequestCitations(ctx context.Context, req *Request, destination stri
 	out.Messages = slices.Clone(req.Messages)
 	var conversions []citationConversion
 	for i := range out.Messages {
-		content, err := prepareContentCitations(req.Messages[i].Content, CitationContext{Role: req.Messages[i].Role}, adapt, fmt.Sprintf("messages[%d].content", i), &conversions)
+		msg := &out.Messages[i]
+		if readOnly && !hasCitationMetadata(msg.Content) {
+			continue
+		}
+		content, err := prepareContentCitations(msg.Content, CitationContext{Role: msg.Role}, adapt, i, nil, &conversions)
 		if err != nil {
 			return nil, fmt.Errorf("prepare citations for %s: %w", destination, err)
 		}
@@ -47,17 +72,20 @@ func PrepareRequestCitations(ctx context.Context, req *Request, destination stri
 	return &out, nil
 }
 
-func prepareContentCitations(content []Content, position CitationContext, adapt func(CitationContext, string, map[string]json.RawMessage) (string, bool, error), path string, conversions *[]citationConversion) ([]Content, error) {
+func prepareContentCitations(content []Content, position CitationContext, adapt citationAdapter, message int, parents []int, conversions *[]citationConversion) ([]Content, error) {
 	out := slices.Clone(content)
 	for i := range out {
 		c := &out[i]
-		citationPath := fmt.Sprintf("%s[%d].citations", path, i)
 		raw := bytes.TrimSpace(c.Citations)
-		c.Citations = slices.Clone(c.Citations)
-		if len(c.Citations) == 0 || bytes.Equal(raw, []byte("null")) {
-			// Older persisted history contains literal null rather than nil.
+		if len(c.Citations) == 0 || string(raw) == "null" || string(raw) == "[]" {
 			c.Citations = nil
 		} else {
+			path := fmt.Sprintf("messages[%d].content", message)
+			for _, parent := range parents {
+				path = fmt.Sprintf("%s[%d].tool_result", path, parent)
+			}
+			citationPath := fmt.Sprintf("%s[%d].citations", path, i)
+			c.Citations = slices.Clone(c.Citations)
 			var entries []json.RawMessage
 			if err := json.Unmarshal(raw, &entries); err != nil {
 				return nil, fmt.Errorf("%s: expected citation array: %w", citationPath, err)
@@ -102,8 +130,11 @@ func prepareContentCitations(content []Content, position CitationContext, adapt 
 				*conversions = append(*conversions, citationConversion{path: citationPath, types: converted})
 			}
 		}
+		if len(c.ToolResult) == 0 {
+			continue
+		}
 		var err error
-		c.ToolResult, err = prepareContentCitations(c.ToolResult, CitationContext{Role: position.Role, InToolResult: true}, adapt, fmt.Sprintf("%s[%d].tool_result", path, i), conversions)
+		c.ToolResult, err = prepareContentCitations(c.ToolResult, CitationContext{Role: position.Role, InToolResult: true}, adapt, message, append(parents, i), conversions)
 		if err != nil {
 			return nil, err
 		}

@@ -162,17 +162,12 @@ func (l *RunConfig) run(ctx context.Context) error {
 			tools[len(tools)-1] = &lastTool
 		}
 
-		// Set cache flag on the last content block of the last user message
-		if len(requestMessages) > 0 {
-			for i := len(requestMessages) - 1; i >= 0; i-- {
-				if requestMessages[i].Role == llm.MessageRoleUser && len(requestMessages[i].Content) > 0 {
-					// Deep copy the message to avoid modifying the shared history
-					msg := requestMessages[i]
-					msg.Content = append([]llm.Content(nil), msg.Content...)
-					msg.Content[len(msg.Content)-1].Cache = true
-					requestMessages[i] = msg
-					break
-				}
+		// cloneMessages already gave this request its own content.
+		for i := len(requestMessages) - 1; i >= 0; i-- {
+			msg := &requestMessages[i]
+			if msg.Role == llm.MessageRoleUser && len(msg.Content) > 0 {
+				msg.Content[len(msg.Content)-1].Cache = true
+				break
 			}
 		}
 
@@ -1025,29 +1020,17 @@ func (l *RunConfig) insertMissingToolResults(req *llm.Request) {
 			}
 			newMessages = append(newMessages, msg)
 
-			// Check if next message needs synthetic tool_results
-			var toolUseContents []llm.Content
-			for _, c := range msg.Content {
-				if c.Type == llm.ContentTypeToolUse {
-					toolUseContents = append(toolUseContents, c)
-				}
-			}
-
-			if len(toolUseContents) == 0 {
+			if len(prevAssistantToolUseOrder) == 0 {
 				continue
 			}
 
-			// Check if next message is a user message with corresponding tool_results
-			var nextMsg *llm.Message
-			if i+1 < len(req.Messages) {
-				nextMsg = &req.Messages[i+1]
-			}
-
-			if nextMsg == nil || nextMsg.Role != llm.MessageRoleUser {
-				// Next message is not a user message (or there is no next message).
-				// Insert a synthetic user message with tool_results for all tool_uses.
+			if i+1 == len(req.Messages) || req.Messages[i+1].Role != llm.MessageRoleUser {
+				// Preserve call order and duplicate IDs when synthesizing the whole reply.
 				var toolResultContent []llm.Content
-				for _, tu := range toolUseContents {
+				for _, tu := range msg.Content {
+					if tu.Type != llm.ContentTypeToolUse {
+						continue
+					}
 					toolResultContent = append(toolResultContent, llm.Content{
 						Type:      llm.ContentTypeToolResult,
 						ToolUseID: tu.ID,
