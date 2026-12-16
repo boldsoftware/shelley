@@ -81,7 +81,7 @@ func TestDictationVocabularyLearnsFromDictatedTurn(t *testing.T) {
 			t.Fatalf("turn-end requests = %d, want 1", len(reqs))
 		}
 		prompt := reqs[0].Messages[len(reqs[0].Messages)-1].Content[0].Text
-		if prompt != turnEndPrompt(false, true) {
+		if prompt != turnEndPrompt(turnEndAsk{vocabulary: true}) {
 			t.Fatalf("prompt = %q", prompt)
 		}
 		if got := learnedVocabulary(t, h); !slices.Equal(got, []string{"exed"}) {
@@ -128,7 +128,7 @@ func TestDictationVocabularyJoinsSuggestion(t *testing.T) {
 		h.Chat("echo: ask XCD\nVocabulary: XCD=exed\n\n" + dictatedMarker)
 		synctest.Wait()
 		reqs := turnEndRequests(h)
-		if len(reqs) != 2 || reqs[1].Messages[len(reqs[1].Messages)-1].Content[0].Text != turnEndPrompt(true, true) {
+		if len(reqs) != 2 || reqs[1].Messages[len(reqs[1].Messages)-1].Content[0].Text != turnEndPrompt(turnEndAsk{suggestion: true, vocabulary: true}) {
 			t.Fatalf("want a suggestion request and then one for both, got %d", len(reqs))
 		}
 		if got := learnedVocabulary(t, h); !slices.Equal(got, []string{"exed"}) {

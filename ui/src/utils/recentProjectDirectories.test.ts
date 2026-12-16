@@ -37,6 +37,7 @@ function conversation(
     moved_to: null,
     running_background_jobs: 0,
     subagents_working: 0,
+    awaiting: "",
     ...overrides,
   };
 }

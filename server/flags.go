@@ -49,6 +49,15 @@ var FlagDictationVocabulary = featureflags.Register(featureflags.Flag{
 	Default:     true,
 })
 
+// FlagAwaitingUser asks the model, after each top-level turn, whether the
+// conversation is now waiting on the user, and records the answer in the
+// message log: see db.TurnEnd.
+var FlagAwaitingUser = featureflags.Register(featureflags.Flag{
+	Name:        "awaiting-user",
+	Description: "After each turn, ask the model whether the conversation is now waiting on you, as opposed to on work of its own such as a subagent. Joins the next-prompt suggestion request, or makes its own, mostly prompt-cached.",
+	Default:     true,
+})
+
 // flagOn reports whether the boolean flag f is on: its stored override, or
 // else its default.
 func (s *Server) flagOn(ctx context.Context, f featureflags.Flag) (bool, error) {

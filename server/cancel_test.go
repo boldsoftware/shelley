@@ -23,14 +23,14 @@ import (
 	"shelley.exe.dev/models"
 )
 
-// setupTestDB creates a test database. Next prompt suggestions and dictation
-// vocabulary are off: they are a model request after a turn, which would race
-// the requests and messages other tests inspect. Their own tests turn them
-// back on.
+// setupTestDB creates a test database. Awaiting-user judgments, next prompt
+// suggestions, and dictation vocabulary are off: they are a model request
+// after a turn, which would race the requests and messages other tests
+// inspect. Their own tests turn them back on.
 func setupTestDB(t *testing.T) (*db.DB, func()) {
 	t.Helper()
 	database, cleanup := db.NewTestDB(t)
-	for _, flag := range []featureflags.Flag{FlagNextPromptSuggestions, FlagDictationVocabulary} {
+	for _, flag := range []featureflags.Flag{FlagAwaitingUser, FlagNextPromptSuggestions, FlagDictationVocabulary} {
 		if err := database.SetFeatureFlagOverride(t.Context(), flag.Name, "false"); err != nil {
 			t.Fatal(err)
 		}

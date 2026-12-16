@@ -94,6 +94,9 @@ type Service struct {
 	recentRequests []*llm.Request
 	warmRequests   []*llm.Request
 	responseDelay  time.Duration
+	// verdictAsked holds the replies saying "(no verdict at first)" that a
+	// turn-end request has asked about.
+	verdictAsked map[string]bool
 }
 
 // CacheTTL matches Anthropic's default cache lifetime.
@@ -1592,6 +1595,11 @@ That's a variety of table widths for testing!`
 // one ending in "?" offers "Yes" and "No".
 //
 // Its vocabulary is the pairs on the user's lines "Vocabulary: heard=meant,…".
+//
+// It judges the conversation to await the user unless the reply says
+// "(still working)". It gives no verdict on a reply that says "(no verdict)",
+// and none the first time it is asked about one that says "(no verdict at
+// first)".
 func (s *Service) makeTurnEndResponse(req *llm.Request, prompt string, inputTokens uint64) *llm.Response {
 	var reply string
 	if n := len(req.Messages); n >= 2 {
@@ -1602,6 +1610,9 @@ func (s *Service) makeTurnEndResponse(req *llm.Request, prompt string, inputToke
 		}
 	}
 	answer := map[string]any{}
+	if strings.Contains(prompt, `"awaiting_user":`) && s.hasVerdict(reply) {
+		answer["awaiting_user"] = !strings.Contains(reply, "(still working)")
+	}
 	if strings.Contains(prompt, `"vocabulary":`) {
 		vocabulary := []map[string]string{}
 		for _, m := range req.Messages[:len(req.Messages)-1] {
@@ -1640,6 +1651,21 @@ func (s *Service) makeTurnEndResponse(req *llm.Request, prompt string, inputToke
 	answer["suggestion"], answer["quick_replies"] = suggestion, quickReplies
 	text, _ := json.Marshal(answer)
 	return s.makeResponse(string(text), inputTokens)
+}
+
+// hasVerdict reports whether a turn-end request about reply gets a verdict.
+func (s *Service) hasVerdict(reply string) bool {
+	if !strings.Contains(reply, "(no verdict at first)") {
+		return !strings.Contains(reply, "(no verdict)")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	asked := s.verdictAsked[reply]
+	if s.verdictAsked == nil {
+		s.verdictAsked = map[string]bool{}
+	}
+	s.verdictAsked[reply] = true
+	return asked
 }
 
 // idleIndexRow matches the first row of a compact_in_place index.

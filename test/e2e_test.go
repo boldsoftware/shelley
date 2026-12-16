@@ -707,8 +707,9 @@ func (s *shelley) start() {
 	go proxy.Serve(ln)
 	s.url = "http://" + ln.Addr().String()
 
-	// Next-prompt suggestions would race the tests' own prompts.
+	// Turn-end requests would race the tests' own prompts.
 	s.flag("next-prompt-suggestions", false)
+	s.flag("awaiting-user", false)
 }
 
 // logTail is the end of the server's log.

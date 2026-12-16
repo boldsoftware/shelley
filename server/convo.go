@@ -169,6 +169,9 @@ type ConversationManager struct {
 	// idleCompacting marks the running turn as an idle compaction, whose end
 	// does not re-arm idle work. Any activity clears it. Guarded by mu.
 	idleCompacting bool
+	// idleCompactingAwaiting is what the conversation awaited when the idle
+	// compaction started, if judged. Guarded by mu.
+	idleCompactingAwaiting string
 	// idleCompactedAt is the compactable part's estimated size (see
 	// compactableTokens) when the last idle compaction ended. Guarded by mu.
 	idleCompactedAt int

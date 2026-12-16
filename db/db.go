@@ -1030,7 +1030,19 @@ type ConversationListItem struct {
 	// SubagentsWorking counts this conversation's subagents, at any depth,
 	// that are working or have running background jobs.
 	SubagentsWorking int64 `json:"subagents_working"`
+	// Awaiting is what the conversation waits on, by the latest turn end's
+	// judgment while it holds (see the conversation_awaiting view):
+	// AwaitingUser, AwaitingWork, or "" for no judgment. Always there as
+	// a string: shipped apps can't apply a list patch that adds a field to
+	// a row, takes one away, or makes one null.
+	Awaiting string `json:"awaiting"`
 }
+
+// What a conversation waits on.
+const (
+	AwaitingUser = "user" // the agent is done, or needs them
+	AwaitingWork = "work" // of its own: a subagent, a job, a wakeup
+)
 
 type ConversationParticipant struct {
 	Email        string `json:"email"`
@@ -1107,7 +1119,7 @@ func workingSubagents(ctx context.Context, q *generated.Queries) (map[string]int
 
 // newConversationListItem assembles a list item from a conversation row and
 // the derived columns the list/search queries compute alongside it.
-func newConversationListItem(conv generated.Conversation, previewPacked string, maxSequenceID int64, participantsJSON string, subagentCount, runningBackgroundJobs int64, working map[string]int64) (ConversationListItem, error) {
+func newConversationListItem(conv generated.Conversation, previewPacked string, maxSequenceID int64, participantsJSON string, subagentCount, runningBackgroundJobs int64, awaiting string, working map[string]int64) (ConversationListItem, error) {
 	participants, err := decodeParticipants(participantsJSON)
 	if err != nil {
 		return ConversationListItem{}, err
@@ -1122,6 +1134,7 @@ func newConversationListItem(conv generated.Conversation, previewPacked string, 
 		SubagentCount:         subagentCount,
 		RunningBackgroundJobs: runningBackgroundJobs,
 		SubagentsWorking:      working[conv.ConversationID],
+		Awaiting:              awaiting,
 	}, nil
 }
 
@@ -1143,7 +1156,7 @@ func (db *DB) ListConversations(ctx context.Context, limit, offset int64) ([]Con
 		}
 		items = make([]ConversationListItem, len(rows))
 		for i, r := range rows {
-			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, working)
+			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, r.Awaiting, working)
 			if err != nil {
 				return err
 			}
@@ -1172,7 +1185,7 @@ func (db *DB) ListAllConversations(ctx context.Context, limit, offset int64) ([]
 		}
 		items = make([]ConversationListItem, len(rows))
 		for i, r := range rows {
-			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, working)
+			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, r.Awaiting, working)
 			if err != nil {
 				return err
 			}
@@ -1203,7 +1216,7 @@ func (db *DB) SearchConversations(ctx context.Context, query string, limit, offs
 		}
 		items = make([]ConversationListItem, len(rows))
 		for i, r := range rows {
-			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, working)
+			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, r.Awaiting, working)
 			if err != nil {
 				return err
 			}
@@ -1234,7 +1247,7 @@ func (db *DB) SearchConversationsWithMessages(ctx context.Context, query string,
 		}
 		items = make([]ConversationListItem, len(rows))
 		for i, r := range rows {
-			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, working)
+			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, r.Awaiting, working)
 			if err != nil {
 				return err
 			}
@@ -1317,7 +1330,7 @@ func (db *DB) SearchConversationsFTS(ctx context.Context, query string, archived
 		results = make([]ConversationSearchResult, len(convs))
 		convIDs := make([]string, len(convs))
 		for i, c := range convs {
-			item, err := newConversationListItem(c.Conversation, c.PreviewPacked, c.MaxSequenceID, c.ParticipantsJson, c.SubagentCount, c.RunningBackgroundJobs, working)
+			item, err := newConversationListItem(c.Conversation, c.PreviewPacked, c.MaxSequenceID, c.ParticipantsJson, c.SubagentCount, c.RunningBackgroundJobs, c.Awaiting, working)
 			if err != nil {
 				return err
 			}
@@ -2157,7 +2170,7 @@ func (db *DB) CreateUsageMessage(ctx context.Context, conversationID string, oth
 	}
 	var message generated.Message
 	err = db.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
-		message, err = createUsageMessageTx(ctx, generated.New(tx.Conn()), conversationID, otherUsageJSON)
+		message, err = createMarkerTx(ctx, generated.New(tx.Conn()), conversationID, otherUsageJSON, nil)
 		return err
 	})
 	if err != nil {
@@ -2166,7 +2179,9 @@ func (db *DB) CreateUsageMessage(ctx context.Context, conversationID string, oth
 	return &message, nil
 }
 
-func createUsageMessageTx(ctx context.Context, q *generated.Queries, conversationID string, otherUsageJSON *string) (generated.Message, error) {
+// createMarkerTx appends a marker row: see CreateUsageMessage. Either JSON
+// may be nil.
+func createMarkerTx(ctx context.Context, q *generated.Queries, conversationID string, otherUsageJSON, turnEndJSON *string) (generated.Message, error) {
 	conversation, err := q.GetConversation(ctx, conversationID)
 	if err != nil {
 		return generated.Message{}, fmt.Errorf("failed to get conversation: %w", err)
@@ -2182,36 +2197,77 @@ func createUsageMessageTx(ctx context.Context, q *generated.Queries, conversatio
 		Generation:          conversation.CurrentGeneration,
 		Type:                string(MessageTypeSlug),
 		OtherUsageData:      otherUsageJSON,
+		TurnEnd:             turnEndJSON,
 		ExcludedFromContext: true,
 	})
 }
 
-// SetNextPromptSuggestion records the suggested next user message and quick
-// replies for the turn that ended at sequence id seq, together with the
-// usage marker for the call that produced them, in one transaction. An empty
-// text records that the model had no suggestion. Returns the marker, which
-// the caller must publish.
-func (db *DB) SetNextPromptSuggestion(ctx context.Context, conversationID string, seq int64, text string, quickReplies []string, usage llm.PurposedUsage) (*generated.Message, error) {
-	usageJSON, err := marshalJSON([]llm.PurposedUsage{usage})
+// TurnEnd is what was learned about a turn after it ended. It is recorded
+// as the turn_end of a marker row appended after the turn, never by editing
+// the turn's own rows.
+type TurnEnd struct {
+	// SequenceID is the sequence id of the message that ended the turn.
+	SequenceID int64 `json:"sequence_id"`
+	// Awaiting is what the conversation then waited on: AwaitingUser or
+	// AwaitingWork.
+	Awaiting string `json:"awaiting"`
+}
+
+// TurnEndReply is what the model answered after a turn ended.
+type TurnEndReply struct {
+	// Usage is what each call made for it cost.
+	Usage []llm.PurposedUsage
+	// Awaiting, if set, is what the conversation waits on: AwaitingUser or
+	// AwaitingWork.
+	Awaiting string
+	// Suggestion, if set, is the suggested next user message and quick
+	// replies. An empty Text records that the model had no suggestion.
+	Suggestion *NextPromptSuggestion
+}
+
+// NextPromptSuggestion is a suggested next user message.
+type NextPromptSuggestion struct {
+	Text         string
+	QuickReplies []string
+}
+
+// RecordTurnEndReply records reply, for the turn that ended at sequence id
+// seq, in one transaction: a marker with the usage of the calls that produced
+// it and the turn's TurnEnd, and the suggestion. Returns the marker, which the
+// caller must publish.
+func (db *DB) RecordTurnEndReply(ctx context.Context, conversationID string, seq int64, reply TurnEndReply) (*generated.Message, error) {
+	usageJSON, err := marshalJSON(reply.Usage)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal usage: %w", err)
 	}
-	if quickReplies == nil {
-		quickReplies = []string{}
+	var turnEndJSON *string
+	if reply.Awaiting != "" {
+		if turnEndJSON, err = marshalJSON(TurnEnd{SequenceID: seq, Awaiting: reply.Awaiting}); err != nil {
+			return nil, fmt.Errorf("failed to marshal turn end: %w", err)
+		}
 	}
-	quickRepliesJSON, err := json.Marshal(quickReplies)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal quick replies: %w", err)
+	var quickRepliesJSON []byte
+	if reply.Suggestion != nil {
+		quickReplies := reply.Suggestion.QuickReplies
+		if quickReplies == nil {
+			quickReplies = []string{}
+		}
+		if quickRepliesJSON, err = json.Marshal(quickReplies); err != nil {
+			return nil, fmt.Errorf("failed to marshal quick replies: %w", err)
+		}
 	}
 	var message generated.Message
 	err = db.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
 		q := generated.New(tx.Conn())
-		if message, err = createUsageMessageTx(ctx, q, conversationID, usageJSON); err != nil {
+		if message, err = createMarkerTx(ctx, q, conversationID, usageJSON, turnEndJSON); err != nil {
 			return err
+		}
+		if reply.Suggestion == nil {
+			return nil
 		}
 		return q.SetNextPromptSuggestion(ctx, generated.SetNextPromptSuggestionParams{
 			ConversationID:          conversationID,
-			NextPromptSuggestion:    text,
+			NextPromptSuggestion:    reply.Suggestion.Text,
 			NextPromptQuickReplies:  string(quickRepliesJSON),
 			NextPromptSuggestionSeq: seq,
 		})
@@ -2220,6 +2276,33 @@ func (db *DB) SetNextPromptSuggestion(ctx context.Context, conversationID string
 		return nil, err
 	}
 	return &message, nil
+}
+
+// RecordTurnEnd appends a marker carrying turnEnd alone, for a turn nobody
+// asked the model about. Returns the marker, which the caller must publish.
+func (db *DB) RecordTurnEnd(ctx context.Context, conversationID string, turnEnd TurnEnd) (*generated.Message, error) {
+	turnEndJSON, err := marshalJSON(turnEnd)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal turn end: %w", err)
+	}
+	var message generated.Message
+	err = db.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
+		message, err = createMarkerTx(ctx, generated.New(tx.Conn()), conversationID, nil, turnEndJSON)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &message, nil
+}
+
+// Awaiting returns what the conversation waits on by the latest turn end's
+// judgment, AwaitingUser or AwaitingWork, or "" if none holds: see the
+// conversation_awaiting view.
+func (db *DB) Awaiting(ctx context.Context, conversationID string) (string, error) {
+	return db.QueriesRes(ctx, func(q *generated.Queries) (string, error) {
+		return q.GetConversationAwaiting(ctx, conversationID)
+	})
 }
 
 type CreateWarningMessageResult struct {

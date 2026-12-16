@@ -39,6 +39,7 @@ function conv(id: string, slug: string, working = false): ConversationWithState 
     subagent_count: 0,
     running_background_jobs: 0,
     subagents_working: 0,
+    awaiting: "",
     max_sequence_id: 0,
   };
 }

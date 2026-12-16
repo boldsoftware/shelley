@@ -516,6 +516,20 @@ func (q *Queries) GetConversation(ctx context.Context, conversationID string) (C
 	return i, err
 }
 
+const getConversationAwaiting = `-- name: GetConversationAwaiting :one
+SELECT CAST(COALESCE((
+  SELECT a.awaiting FROM conversation_awaiting a
+   WHERE a.conversation_id = ?1), '') AS TEXT) AS awaiting
+`
+
+// See conversation_awaiting; ” where it has no row.
+func (q *Queries) GetConversationAwaiting(ctx context.Context, conversationID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getConversationAwaiting, conversationID)
+	var awaiting string
+	err := row.Scan(&awaiting)
+	return awaiting, err
+}
+
 const getConversationBySlug = `-- name: GetConversationBySlug :one
 SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to FROM conversations
 WHERE slug = ?
@@ -954,7 +968,11 @@ SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, 
   CAST((SELECT COUNT(*) FROM conversations sub
          WHERE sub.parent_conversation_id = c.conversation_id) AS INTEGER) AS subagent_count,
   CAST((SELECT COUNT(*) FROM background_jobs bj
-         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs
+         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
+  -- See conversation_awaiting; '' where it has no row.
+  CAST(COALESCE((
+    SELECT a.awaiting FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
 FROM conversations c
 WHERE c.archived = FALSE
 ORDER BY c.updated_at DESC
@@ -973,6 +991,7 @@ type ListAllConversationsRow struct {
 	ParticipantsJson      string       `json:"participants_json"`
 	SubagentCount         int64        `json:"subagent_count"`
 	RunningBackgroundJobs int64        `json:"running_background_jobs"`
+	Awaiting              string       `json:"awaiting"`
 }
 
 // Like ListConversations but includes subagents. Used by the conversation
@@ -1017,6 +1036,7 @@ func (q *Queries) ListAllConversations(ctx context.Context, arg ListAllConversat
 			&i.ParticipantsJson,
 			&i.SubagentCount,
 			&i.RunningBackgroundJobs,
+			&i.Awaiting,
 		); err != nil {
 			return nil, err
 		}
@@ -1188,7 +1208,11 @@ SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, 
   CAST((SELECT COUNT(*) FROM conversations sub
          WHERE sub.parent_conversation_id = c.conversation_id) AS INTEGER) AS subagent_count,
   CAST((SELECT COUNT(*) FROM background_jobs bj
-         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs
+         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
+  -- See conversation_awaiting; '' where it has no row.
+  CAST(COALESCE((
+    SELECT a.awaiting FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
 FROM conversations c
 WHERE c.archived = FALSE AND c.parent_conversation_id IS NULL
 ORDER BY c.updated_at DESC
@@ -1207,6 +1231,7 @@ type ListConversationsRow struct {
 	ParticipantsJson      string       `json:"participants_json"`
 	SubagentCount         int64        `json:"subagent_count"`
 	RunningBackgroundJobs int64        `json:"running_background_jobs"`
+	Awaiting              string       `json:"awaiting"`
 }
 
 func (q *Queries) ListConversations(ctx context.Context, arg ListConversationsParams) ([]ListConversationsRow, error) {
@@ -1248,6 +1273,7 @@ func (q *Queries) ListConversations(ctx context.Context, arg ListConversationsPa
 			&i.ParticipantsJson,
 			&i.SubagentCount,
 			&i.RunningBackgroundJobs,
+			&i.Awaiting,
 		); err != nil {
 			return nil, err
 		}
@@ -1286,7 +1312,11 @@ SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, 
   CAST((SELECT COUNT(*) FROM conversations sub
          WHERE sub.parent_conversation_id = c.conversation_id) AS INTEGER) AS subagent_count,
   CAST((SELECT COUNT(*) FROM background_jobs bj
-         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs
+         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
+  -- See conversation_awaiting; '' where it has no row.
+  CAST(COALESCE((
+    SELECT a.awaiting FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
 FROM conversations c
 WHERE c.conversation_id IN (/*SLICE:ids*/?)
 `
@@ -1298,6 +1328,7 @@ type ListConversationsByIDRow struct {
 	ParticipantsJson      string       `json:"participants_json"`
 	SubagentCount         int64        `json:"subagent_count"`
 	RunningBackgroundJobs int64        `json:"running_background_jobs"`
+	Awaiting              string       `json:"awaiting"`
 }
 
 // The list rows of the conversations @ids, as ListConversations has them.
@@ -1350,6 +1381,7 @@ func (q *Queries) ListConversationsByID(ctx context.Context, ids []string) ([]Li
 			&i.ParticipantsJson,
 			&i.SubagentCount,
 			&i.RunningBackgroundJobs,
+			&i.Awaiting,
 		); err != nil {
 			return nil, err
 		}
@@ -1841,7 +1873,11 @@ SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, 
   CAST((SELECT COUNT(*) FROM conversations sub
          WHERE sub.parent_conversation_id = c.conversation_id) AS INTEGER) AS subagent_count,
   CAST((SELECT COUNT(*) FROM background_jobs bj
-         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs
+         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
+  -- See conversation_awaiting; '' where it has no row.
+  CAST(COALESCE((
+    SELECT a.awaiting FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
 FROM conversations c
 WHERE c.slug LIKE '%' || ? || '%' AND c.archived = FALSE AND c.parent_conversation_id IS NULL
 ORDER BY c.updated_at DESC
@@ -1861,6 +1897,7 @@ type SearchConversationsRow struct {
 	ParticipantsJson      string       `json:"participants_json"`
 	SubagentCount         int64        `json:"subagent_count"`
 	RunningBackgroundJobs int64        `json:"running_background_jobs"`
+	Awaiting              string       `json:"awaiting"`
 }
 
 func (q *Queries) SearchConversations(ctx context.Context, arg SearchConversationsParams) ([]SearchConversationsRow, error) {
@@ -1902,6 +1939,7 @@ func (q *Queries) SearchConversations(ctx context.Context, arg SearchConversatio
 			&i.ParticipantsJson,
 			&i.SubagentCount,
 			&i.RunningBackgroundJobs,
+			&i.Awaiting,
 		); err != nil {
 			return nil, err
 		}
@@ -1955,7 +1993,11 @@ SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, 
   CAST((SELECT COUNT(*) FROM conversations sub
          WHERE sub.parent_conversation_id = c.conversation_id) AS INTEGER) AS subagent_count,
   CAST((SELECT COUNT(*) FROM background_jobs bj
-         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs
+         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
+  -- See conversation_awaiting; '' where it has no row.
+  CAST(COALESCE((
+    SELECT a.awaiting FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
 FROM conversations c
 WHERE c.parent_conversation_id IS NULL
   AND c.archived = ?2
@@ -1984,6 +2026,7 @@ type SearchConversationsFTSListRow struct {
 	ParticipantsJson      string       `json:"participants_json"`
 	SubagentCount         int64        `json:"subagent_count"`
 	RunningBackgroundJobs int64        `json:"running_background_jobs"`
+	Awaiting              string       `json:"awaiting"`
 }
 
 // Top-level conversations matching either a slug substring or an FTS5 MATCH
@@ -2036,6 +2079,7 @@ func (q *Queries) SearchConversationsFTSList(ctx context.Context, arg SearchConv
 			&i.ParticipantsJson,
 			&i.SubagentCount,
 			&i.RunningBackgroundJobs,
+			&i.Awaiting,
 		); err != nil {
 			return nil, err
 		}
@@ -2150,7 +2194,11 @@ SELECT DISTINCT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.upd
   CAST((SELECT COUNT(*) FROM conversations sub
          WHERE sub.parent_conversation_id = c.conversation_id) AS INTEGER) AS subagent_count,
   CAST((SELECT COUNT(*) FROM background_jobs bj
-         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs
+         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
+  -- See conversation_awaiting; '' where it has no row.
+  CAST(COALESCE((
+    SELECT a.awaiting FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
 FROM conversations c
 LEFT JOIN messages m ON c.conversation_id = m.conversation_id AND m.type IN ('user', 'agent')
 WHERE c.archived = FALSE
@@ -2177,6 +2225,7 @@ type SearchConversationsWithMessagesRow struct {
 	ParticipantsJson      string       `json:"participants_json"`
 	SubagentCount         int64        `json:"subagent_count"`
 	RunningBackgroundJobs int64        `json:"running_background_jobs"`
+	Awaiting              string       `json:"awaiting"`
 }
 
 // Search conversations by slug OR message content (user messages and agent responses, not system prompts)
@@ -2221,6 +2270,7 @@ func (q *Queries) SearchConversationsWithMessages(ctx context.Context, arg Searc
 			&i.ParticipantsJson,
 			&i.SubagentCount,
 			&i.RunningBackgroundJobs,
+			&i.Awaiting,
 		); err != nil {
 			return nil, err
 		}

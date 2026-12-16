@@ -199,7 +199,7 @@ func listItems(ctx context.Context, q *generated.Queries, results []RankedConver
 	}
 	items := make(map[string]ConversationListItem, len(rows))
 	for _, r := range rows {
-		item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, working)
+		item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, r.Awaiting, working)
 		if err != nil {
 			return err
 		}

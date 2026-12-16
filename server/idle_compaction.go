@@ -88,9 +88,9 @@ func (cm *ConversationManager) idleWorkBlockedLocked() bool {
 }
 
 // scheduleIdleWork arms the idle policies after a successful turn, which
-// ended at sequence id endSeq: a next prompt suggestion, one compaction
-// attempt, and cache refreshes until then or the keep-warm window ends,
-// whichever is first: compaction replaces the context the cache holds.
+// ended at sequence id endSeq: the turn-end request, one compaction attempt,
+// and cache refreshes until then or the keep-warm window ends, whichever is
+// first: compaction replaces the context the cache holds.
 func (cm *ConversationManager) scheduleIdleWork(endSeq int64) {
 	cm.mu.Lock()
 	defer cm.mu.Unlock()
@@ -99,6 +99,11 @@ func (cm *ConversationManager) scheduleIdleWork(endSeq int64) {
 	}
 	if cm.idleCompacting {
 		cm.idleCompacting = false
+		// The conversation waits on its user as much after the server's
+		// own turn as before it.
+		if awaiting := cm.idleCompactingAwaiting; awaiting != "" {
+			go cm.recordTurnEnd(db.TurnEnd{SequenceID: endSeq, Awaiting: awaiting})
+		}
 		return
 	}
 	cm.cancelIdleCompactionLocked()
@@ -120,6 +125,17 @@ func (cm *ConversationManager) scheduleIdleWork(endSeq int64) {
 	cm.scheduleCacheWarmLocked(version, now.Add(warmFor), now)
 	cm.requestAfterTurnLocked(endSeq)
 	cm.indexChaptersLocked(endSeq)
+}
+
+// recordTurnEnd records and publishes turnEnd.
+func (cm *ConversationManager) recordTurnEnd(turnEnd db.TurnEnd) {
+	ctx := context.Background()
+	marker, err := cm.db.RecordTurnEnd(ctx, cm.conversationID, turnEnd)
+	if err != nil {
+		cm.logger.Error("failed to record turn end", "error", err)
+		return
+	}
+	cm.server.notifySubscribers(ctx, cm.conversationID, *marker)
 }
 
 // scheduleCacheWarmLocked arms a refresh shortly before the cache last
@@ -207,10 +223,16 @@ func (s *Server) compactIdleConversation(cm *ConversationManager, version uint64
 	if err := cm.ensureLoopLocked(svc, modelID); err != nil {
 		return err
 	}
+	// Starting the turn ends the verdict on the last one.
+	awaiting, err := s.db.Awaiting(ctx, cm.conversationID)
+	if err != nil {
+		return err
+	}
 	cm.syncAgentWorking(true)
 	// Before anything can end the turn, which is then not announced.
 	cm.mu.Lock()
 	cm.idleCompacting = true
+	cm.idleCompactingAwaiting = awaiting
 	cm.mu.Unlock()
 	nudge, err := cm.recordIdleNudge(ctx)
 	if err != nil {

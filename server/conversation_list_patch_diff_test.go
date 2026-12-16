@@ -100,6 +100,30 @@ func TestComputeListPatchAddOmitemptyField(t *testing.T) {
 	roundTrip(t, old, new, ops)
 }
 
+// What a conversation awaits changes with each turn. Every change is a
+// replace of the row's field: shipped apps can't apply a patch that adds a
+// field to a row, takes one away, or makes one null, and reset the list
+// stream instead.
+func TestComputeListPatchAwaiting(t *testing.T) {
+	list := func(awaiting string) []ConversationWithState {
+		l := []ConversationWithState{mkConv("a", "alpha", false)}
+		l[0].Awaiting = awaiting
+		return l
+	}
+	states := []string{"", db.AwaitingUser, db.AwaitingWork, ""}
+	for i := range states[1:] {
+		old, new := list(states[i]), list(states[i+1])
+		ops, err := computeListPatch(old, new)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := `"` + states[i+1] + `"`; len(ops) != 1 || ops[0].Op != "replace" || ops[0].Path != "/0/awaiting" || string(ops[0].Value) != want {
+			t.Fatalf("%q to %q: ops = %+v, want one replace of /0/awaiting by %s", states[i], states[i+1], ops, want)
+		}
+		roundTrip(t, old, new, ops)
+	}
+}
+
 func TestComputeListPatchIdentity(t *testing.T) {
 	old := []ConversationWithState{mkConv("a", "alpha", false)}
 	ops, err := computeListPatch(old, old)

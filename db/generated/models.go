@@ -167,6 +167,7 @@ type Message struct {
 	UserEmail           *string   `json:"user_email"`
 	OtherUsageData      *string   `json:"other_usage_data"`
 	ExternalMessageID   *string   `json:"external_message_id"`
+	TurnEnd             *string   `json:"turn_end"`
 }
 
 type Model struct {

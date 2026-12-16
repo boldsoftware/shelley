@@ -12,7 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"shelley.exe.dev/db/generated"
+	"shelley.exe.dev/db"
 	"shelley.exe.dev/llm"
 	"shelley.exe.dev/llm/llmhttp"
 )
@@ -20,23 +20,52 @@ import (
 //go:embed next_prompt_suggestion_prompt.txt
 var nextPromptSuggestionPrompt string
 
+//go:embed awaiting_user_prompt.txt
+var awaitingUserPrompt string
+
 const (
 	nextPromptSuggestionPurpose  = "next_prompt_suggestion"
 	dictationVocabularyPurpose   = "dictation_vocabulary"
+	awaitingUserPurpose          = "awaiting_user"
 	nextPromptSuggestionMaxRunes = 240
 	nextPromptQuickRepliesMax    = 4
 	nextPromptQuickReplyMaxRunes = 24
+
+	// turnEndAttempts is how many times a turn-end request is made, at
+	// most, while its replies bring no verdict on what the conversation
+	// awaits.
+	turnEndAttempts = 3
 )
 
-// turnEndPrompt asks for a next-prompt suggestion, dictation vocabulary, or
-// both, as one JSON object.
-func turnEndPrompt(suggest, vocabulary bool) string {
+// turnEndAsk is what a turn-end request asks for.
+type turnEndAsk struct {
+	awaitingUser, suggestion, vocabulary bool
+}
+
+// purpose is the usage purpose of a request that asks for ask.
+func (ask turnEndAsk) purpose() string {
+	switch {
+	case ask.suggestion:
+		return nextPromptSuggestionPurpose
+	case ask.awaitingUser:
+		return awaitingUserPurpose
+	default:
+		return dictationVocabularyPurpose
+	}
+}
+
+// turnEndPrompt asks for what ask asks for, as one JSON object.
+func turnEndPrompt(ask turnEndAsk) string {
 	var fields, sections []string
-	if suggest {
+	if ask.awaitingUser {
+		fields = append(fields, `"awaiting_user": true or false`)
+		sections = append(sections, awaitingUserPrompt)
+	}
+	if ask.suggestion {
 		fields = append(fields, `"suggestion": "<text>" or null, "quick_replies": ["<reply>", ...]`)
 		sections = append(sections, nextPromptSuggestionPrompt)
 	}
-	if vocabulary {
+	if ask.vocabulary {
 		fields = append(fields, `"vocabulary": [{"heard": "<text>", "meant": "<term>"}, ...]`)
 		sections = append(sections, dictationVocabularyPrompt)
 	}
@@ -48,9 +77,10 @@ func turnEndPrompt(suggest, vocabulary bool) string {
 		"</turn_end_request>"
 }
 
-// requestAfterTurnLocked asks the model, in the background, what the user will
-// type after the turn that ended at endSeq, and which terms the transcription
-// of the turn's dictation got wrong: whichever of the two is on and applies.
+// requestAfterTurnLocked asks the model, in the background, about the turn
+// that ended at endSeq: whether the conversation is now waiting on the user,
+// what the user will type next, and which terms the transcription of the
+// turn's dictation got wrong, whichever are on and apply.
 // The request is the next turn's would-be prefix, the turn's last request and
 // what followed it, plus the prompt, so the provider's prompt cache covers
 // nearly all of it. Idle work cancellation stops it. The caller holds mu.
@@ -76,8 +106,12 @@ func (cm *ConversationManager) requestAfterTurnLocked(endSeq int64) {
 
 func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int64, service llm.Service, req *llm.Request) error {
 	s := cm.server
-	suggest, err := cm.wantNextPromptSuggestion(ctx)
-	if err != nil {
+	var ask turnEndAsk
+	var err error
+	if ask.awaitingUser, err = s.flagOn(ctx, FlagAwaitingUser); err != nil {
+		cm.logger.Warn("Not asking whether the conversation awaits the user", "error", err)
+	}
+	if ask.suggestion, err = cm.wantNextPromptSuggestion(ctx); err != nil {
 		cm.logger.Warn("Not suggesting a next prompt", "error", err)
 	}
 	// Learned terms help only this server's transcriptions.
@@ -89,43 +123,79 @@ func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int6
 			cm.logger.Warn("Not learning dictation vocabulary", "error", err)
 		}
 	}
-	if !suggest && len(dictated) == 0 {
+	ask.vocabulary = len(dictated) > 0
+	if ask == (turnEndAsk{}) {
 		return nil
 	}
 	history := req.Messages
-	req.Messages = append(history, llm.UserStringMessage(turnEndPrompt(suggest, len(dictated) > 0)))
-	purpose := nextPromptSuggestionPurpose
-	if !suggest {
-		purpose = dictationVocabularyPurpose
-	}
+	req.Messages = append(history, llm.UserStringMessage(turnEndPrompt(ask)))
+	purpose := ask.purpose()
 	ctx = llmhttp.WithConversationID(llm.WithPurpose(ctx, purpose), cm.conversationID)
-	resp, err := service.Do(ctx, req)
-	if err != nil {
-		return err
+	// Without a verdict the conversation is judged by what is running, so
+	// a reply that brings none (an empty one, mostly) is worth asking for
+	// again. Requests that fail are the provider's to retry.
+	var reply db.TurnEndReply
+	var resp *llm.Response
+	var noVerdict error
+	for attempt := 1; ; attempt++ {
+		r, err := service.Do(ctx, req)
+		if err != nil && resp == nil {
+			return err
+		}
+		if err != nil {
+			// What the replies so far cost and said still counts.
+			noVerdict = err
+			break
+		}
+		resp = r
+		reply.Usage = append(reply.Usage, llm.PurposedUsage{Purpose: purpose, Usage: r.UsageWithMeta()})
+		if !ask.awaitingUser {
+			break
+		}
+		reply.Awaiting, noVerdict = parseAwaiting(r)
+		if noVerdict == nil || attempt == turnEndAttempts || ctx.Err() != nil {
+			break
+		}
 	}
-	// Record what was spent even if the conversation moved on meanwhile.
-	usage := llm.PurposedUsage{Purpose: purpose, Usage: resp.UsageWithMeta()}
-	var marker *generated.Message
-	if suggest {
+	if noVerdict != nil && ctx.Err() == nil {
+		cm.logger.Warn("no verdict on whether the conversation awaits the user", "error", noVerdict, "requests", len(reply.Usage))
+	}
+	// Record what was spent, and the verdict on this turn, even if the
+	// conversation moved on meanwhile.
+	if ask.suggestion {
 		text, quickReplies, err := parseNextPromptSuggestion(resp)
 		if err != nil {
 			cm.logger.Warn("unusable next prompt suggestion", "error", err)
 		}
-		marker, err = s.db.SetNextPromptSuggestion(context.WithoutCancel(ctx), cm.conversationID, endSeq, text, quickReplies, usage)
-		if err != nil {
-			return err
-		}
-	} else {
-		marker, err = s.db.CreateUsageMessage(context.WithoutCancel(ctx), cm.conversationID, []llm.PurposedUsage{usage})
-		if err != nil {
-			return err
-		}
+		reply.Suggestion = &db.NextPromptSuggestion{Text: text, QuickReplies: quickReplies}
+	}
+	marker, err := s.db.RecordTurnEndReply(context.WithoutCancel(ctx), cm.conversationID, endSeq, reply)
+	if err != nil {
+		return err
 	}
 	s.notifySubscribers(context.WithoutCancel(ctx), cm.conversationID, *marker)
-	if len(dictated) > 0 {
+	if ask.vocabulary {
 		cm.learnDictationVocabulary(resp, dictated, req.System, history)
 	}
 	return nil
+}
+
+// parseAwaiting returns what the conversation awaits by the awaiting_user
+// field of resp's JSON reply: db.AwaitingUser or db.AwaitingWork.
+func parseAwaiting(resp *llm.Response) (string, error) {
+	var reply struct {
+		AwaitingUser *bool `json:"awaiting_user"`
+	}
+	if err := json.Unmarshal([]byte(unfence(llm.FirstText(resp))), &reply); err != nil {
+		return "", fmt.Errorf("decode %q: %w", llm.FirstText(resp), err)
+	}
+	switch {
+	case reply.AwaitingUser == nil:
+		return "", fmt.Errorf("no awaiting_user in %q", llm.FirstText(resp))
+	case *reply.AwaitingUser:
+		return db.AwaitingUser, nil
+	}
+	return db.AwaitingWork, nil
 }
 
 // wantNextPromptSuggestion reports whether the composer would show a

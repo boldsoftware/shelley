@@ -82,6 +82,11 @@ export interface HookHealthStatus {
   conversation_id?: string;
 }
 
+export interface TurnEnd {
+  sequence_id: number;
+  awaiting: string;
+}
+
 export interface ApiMessageForTS {
   message_id: string;
   conversation_id: string;
@@ -100,6 +105,7 @@ export interface ApiMessageForTS {
   forked_from_message_id?: string | null;
   user_email?: string | null;
   external_message_id?: string | null;
+  turn_end?: TurnEnd | null;
 }
 
 export interface ConversationStateForTS {
@@ -185,6 +191,7 @@ export interface ConversationWithStateForTS {
   subagent_count: number;
   running_background_jobs: number;
   subagents_working: number;
+  awaiting: string;
   preview?: string;
   preview_updated_at?: string;
   search_snippet?: string;

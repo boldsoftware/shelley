@@ -142,9 +142,9 @@ func (q *Queries) CountMessagesInConversation(ctx context.Context, conversationI
 }
 
 const createMessage = `-- name: CreateMessage :one
-INSERT INTO messages (message_id, conversation_id, sequence_id, generation, type, llm_data, user_data, usage_data, display_data, excluded_from_context, llm_api_url, model_name, user_email, other_usage_data, external_message_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?16, CURRENT_TIMESTAMP))
-RETURNING message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id
+INSERT INTO messages (message_id, conversation_id, sequence_id, generation, type, llm_data, user_data, usage_data, display_data, excluded_from_context, llm_api_url, model_name, user_email, other_usage_data, external_message_id, turn_end, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?17, CURRENT_TIMESTAMP))
+RETURNING message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id, turn_end
 `
 
 type CreateMessageParams struct {
@@ -163,6 +163,7 @@ type CreateMessageParams struct {
 	UserEmail           *string     `json:"user_email"`
 	OtherUsageData      *string     `json:"other_usage_data"`
 	ExternalMessageID   *string     `json:"external_message_id"`
+	TurnEnd             *string     `json:"turn_end"`
 	CreatedAt           interface{} `json:"created_at"`
 }
 
@@ -185,6 +186,7 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 		arg.UserEmail,
 		arg.OtherUsageData,
 		arg.ExternalMessageID,
+		arg.TurnEnd,
 		arg.CreatedAt,
 	)
 	var i Message
@@ -206,6 +208,7 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 		&i.UserEmail,
 		&i.OtherUsageData,
 		&i.ExternalMessageID,
+		&i.TurnEnd,
 	)
 	return i, err
 }
@@ -231,7 +234,7 @@ func (q *Queries) DeleteMessage(ctx context.Context, messageID string) error {
 }
 
 const getAgentMessageBefore = `-- name: GetAgentMessageBefore :one
-SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id FROM messages
+SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id, turn_end FROM messages
 WHERE conversation_id = ? AND type = 'agent' AND sequence_id < ?
 ORDER BY sequence_id DESC
 LIMIT 1
@@ -265,6 +268,7 @@ func (q *Queries) GetAgentMessageBefore(ctx context.Context, arg GetAgentMessage
 		&i.UserEmail,
 		&i.OtherUsageData,
 		&i.ExternalMessageID,
+		&i.TurnEnd,
 	)
 	return i, err
 }
@@ -314,7 +318,7 @@ func (q *Queries) GetGenerationMaxSequenceID(ctx context.Context, arg GetGenerat
 }
 
 const getLatestActionableMessage = `-- name: GetLatestActionableMessage :one
-SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id FROM messages
+SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id, turn_end FROM messages
 WHERE conversation_id = ? AND type NOT IN ('slug', 'livetranscript')
 ORDER BY sequence_id DESC
 LIMIT 1
@@ -343,6 +347,7 @@ func (q *Queries) GetLatestActionableMessage(ctx context.Context, conversationID
 		&i.UserEmail,
 		&i.OtherUsageData,
 		&i.ExternalMessageID,
+		&i.TurnEnd,
 	)
 	return i, err
 }
@@ -428,7 +433,7 @@ func (q *Queries) GetMaxSequenceIDsForAllConversations(ctx context.Context) ([]G
 }
 
 const getMessage = `-- name: GetMessage :one
-SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id FROM messages
+SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id, turn_end FROM messages
 WHERE message_id = ?
 `
 
@@ -453,6 +458,7 @@ func (q *Queries) GetMessage(ctx context.Context, messageID string) (Message, er
 		&i.UserEmail,
 		&i.OtherUsageData,
 		&i.ExternalMessageID,
+		&i.TurnEnd,
 	)
 	return i, err
 }
@@ -571,7 +577,7 @@ SELECT m.message_id, m.conversation_id, m.sequence_id, m.type,
        m.llm_data, m.user_data, m.usage_data, m.created_at,
        m.display_data, m.excluded_from_context, m.generation,
        m.llm_api_url, m.model_name, m.forked_from_message_id, m.user_email,
-       m.other_usage_data, m.external_message_id
+       m.other_usage_data, m.external_message_id, m.turn_end
 FROM messages m
 WHERE m.conversation_id = ? AND m.type = 'agent'
   AND m.sequence_id > COALESCE(
@@ -619,6 +625,7 @@ func (q *Queries) ListAgentMessagesSinceLastUser(ctx context.Context, arg ListAg
 			&i.UserEmail,
 			&i.OtherUsageData,
 			&i.ExternalMessageID,
+			&i.TurnEnd,
 		); err != nil {
 			return nil, err
 		}
@@ -760,7 +767,7 @@ func (q *Queries) ListConversationParticipants(ctx context.Context, conversation
 }
 
 const listMessages = `-- name: ListMessages :many
-SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id FROM messages
+SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id, turn_end FROM messages
 WHERE conversation_id = ?
 ORDER BY sequence_id ASC
 `
@@ -792,6 +799,7 @@ func (q *Queries) ListMessages(ctx context.Context, conversationID string) ([]Me
 			&i.UserEmail,
 			&i.OtherUsageData,
 			&i.ExternalMessageID,
+			&i.TurnEnd,
 		); err != nil {
 			return nil, err
 		}
@@ -807,7 +815,7 @@ func (q *Queries) ListMessages(ctx context.Context, conversationID string) ([]Me
 }
 
 const listMessagesBefore = `-- name: ListMessagesBefore :many
-SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id FROM messages
+SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id, turn_end FROM messages
 WHERE conversation_id = ? AND sequence_id < ?
 ORDER BY sequence_id DESC
 LIMIT ?
@@ -847,6 +855,7 @@ func (q *Queries) ListMessagesBefore(ctx context.Context, arg ListMessagesBefore
 			&i.UserEmail,
 			&i.OtherUsageData,
 			&i.ExternalMessageID,
+			&i.TurnEnd,
 		); err != nil {
 			return nil, err
 		}
@@ -862,7 +871,7 @@ func (q *Queries) ListMessagesBefore(ctx context.Context, arg ListMessagesBefore
 }
 
 const listMessagesByType = `-- name: ListMessagesByType :many
-SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id FROM messages
+SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id, turn_end FROM messages
 WHERE conversation_id = ? AND type = ?
 ORDER BY sequence_id ASC
 `
@@ -899,6 +908,7 @@ func (q *Queries) ListMessagesByType(ctx context.Context, arg ListMessagesByType
 			&i.UserEmail,
 			&i.OtherUsageData,
 			&i.ExternalMessageID,
+			&i.TurnEnd,
 		); err != nil {
 			return nil, err
 		}
@@ -914,7 +924,7 @@ func (q *Queries) ListMessagesByType(ctx context.Context, arg ListMessagesByType
 }
 
 const listMessagesForContext = `-- name: ListMessagesForContext :many
-SELECT m.message_id, m.conversation_id, m.sequence_id, m.type, m.llm_data, m.user_data, m.usage_data, m.created_at, m.display_data, m.excluded_from_context, m.generation, m.llm_api_url, m.model_name, m.forked_from_message_id, m.user_email, m.other_usage_data, m.external_message_id FROM messages m
+SELECT m.message_id, m.conversation_id, m.sequence_id, m.type, m.llm_data, m.user_data, m.usage_data, m.created_at, m.display_data, m.excluded_from_context, m.generation, m.llm_api_url, m.model_name, m.forked_from_message_id, m.user_email, m.other_usage_data, m.external_message_id, m.turn_end FROM messages m
 INNER JOIN conversations c ON m.conversation_id = c.conversation_id
 WHERE m.conversation_id = ?
   AND m.excluded_from_context = FALSE
@@ -949,6 +959,7 @@ func (q *Queries) ListMessagesForContext(ctx context.Context, conversationID str
 			&i.UserEmail,
 			&i.OtherUsageData,
 			&i.ExternalMessageID,
+			&i.TurnEnd,
 		); err != nil {
 			return nil, err
 		}
@@ -964,7 +975,7 @@ func (q *Queries) ListMessagesForContext(ctx context.Context, conversationID str
 }
 
 const listMessagesPaginated = `-- name: ListMessagesPaginated :many
-SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id FROM messages
+SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id, turn_end FROM messages
 WHERE conversation_id = ?
 ORDER BY sequence_id ASC
 LIMIT ? OFFSET ?
@@ -1003,6 +1014,7 @@ func (q *Queries) ListMessagesPaginated(ctx context.Context, arg ListMessagesPag
 			&i.UserEmail,
 			&i.OtherUsageData,
 			&i.ExternalMessageID,
+			&i.TurnEnd,
 		); err != nil {
 			return nil, err
 		}
@@ -1018,7 +1030,7 @@ func (q *Queries) ListMessagesPaginated(ctx context.Context, arg ListMessagesPag
 }
 
 const listMessagesSince = `-- name: ListMessagesSince :many
-SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id FROM messages
+SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id, turn_end FROM messages
 WHERE conversation_id = ? AND sequence_id > ?
 ORDER BY sequence_id ASC
 `
@@ -1060,6 +1072,7 @@ func (q *Queries) ListMessagesSince(ctx context.Context, arg ListMessagesSincePa
 			&i.UserEmail,
 			&i.OtherUsageData,
 			&i.ExternalMessageID,
+			&i.TurnEnd,
 		); err != nil {
 			return nil, err
 		}
@@ -1075,7 +1088,7 @@ func (q *Queries) ListMessagesSince(ctx context.Context, arg ListMessagesSincePa
 }
 
 const listMessagesTail = `-- name: ListMessagesTail :many
-SELECT m.message_id, m.conversation_id, m.sequence_id, m.type, m.llm_data, m.user_data, m.usage_data, m.created_at, m.display_data, m.excluded_from_context, m.generation, m.llm_api_url, m.model_name, m.forked_from_message_id, m.user_email, m.other_usage_data, m.external_message_id FROM messages m
+SELECT m.message_id, m.conversation_id, m.sequence_id, m.type, m.llm_data, m.user_data, m.usage_data, m.created_at, m.display_data, m.excluded_from_context, m.generation, m.llm_api_url, m.model_name, m.forked_from_message_id, m.user_email, m.other_usage_data, m.external_message_id, m.turn_end FROM messages m
 WHERE m.conversation_id = ?1
   AND m.sequence_id <= COALESCE(CAST(?2 AS INTEGER) - 1, 9223372036854775807)
   AND m.sequence_id > COALESCE((
@@ -1135,6 +1148,7 @@ func (q *Queries) ListMessagesTail(ctx context.Context, arg ListMessagesTailPara
 			&i.UserEmail,
 			&i.OtherUsageData,
 			&i.ExternalMessageID,
+			&i.TurnEnd,
 		); err != nil {
 			return nil, err
 		}
@@ -1150,7 +1164,7 @@ func (q *Queries) ListMessagesTail(ctx context.Context, arg ListMessagesTailPara
 }
 
 const listMessagesThrough = `-- name: ListMessagesThrough :many
-SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id FROM messages
+SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id, turn_end FROM messages
 WHERE conversation_id = ? AND generation = ? AND sequence_id <= ? AND excluded_from_context = FALSE
 ORDER BY sequence_id ASC
 `
@@ -1189,6 +1203,7 @@ func (q *Queries) ListMessagesThrough(ctx context.Context, arg ListMessagesThrou
 			&i.UserEmail,
 			&i.OtherUsageData,
 			&i.ExternalMessageID,
+			&i.TurnEnd,
 		); err != nil {
 			return nil, err
 		}
@@ -1249,7 +1264,7 @@ func (q *Queries) ListTurnUserMessages(ctx context.Context, arg ListTurnUserMess
 }
 
 const listTypedUserMessages = `-- name: ListTypedUserMessages :many
-SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id FROM messages
+SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id, turn_end FROM messages
 WHERE conversation_id = ? AND type = 'user'
   AND (user_data IS NULL OR user_data IN ('', 'null') OR (
     json_valid(user_data) AND NOT EXISTS (
@@ -1296,6 +1311,7 @@ func (q *Queries) ListTypedUserMessages(ctx context.Context, conversationID stri
 			&i.UserEmail,
 			&i.OtherUsageData,
 			&i.ExternalMessageID,
+			&i.TurnEnd,
 		); err != nil {
 			return nil, err
 		}

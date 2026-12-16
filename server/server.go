@@ -80,6 +80,9 @@ type APIMessage struct {
 	// ExternalMessageID is the channel's id for a user message that came
 	// from an external chat, such as the user's phone.
 	ExternalMessageID *string `json:"external_message_id,omitempty"`
+	// TurnEnd is what was learned about a turn after it ended, on a slug
+	// marker appended after the turn.
+	TurnEnd *db.TurnEnd `json:"turn_end,omitempty"`
 }
 
 // ConversationState represents the current state of a conversation.
@@ -226,6 +229,12 @@ func toAPIMessages(messages []generated.Message) []APIMessage {
 			ForkedFromMessageID: msg.ForkedFromMessageID,
 			UserEmail:           msg.UserEmail,
 			ExternalMessageID:   msg.ExternalMessageID,
+		}
+		if msg.TurnEnd != nil {
+			var turnEnd db.TurnEnd
+			if err := json.Unmarshal([]byte(*msg.TurnEnd), &turnEnd); err == nil {
+				apiMsg.TurnEnd = &turnEnd
+			}
 		}
 		apiMessages[i] = apiMsg
 	}

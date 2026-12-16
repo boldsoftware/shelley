@@ -2101,20 +2101,20 @@ func TestSetNextPromptSuggestionStoresQuickReplies(t *testing.T) {
 		return c.NextPromptSuggestion, c.NextPromptQuickReplies, c.NextPromptSuggestionSeq
 	}
 	usage := llm.PurposedUsage{Purpose: "next_prompt_suggestion"}
-	if _, err := database.SetNextPromptSuggestion(ctx, conv.ConversationID, 5, "Commit it", []string{"Yes", "Option B"}, usage); err != nil {
+	if _, err := database.RecordTurnEndReply(ctx, conv.ConversationID, 5, TurnEndReply{Usage: []llm.PurposedUsage{usage}, Suggestion: &NextPromptSuggestion{Text: "Commit it", QuickReplies: []string{"Yes", "Option B"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if text, replies, seq := state(); text != "Commit it" || replies != `["Yes","Option B"]` || seq != 5 {
 		t.Fatalf("state = %q %q %d", text, replies, seq)
 	}
 	// An older turn's suggestion replaces neither.
-	if _, err := database.SetNextPromptSuggestion(ctx, conv.ConversationID, 4, "Stale", []string{"No"}, usage); err != nil {
+	if _, err := database.RecordTurnEndReply(ctx, conv.ConversationID, 4, TurnEndReply{Usage: []llm.PurposedUsage{usage}, Suggestion: &NextPromptSuggestion{Text: "Stale", QuickReplies: []string{"No"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if text, replies, seq := state(); text != "Commit it" || replies != `["Yes","Option B"]` || seq != 5 {
 		t.Fatalf("after a stale write, state = %q %q %d", text, replies, seq)
 	}
-	if _, err := database.SetNextPromptSuggestion(ctx, conv.ConversationID, 7, "", nil, usage); err != nil {
+	if _, err := database.RecordTurnEndReply(ctx, conv.ConversationID, 7, TurnEndReply{Usage: []llm.PurposedUsage{usage}, Suggestion: &NextPromptSuggestion{Text: "", QuickReplies: nil}}); err != nil {
 		t.Fatal(err)
 	}
 	if text, replies, seq := state(); text != "" || replies != "[]" || seq != 7 {
@@ -2193,4 +2193,113 @@ func importConversationAt(t *testing.T, database *DB, slug string, updatedAt tim
 func importCreatedAt(updatedAt time.Time) time.Time {
 	mirror := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 	return mirror.Add(-updatedAt.Sub(mirror))
+}
+
+// A turn end's verdict on what the conversation awaits holds while that turn
+// end is the conversation's latest word, and no longer.
+func TestConversationAwaiting(t *testing.T) {
+	database := setupTestDB(t)
+	defer database.Close()
+	ctx := t.Context()
+	conv, err := database.CreateConversation(ctx, nil, true, nil, nil, ConversationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := conv.ConversationID
+	add := func(p CreateMessageParams) int64 {
+		t.Helper()
+		p.ConversationID = id
+		m, err := database.CreateMessage(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.SequenceID
+	}
+	turn := func() int64 {
+		t.Helper()
+		add(CreateMessageParams{Type: MessageTypeUser, MarkAgentStart: true})
+		return add(CreateMessageParams{Type: MessageTypeAgent, MarkAgentDone: true})
+	}
+	judge := func(endSeq int64, awaiting string) {
+		t.Helper()
+		reply := TurnEndReply{Usage: []llm.PurposedUsage{{Purpose: "awaiting_user"}}, Awaiting: awaiting}
+		if _, err := database.RecordTurnEndReply(ctx, id, endSeq, reply); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(when, want string) {
+		t.Helper()
+		got, err := database.Awaiting(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("%s: awaiting = %q, want %q", when, got, want)
+		}
+		items, err := database.ListAllConversations(ctx, 10, 0)
+		if err != nil || len(items) != 1 {
+			t.Fatalf("list: %v, %d items", err, len(items))
+		}
+		// The list row's field is always there, a string: see
+		// ConversationListItem.Awaiting.
+		listed, err := json.Marshal(items[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if field := fmt.Sprintf(`"awaiting":%q`, want); !strings.Contains(string(listed), field) {
+			t.Fatalf("%s: list item = %s, want %s", when, listed, field)
+		}
+	}
+
+	check("new", "")
+	first := turn()
+	check("unjudged", "")
+	judge(first, AwaitingUser)
+	check("judged", AwaitingUser)
+	// Rows that aren't the conversation proper leave it standing.
+	add(CreateMessageParams{Type: MessageTypeGitInfo})
+	if _, err := database.CreateUsageMessage(ctx, id, []llm.PurposedUsage{{Purpose: "cache_warm"}}); err != nil {
+		t.Fatal(err)
+	}
+	check("after markers", AwaitingUser)
+
+	add(CreateMessageParams{Type: MessageTypeUser, MarkAgentStart: true})
+	check("working", "")
+	second := add(CreateMessageParams{Type: MessageTypeAgent, MarkAgentDone: true})
+	check("next turn unjudged", "")
+	// A late verdict on an earlier turn is history, not the present.
+	judge(first, AwaitingUser)
+	check("late verdict", "")
+	judge(second, AwaitingWork)
+	check("next turn judged", AwaitingWork)
+
+	// A turn that ends in an error, or that never ends, has no verdict.
+	add(CreateMessageParams{Type: MessageTypeUser, MarkAgentStart: true})
+	add(CreateMessageParams{Type: MessageTypeError, MarkAgentDone: true})
+	check("error", "")
+
+	third := turn()
+	if _, err := database.RecordTurnEnd(ctx, id, TurnEnd{SequenceID: third, Awaiting: AwaitingUser}); err != nil {
+		t.Fatal(err)
+	}
+	check("recorded", AwaitingUser)
+	if err := database.SetConversationAgentWorking(ctx, id, true); err != nil {
+		t.Fatal(err)
+	}
+	check("working again", "")
+	if err := database.SetConversationAgentWorking(ctx, id, false); err != nil {
+		t.Fatal(err)
+	}
+	check("idle again", AwaitingUser)
+
+	// A cleared conversation starts over, even from a verdict that was late.
+	if err := database.QueriesTx(ctx, func(q *generated.Queries) error {
+		_, err := q.IncrementConversationGeneration(ctx, id)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check("cleared", "")
+	judge(third, AwaitingUser)
+	check("cleared, late verdict", "")
 }

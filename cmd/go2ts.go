@@ -110,6 +110,8 @@ type apiMessageForTS struct {
 	ForkedFromMessageID *string `json:"forked_from_message_id,omitempty"`
 	UserEmail           *string `json:"user_email,omitempty"`
 	ExternalMessageID   *string `json:"external_message_id,omitempty"`
+
+	TurnEnd *db.TurnEnd `json:"turn_end,omitempty"`
 }
 
 type conversationStateForTS struct {
@@ -151,6 +153,7 @@ type conversationWithStateForTS struct {
 	SubagentCount           int64                        `json:"subagent_count"`
 	RunningBackgroundJobs   int64                        `json:"running_background_jobs"`
 	SubagentsWorking        int64                        `json:"subagents_working"`
+	Awaiting                string                       `json:"awaiting"`
 	Preview                 string                       `json:"preview,omitempty"`
 	PreviewUpdatedAt        string                       `json:"preview_updated_at,omitempty"`
 	SearchSnippet           string                       `json:"search_snippet,omitempty"`

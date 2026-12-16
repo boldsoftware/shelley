@@ -60,6 +60,12 @@ WHERE conversation_id = sqlc.arg(conversation_id) AND draft <> '';
 SELECT * FROM conversations
 WHERE conversation_id = ?;
 
+-- name: GetConversationAwaiting :one
+-- See conversation_awaiting; '' where it has no row.
+SELECT CAST(COALESCE((
+  SELECT a.awaiting FROM conversation_awaiting a
+   WHERE a.conversation_id = sqlc.arg('conversation_id')), '') AS TEXT) AS awaiting;
+
 -- name: GetConversationBySlug :one
 SELECT * FROM conversations
 WHERE slug = ?;
@@ -96,7 +102,11 @@ SELECT sqlc.embed(c),
   CAST((SELECT COUNT(*) FROM conversations sub
          WHERE sub.parent_conversation_id = c.conversation_id) AS INTEGER) AS subagent_count,
   CAST((SELECT COUNT(*) FROM background_jobs bj
-         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs
+         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
+  -- See conversation_awaiting; '' where it has no row.
+  CAST(COALESCE((
+    SELECT a.awaiting FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
 FROM conversations c
 WHERE c.archived = FALSE AND c.parent_conversation_id IS NULL
 ORDER BY c.updated_at DESC
@@ -127,7 +137,11 @@ SELECT sqlc.embed(c),
   CAST((SELECT COUNT(*) FROM conversations sub
          WHERE sub.parent_conversation_id = c.conversation_id) AS INTEGER) AS subagent_count,
   CAST((SELECT COUNT(*) FROM background_jobs bj
-         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs
+         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
+  -- See conversation_awaiting; '' where it has no row.
+  CAST(COALESCE((
+    SELECT a.awaiting FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
 FROM conversations c
 WHERE c.conversation_id IN (sqlc.slice('ids'));
 
@@ -160,7 +174,11 @@ SELECT sqlc.embed(c),
   CAST((SELECT COUNT(*) FROM conversations sub
          WHERE sub.parent_conversation_id = c.conversation_id) AS INTEGER) AS subagent_count,
   CAST((SELECT COUNT(*) FROM background_jobs bj
-         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs
+         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
+  -- See conversation_awaiting; '' where it has no row.
+  CAST(COALESCE((
+    SELECT a.awaiting FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
 FROM conversations c
 WHERE c.archived = FALSE
 ORDER BY c.updated_at DESC
@@ -198,7 +216,11 @@ SELECT sqlc.embed(c),
   CAST((SELECT COUNT(*) FROM conversations sub
          WHERE sub.parent_conversation_id = c.conversation_id) AS INTEGER) AS subagent_count,
   CAST((SELECT COUNT(*) FROM background_jobs bj
-         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs
+         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
+  -- See conversation_awaiting; '' where it has no row.
+  CAST(COALESCE((
+    SELECT a.awaiting FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
 FROM conversations c
 WHERE c.slug LIKE '%' || ? || '%' AND c.archived = FALSE AND c.parent_conversation_id IS NULL
 ORDER BY c.updated_at DESC
@@ -233,7 +255,11 @@ SELECT DISTINCT sqlc.embed(c),
   CAST((SELECT COUNT(*) FROM conversations sub
          WHERE sub.parent_conversation_id = c.conversation_id) AS INTEGER) AS subagent_count,
   CAST((SELECT COUNT(*) FROM background_jobs bj
-         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs
+         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
+  -- See conversation_awaiting; '' where it has no row.
+  CAST(COALESCE((
+    SELECT a.awaiting FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
 FROM conversations c
 LEFT JOIN messages m ON c.conversation_id = m.conversation_id AND m.type IN ('user', 'agent')
 WHERE c.archived = FALSE
@@ -288,7 +314,11 @@ SELECT sqlc.embed(c),
   CAST((SELECT COUNT(*) FROM conversations sub
          WHERE sub.parent_conversation_id = c.conversation_id) AS INTEGER) AS subagent_count,
   CAST((SELECT COUNT(*) FROM background_jobs bj
-         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs
+         WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
+  -- See conversation_awaiting; '' where it has no row.
+  CAST(COALESCE((
+    SELECT a.awaiting FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
 FROM conversations c
 WHERE c.parent_conversation_id IS NULL
   AND c.archived = sqlc.arg('archived')
