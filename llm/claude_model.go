@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// ParseClaudeModel extracts the family ("opus", "sonnet", "haiku", "fable")
-// and version from a Claude model identifier. It handles bare names
+// ParseClaudeModel extracts the family ("opus", "sonnet", "haiku", "fable",
+// "mythos") and version from a Claude model identifier. It handles bare names
 // ("claude-opus-5"), dotted versions ("claude-opus-4.8"), dated snapshots
 // ("claude-opus-4-8-20260115"), and provider-qualified names
 // ("us.anthropic.claude-opus-4-8-v1:0", "claude-opus-5@20260724"). Returns
@@ -25,7 +25,7 @@ func ParseClaudeModel(model string) (family string, major, minor int, ok bool) {
 		if !seenClaude {
 			continue
 		}
-		if tok != "opus" && tok != "sonnet" && tok != "haiku" && tok != "fable" {
+		if tok != "opus" && tok != "sonnet" && tok != "haiku" && tok != "fable" && tok != "mythos" {
 			continue
 		}
 		// Parse up to two numeric tokens after the family as major/minor.

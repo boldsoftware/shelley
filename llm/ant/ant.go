@@ -336,6 +336,7 @@ var adaptiveThinkingMinVersion = map[string][2]int{
 	"sonnet": {5, 0},
 	"haiku":  {5, 0}, // no adaptive haiku yet; assume the next one is
 	"fable":  {0, 0}, // every Fable release is adaptive
+	"mythos": {0, 0}, // every Mythos release is adaptive
 }
 
 // useAdaptiveThinking reports whether the model requires adaptive thinking
@@ -353,6 +354,7 @@ var newTokenizerMinVersion = map[string][2]int{
 	"sonnet": {5, 0},
 	"haiku":  {5, 0},
 	"fable":  {0, 0},
+	"mythos": {0, 0},
 }
 
 // CharsPerToken is the characters per token of model's tokenizer, measured

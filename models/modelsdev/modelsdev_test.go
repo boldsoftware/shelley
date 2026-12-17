@@ -450,6 +450,10 @@ func TestLookupCost(t *testing.T) {
 		{"fable 5.2 via gateway", "https://llm.int.exe.xyz/v1/messages", "claude-fable-5-2", true, Cost{Input: 8, Output: 40, CacheRead: 0.2, CacheWrite: 10}},
 		{"sonnet 5.5 via gateway", "https://llm.int.exe.xyz/v1/messages", "claude-sonnet-5-5", true, Cost{Input: 2, Output: 10, CacheRead: 0.1, CacheWrite: 2.5}},
 		{"haiku 5.5 via gateway", "https://llm.int.exe.xyz/v1/messages", "claude-haiku-5-5", true, Cost{Input: 0.1, Output: 0.5, CacheRead: 0.01, CacheWrite: 0.125}},
+		// models.dev lists Mythos only under the kilo gateway; the snapshot
+		// copies it into the anthropic catalog. Same rates as Fable.
+		{"mythos 5.2 via team integration", "https://llm-cyber.team.exe.xyz/v1/messages", "claude-mythos-5-2", true, Cost{Input: 8, Output: 40, CacheRead: 0.2, CacheWrite: 10}},
+		{"mythos 5.1 via team integration", "https://llm-cyber.team.exe.xyz/v1/messages", "claude-mythos-5-1", true, Cost{Input: 10, Output: 50, CacheRead: 0.25, CacheWrite: 12.5}},
 		{"anthropic dated", "", "claude-sonnet-4-5-20250929", true, Cost{Input: 3, Output: 15, CacheRead: 0.3, CacheWrite: 3.75}},
 		// OpenAI snapshot names carry a date suffix that models.dev omits.
 		{"openai dated", "https://llm.int.exe.xyz/v1/responses", "gpt-5.5-2026-04-23", true, Cost{Input: 5, Output: 30, CacheRead: 0.5}},

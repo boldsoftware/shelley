@@ -213,6 +213,7 @@ func TestModelRoutingPreservesRequestedModels(t *testing.T) {
 		{"claude-fable-5-1", "claude-opus-4-8", 1},
 		{"claude-sonnet-5", "claude-sonnet-5", 1},
 		{"claude-fable-5-1", "claude-fable-5-1", 2},
+		{"claude-mythos-5-2", "claude-fable-5-2", 3},
 	} {
 		err := routing.observe(t.Context(), &llm.Response{
 			Origin: &llm.MessageOrigin{Model: tc.requested}, Model: tc.served,

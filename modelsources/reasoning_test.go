@@ -247,3 +247,29 @@ func integrationResponse(t *testing.T, api models.APIType) string {
 		return ""
 	}
 }
+
+// Claude Mythos reaches Shelley only through integrations such as llm-cyber
+// (it is not in the built-in catalog) and rejects budget thinking.
+func TestLLMIntegrationMythosUsesAdaptiveThinking(t *testing.T) {
+	var captured map[string]any
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if err := json.NewDecoder(req.Body).Decode(&captured); err != nil {
+			t.Fatal(err)
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(integrationResponse(t, models.APITypeAnthropicMessages))), Request: req}, nil
+	})}
+	model := IntegrationModel{ID: "anthropic/claude-mythos-5-2", Provider: "anthropic", NativeID: "claude-mythos-5-2", APIs: []string{"anthropic_messages"}}
+	_, svc, ok := buildIntegrationService(models.All(), model, "https://llm-cyber.team.exe.xyz", client)
+	if !ok {
+		t.Fatal("model not built")
+	}
+	if _, err := svc.Do(t.Context(), &llm.Request{ThinkingLevel: llm.ThinkingLevelMax, Messages: []llm.Message{{Role: llm.MessageRoleUser, Content: []llm.Content{{Type: llm.ContentTypeText, Text: "hello"}}}}}); err != nil {
+		t.Fatal(err)
+	}
+	thinking, _ := captured["thinking"].(map[string]any)
+	outputConfig, _ := captured["output_config"].(map[string]any)
+	if thinking["type"] != "adaptive" || outputConfig["effort"] != "max" || captured["max_tokens"] != float64(128000) ||
+		!slices.Contains(llm.SupportedReasoningLevels(svc), llm.ThinkingLevelMax) {
+		t.Errorf("request = %v, want adaptive thinking, effort max (advertised), max_tokens 128000", captured)
+	}
+}

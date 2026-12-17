@@ -2929,6 +2929,8 @@ func TestUseAdaptiveThinking(t *testing.T) {
 		{"anthropic.claude-opus-4-8", true},
 		{"us.anthropic.claude-opus-4-8-v1:0", true},
 		{"anthropic.claude-fable-5-20260301-v1:0", true},
+		// Mythos rejects budget thinking ("thinking.type.enabled").
+		{"claude-mythos-5-2", true},
 		// Future releases should be adaptive without a code change.
 		{"claude-opus-6", true},
 		{"claude-opus-5-1", true},
@@ -3373,6 +3375,9 @@ func TestCharsPerToken(t *testing.T) {
 		Claude45Opus:   2.94,
 		Claude46Sonnet: 2.94,
 		Claude45Haiku:  2.94,
+
+		// Measured with count_tokens: same counts as Fable 5.2.
+		"claude-mythos-5-2": 2.32,
 	} {
 		if got := CharsPerToken(model); got != want {
 			t.Errorf("CharsPerToken(%q) = %v, want %v", model, got, want)
