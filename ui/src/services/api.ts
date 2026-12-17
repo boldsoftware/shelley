@@ -1596,6 +1596,7 @@ export const executableToolsApi = {
   },
   async list(): Promise<{
     tools: import("../types").ExecutableTool[];
+    reserved_names: string[];
     revision: string;
     unavailable?: Record<string, string>;
   }> {
@@ -1604,10 +1605,12 @@ export const executableToolsApi = {
   async help(
     path: string,
     hint: string,
+    name?: string,
   ): Promise<import("../types").ExecutableTool & { receipt: string }> {
     return apiJSON("/api/executable-tools/help", "Failed to read executable help", "POST", {
       path,
       hint,
+      name,
     });
   },
   async save(tools: { base_revision: string; keep: string[]; receipts: string[] }): Promise<void> {

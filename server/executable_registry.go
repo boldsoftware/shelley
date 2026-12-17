@@ -233,18 +233,39 @@ func (s *Server) handleGetExecutableTools(w http.ResponseWriter, r *http.Request
 			unavailable[d.Name] = "Unavailable. Remove this entry and re-register a trusted executable."
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"tools": defs, "revision": revision, "unavailable": unavailable})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"tools": defs, "revision": revision, "unavailable": unavailable,
+		"reserved_names": claudetool.ReservedExecutableNames(),
+	})
 }
 
 func (s *Server) handleExecutableHelp(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Path string `json:"path"`
-		Hint string `json:"hint"`
+		Path string  `json:"path"`
+		Name *string `json:"name"`
+		Hint string  `json:"hint"`
 	}
 	if !decodeStrict(w, r, &body) {
 		return
 	}
-	def, err := claudetool.HelpExecutable(r.Context(), body.Path, body.Hint)
+	registered, err := s.executableTools(r.Context())
+	if err != nil {
+		s.internalError(w, "Read executable tools", err)
+		return
+	}
+	var name string
+	if body.Name == nil {
+		name = claudetool.SuggestExecutableName(body.Path, registered)
+	} else {
+		name = *body.Name
+		for _, tool := range registered {
+			if tool.Name == name {
+				http.Error(w, fmt.Sprintf("tool %q already registered for %s", name, tool.Path), http.StatusBadRequest)
+				return
+			}
+		}
+	}
+	def, err := claudetool.HelpExecutable(r.Context(), body.Path, name, body.Hint)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -395,7 +416,7 @@ func (s *Server) handleRefreshExecutableTool(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "remove this entry and re-register a trusted executable", http.StatusBadRequest)
 		return
 	}
-	def, err := claudetool.HelpExecutable(r.Context(), old.Path, old.Hint)
+	def, err := claudetool.HelpExecutable(r.Context(), old.Path, old.Name, old.Hint)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return

@@ -1,0 +1,143 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "On /new wait for [data-testid=\"message-input\"]. Press Control+k, fill .command-palette-input with \"Executable tools\", wait for the matching title and press Enter. Click \"+ Add executable\". In \"Select Executable\" fill the path input with \"{{EXECUTABLE}}\" and click \"Read help\".\nVerify #executable-name has value \"my_special_tool\". Fill it with \"bash\". Verify #executable-name-note says \"Reserved for a built-in tool. Choose another name.\" and \"Update preview\" is disabled.\nFill #executable-name with \"project_logs\", click \"Update preview\", and verify #executable-name still has value \"project_logs\". Click \"Add tool\". Verify .exec-tool-name shows \"project_logs\". Click it and verify .registry-path still shows \"{{EXECUTABLE}}\".",
+  "version": 1,
+  "steps": [
+    {
+      "action": "set_viewport",
+      "width": 1280,
+      "height": 800,
+      "scale": 1,
+      "mobile": false,
+      "touch": false
+    },
+    {
+      "action": "navigate",
+      "url": "/new"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='message-input']"
+    },
+    {
+      "action": "press_key",
+      "key": "k",
+      "modifiers": "Control"
+    },
+    {
+      "action": "fill",
+      "selector": ".command-palette-input",
+      "value": "Executable tools"
+    },
+    {
+      "action": "wait_text",
+      "text": "Executable tools",
+      "timeout": "10s"
+    },
+    {
+      "action": "press_key",
+      "key": "Enter"
+    },
+    {
+      "action": "wait_text",
+      "text": "No executable tools."
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "+ Add executable"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".directory-picker-input"
+    },
+    {
+      "action": "fill",
+      "selector": ".directory-picker-input",
+      "value": "{{EXECUTABLE}}"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Read help"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "#executable-name",
+      "timeout": "15s"
+    },
+    {
+      "action": "assert_value",
+      "selector": "#executable-name",
+      "value": "my_special_tool"
+    },
+    {
+      "action": "fill",
+      "selector": "#executable-name",
+      "value": "bash"
+    },
+    {
+      "action": "assert_text",
+      "selector": "#executable-name-note",
+      "text": "Reserved for a built-in tool. Choose another name."
+    },
+    {
+      "action": "assert_disabled",
+      "role": "button",
+      "name": "Update preview"
+    },
+    {
+      "action": "fill",
+      "selector": "#executable-name",
+      "value": "project_logs"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Update preview"
+    },
+    {
+      "action": "assert_value",
+      "selector": "#executable-name",
+      "value": "project_logs"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Add tool"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".exec-tool-name",
+      "has_text": "project_logs"
+    },
+    {
+      "action": "assert_text",
+      "selector": ".exec-tool-name",
+      "text": "project_logs"
+    },
+    {
+      "action": "click",
+      "selector": ".exec-tool-name",
+      "has_text": "project_logs"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".registry-path"
+    },
+    {
+      "action": "assert_text",
+      "selector": ".registry-path",
+      "text": "{{EXECUTABLE}}"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-17T11:59:12.499233067Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 202129,
+    "output_tokens": 3469,
+    "estimated_cost_usd": 0.16481265,
+    "mode": "generated"
+  }
+}

@@ -25,34 +25,53 @@ func executableFixture(t *testing.T, script string) ExecutableTool {
 	return ExecutableTool{Name: "read_logs", Path: path, Help: "Read logs"}
 }
 
+func TestSuggestExecutableName(t *testing.T) {
+	long := strings.Repeat("a", 64)
+	registered := []ExecutableTool{{Name: "deploy"}, {Name: "deploy_2"}, {Name: "dev_deploy"}, {Name: long}}
+	for path, want := range map[string]string{
+		"/usr/bin/My-special__Tool.SH": "my_special_tool",
+		"/bin/--a.b..c.py":             "a_b_c",
+		"/bin/☃.js":                    "tool",
+		"/opt/prod/bin/deploy.sh":      "prod_deploy",
+		"/opt/dev/scripts/deploy":      "deploy_3",
+		"/usr/local/bin/deploy":        "deploy_3",
+		"/usr/bin/bash":                "bash_2",
+		"/bin/" + long + "extra":       long[:62] + "_2",
+	} {
+		if got := SuggestExecutableName(path, registered); got != want {
+			t.Errorf("%s: got %q, want %q", path, got, want)
+		}
+	}
+}
+
 func TestHelpExecutable(t *testing.T) {
 	d := executableFixture(t, `test "$#" = 1 && test "$1" = --help && test -z "$(cat)" || exit 1
 printf 'usage text'`)
-	got, err := HelpExecutable(t.Context(), d.Path, "hint")
+	got, err := HelpExecutable(t.Context(), d.Path, d.Name, "hint")
 	if err != nil || got.Name != "read_logs" || got.Path != d.Path || got.Hint != "hint" || got.Help != "usage text" {
 		t.Fatalf("help: %+v, %v", got, err)
 	}
 	d = executableFixture(t, `printf 'usage on stderr\n' >&2`)
-	if got, err := HelpExecutable(t.Context(), d.Path, ""); err != nil || got.Help != "usage on stderr" {
+	if got, err := HelpExecutable(t.Context(), d.Path, d.Name, ""); err != nil || got.Help != "usage on stderr" {
 		t.Fatalf("help on stderr: %+v, %v", got, err)
 	}
 	d = executableFixture(t, `printf 'invalid option\nUsage: read_logs FILE\n' >&2; exit 1`)
-	if got, err := HelpExecutable(t.Context(), d.Path, ""); err != nil || !strings.Contains(got.Help, "Usage: read_logs FILE") {
+	if got, err := HelpExecutable(t.Context(), d.Path, d.Name, ""); err != nil || !strings.Contains(got.Help, "Usage: read_logs FILE") {
 		t.Fatalf("usage with nonzero exit: %+v, %v", got, err)
 	}
 	for _, script := range []string{`exit 3`, `echo 'error: no usage: available'; exit 1`, `echo 'Usage: read_logs FILE'; kill -TERM $$`, `yes x`, `exit 0`} {
 		d := executableFixture(t, script)
-		if _, err := HelpExecutable(t.Context(), d.Path, ""); err == nil {
+		if _, err := HelpExecutable(t.Context(), d.Path, d.Name, ""); err == nil {
 			t.Fatal("expected error")
 		}
 	}
 	d = executableFixture(t, `while :; do :; done`)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
-	if _, err := HelpExecutable(ctx, d.Path, ""); err == nil || !strings.Contains(err.Error(), "deadline exceeded") {
+	if _, err := HelpExecutable(ctx, d.Path, d.Name, ""); err == nil || !strings.Contains(err.Error(), "deadline exceeded") {
 		t.Fatalf("timeout: %v", err)
 	}
-	if _, err := HelpExecutable(t.Context(), "relative", ""); err == nil {
+	if _, err := HelpExecutable(t.Context(), "relative", d.Name, ""); err == nil {
 		t.Fatal("expected relative path error")
 	}
 }
@@ -68,7 +87,6 @@ func TestExecutableValidation(t *testing.T) {
 		{"alias", func(d *ExecutableTool) { d.Name = "apply_patch" }},
 		{"parent", func(d *ExecutableTool) { d.Name = "message_parent" }},
 		{"relative path", func(d *ExecutableTool) { d.Path = "tool" }},
-		{"basename mismatch", func(d *ExecutableTool) { d.Name = "other" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := base

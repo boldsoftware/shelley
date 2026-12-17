@@ -21,7 +21,7 @@ import (
 
 func TestExecutableHelpPreview(t *testing.T) {
 	e := newProfileEnv(t)
-	path := filepath.Join(t.TempDir(), "preview_tool")
+	path := filepath.Join(t.TempDir(), "Preview-tool.sh")
 	script := `#!/bin/sh
 [ "$#" -eq 1 ] && [ "$1" = --help ] || exit 2
 printf '%s' 'Usage: preview_tool [options]'
@@ -48,6 +48,9 @@ printf '%s' 'Usage: preview_tool [options]'
 	revision := e.executableRegistry().Revision
 	e.want(400, "PUT", "/api/executable-tools", fmt.Sprintf(`{"base_revision":%q,"keep":[],"receipts":["forged"]}`, revision))
 	e.saveExecutableReceipts(nil, []string{preview.Receipt})
+	for _, name := range []string{"preview_tool", "bash", "", "bad.name"} {
+		e.want(400, "POST", "/api/executable-tools/help", fmt.Sprintf(`{"path":%q,"name":%q}`, path, name))
+	}
 	e.want(200, "POST", "/api/executable-tools/help", string(body))
 	e.want(400, "PUT", "/api/executable-tools", fmt.Sprintf(`{"base_revision":%q,"receipts":[%q]}`, e.executableRegistry().Revision, preview.Receipt))
 	e.saveExecutableReceipts([]string{"preview_tool"}, nil)
@@ -417,7 +420,7 @@ func TestProfileExecutableStaleCall(t *testing.T) {
 
 func TestExecutableRefreshRequiresSave(t *testing.T) {
 	e := newProfileEnv(t)
-	path := filepath.Join(t.TempDir(), "refresh_tool")
+	path := filepath.Join(t.TempDir(), "other-name.sh")
 	write := func(help string) {
 		t.Helper()
 		if err := execfile.WriteFile(path, []byte("#!/bin/sh\n[ \"$1\" = --help ] || exit 2\nprintf '%s' '"+help+"'\n"), 0o755); err != nil {
@@ -425,7 +428,7 @@ func TestExecutableRefreshRequiresSave(t *testing.T) {
 		}
 	}
 	write("before")
-	body, _ := json.Marshal(map[string]string{"path": path, "hint": "kept"})
+	body, _ := json.Marshal(map[string]string{"path": path, "hint": "kept", "name": "refresh_tool"})
 	var preview struct {
 		claudetool.ExecutableTool
 		Receipt string `json:"receipt"`

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+
 	"strings"
 	"sync"
 	"syscall"
@@ -41,7 +42,7 @@ func ValidateExecutableTools(defs []ExecutableTool) error {
 			return fmt.Errorf("duplicate executable tool %q", def.Name)
 		}
 		seen[def.Name] = true
-		if err := validateExecutablePath(def.Name, def.Path); err != nil {
+		if err := validateExecutablePath(def.Path); err != nil {
 			return err
 		}
 		if strings.TrimSpace(def.Help) == "" {
@@ -49,6 +50,14 @@ func ValidateExecutableTools(defs []ExecutableTool) error {
 		}
 	}
 	return nil
+}
+
+func ReservedExecutableNames() []string {
+	names := []string{ApplyPatchName, messageParentName}
+	for _, tool := range ToolRegistry {
+		names = append(names, tool.Name)
+	}
+	return names
 }
 
 func validateExecutableName(name string) error {
@@ -61,12 +70,57 @@ func validateExecutableName(name string) error {
 	return nil
 }
 
-func validateExecutablePath(name, path string) error {
-	if !filepath.IsAbs(path) {
-		return fmt.Errorf("executable tool %q path must be absolute", name)
+var executableSeparator = regexp.MustCompile(`[^a-z0-9]+`)
+
+// SuggestExecutableName is only used for new registrations, never on refresh.
+func SuggestExecutableName(path string, registered []ExecutableTool) string {
+	taken := make(map[string]bool, len(registered))
+	for _, tool := range registered {
+		taken[tool.Name] = true
 	}
-	if name != filepath.Base(path) {
-		return fmt.Errorf("executable tool name %q must match path basename", name)
+	free := func(name string) bool {
+		return !taken[name] && validateExecutableName(name) == nil
+	}
+	normalize := func(s string) string {
+		s = executableSeparator.ReplaceAllString(strings.ToLower(s), "_")
+		return strings.Trim(s[:min(len(s), 64)], "_")
+	}
+	file := filepath.Base(path)
+	ext := filepath.Ext(file)
+	switch strings.ToLower(ext) {
+	case ".sh", ".bash", ".zsh", ".fish", ".py", ".js", ".mjs", ".cjs", ".ts", ".rb", ".pl", ".php":
+		file = strings.TrimSuffix(file, ext)
+	}
+	base := normalize(file)
+	if base == "" {
+		base = "tool"
+	}
+	if free(base) {
+		return base
+	}
+	for dir := filepath.Dir(path); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		parent := normalize(filepath.Base(dir))
+		switch parent {
+		case "", "bin", "sbin", "tools", "scripts", "usr", "local", "opt", "home":
+			continue
+		}
+		if name := normalize(parent + "_" + base); free(name) {
+			return name
+		}
+		break
+	}
+	for i := 2; ; i++ {
+		suffix := fmt.Sprintf("_%d", i)
+		name := strings.TrimRight(base[:min(len(base), 64-len(suffix))], "_") + suffix
+		if free(name) {
+			return name
+		}
+	}
+}
+
+func validateExecutablePath(path string) error {
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("executable tool path must be absolute")
 	}
 	return nil
 }
@@ -106,9 +160,9 @@ type ExecutableToolDisplay struct {
 const executableOutputLimit = 65536
 
 // HelpExecutable captures a program's ordinary help output without registering it.
-func HelpExecutable(ctx context.Context, path, hint string) (ExecutableTool, error) {
-	d := ExecutableTool{Name: filepath.Base(path), Path: path, Hint: strings.TrimSpace(hint)}
-	if err := validateExecutablePath(d.Name, d.Path); err != nil {
+func HelpExecutable(ctx context.Context, path, name, hint string) (ExecutableTool, error) {
+	d := ExecutableTool{Name: name, Path: path, Hint: strings.TrimSpace(hint)}
+	if err := validateExecutablePath(d.Path); err != nil {
 		return ExecutableTool{}, err
 	}
 	if err := validateExecutableName(d.Name); err != nil {

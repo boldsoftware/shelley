@@ -486,6 +486,17 @@ The grant controls are buttons, not native inputs. The "grant" is [role=radiogro
 	})
 }
 
+func TestE2EExecutableToolName(t *testing.T) {
+	e2e(t, useful(0), `On /new wait for [data-testid="message-input"]. Press Control+k, fill .command-palette-input with "Executable tools", wait for the matching title and press Enter. Click "+ Add executable". In "Select Executable" fill the path input with "{{EXECUTABLE}}" and click "Read help".
+Verify #executable-name has value "my_special_tool". Fill it with "bash". Verify #executable-name-note says "Reserved for a built-in tool. Choose another name." and "Update preview" is disabled.
+Fill #executable-name with "project_logs", click "Update preview", and verify #executable-name still has value "project_logs". Click "Add tool". Verify .exec-tool-name shows "project_logs". Click it and verify .registry-path still shows "{{EXECUTABLE}}".`, func(s *shelley) {
+		path := filepath.Join(s.cwd, "my-special-tool.sh")
+		s.check(execfile.WriteFile(path, []byte("#!/bin/sh\necho 'Usage: my-special-tool.sh'\n"), 0o755))
+		s.v("EXECUTABLE", path)
+		s.device(profilesDesktop)
+	})
+}
+
 func TestE2EProfilesRevokeUnavailableExecutable(t *testing.T) {
 	e2e(t, useful(0), menusOpenModelPickerHow+`
 1. On /new, wait for [data-testid="message-input"] to be visible. Open the model picker and click "Edit profiles" within [data-testid="model-picker-profiles"]. Click Edit in the [data-testid="profile-row"] containing "E2E unavailable".

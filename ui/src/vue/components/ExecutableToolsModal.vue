@@ -29,6 +29,13 @@
     <template #title-right><Button v-if="detail?.saved && !unavailable[detail.saved.name]" size="small" severity="secondary" label="Refresh" :loading="detail.discovering" :disabled="busy || detail.discovering" @click="refresh(detail)" /></template>
     <div v-if="detail" class="review-content">
       <code class="registry-path">{{ detail.path }}</code>
+      <div v-if="detail.isNew && detail.name !== undefined">
+        <label for="executable-name">Tool name</label>
+        <InputText id="executable-name" v-model="detail.name" class="review-hint" :disabled="detail.discovering || busy"
+          :invalid="!!nameError" aria-describedby="executable-name-note" :spellcheck="false"
+          @input="detail.receipt = ''; detail.helpError = ''" />
+        <small id="executable-name-note" :class="{ 'models-error': nameError }">{{ nameError || 'Changing this name won’t rename the file.' }}</small>
+      </div>
       <div v-if="detail.saved?.hint">
         <small>Hint</small>
         <div class="detail-hint">{{ detail.saved.hint }}</div>
@@ -63,7 +70,7 @@
         </div>
       </section>
 
-      <div v-if="detail.isNew && detail.descriptor">
+      <div v-if="detail.isNew && detail.name !== undefined">
         <label for="executable-hint">Hint (optional)</label>
         <InputText id="executable-hint" v-model="detail.hint" class="review-hint" placeholder="When should Shelley use this tool?" :disabled="detail.discovering" @input="detail.receipt = ''" />
       </div>
@@ -72,7 +79,7 @@
       <div class="review-actions">
         <Button v-if="detail?.saved && !detail.receipt" class="exec-delete" text severity="danger" :label="deleting === detail.id ? 'Confirm delete' : 'Delete tool'" :disabled="busy || detail.discovering" @click="deleting === detail.id ? remove(detail) : deleting = detail.id" />
         <Button text severity="secondary" :label="detail?.isNew || detail?.receipt ? 'Cancel' : 'Close'" @click="closeDetail" />
-        <Button v-if="detail?.isNew && !detail.receipt && !detail.discovering" :label="detail.helpError ? 'Retry' : 'Update preview'" @click="readHelp(detail)" />
+        <Button v-if="detail?.isNew && !detail.receipt && !detail.discovering" :disabled="!!nameError" :label="detail.helpError ? 'Retry' : 'Update preview'" @click="readHelp(detail)" />
         <Button v-if="detail?.receipt && !detail.discovering" :label="detail?.isNew ? 'Add tool' : 'Save'" :loading="busy" @click="persist()" />
       </div>
     </template>
@@ -97,6 +104,7 @@ const emit = defineEmits<{ close: []; "open-profiles": [name: string] }>();
 type Descriptor = ExecutableTool;
 type Draft = {
   id: number;
+  name?: string;
   path: string;
   hint: string;
   descriptor: Descriptor | null;
@@ -108,6 +116,7 @@ type Draft = {
   refreshed?: boolean;
 };
 const tools = ref<Draft[]>([]);
+const reservedNames = ref<string[]>([]);
 
 const unavailable = ref<Record<string, string>>(Object.create(null));
 const profiles = ref<Profile[]>([]);
@@ -130,6 +139,14 @@ function pickPath(path: string) {
   void readHelp(detail.value);
 }
 const detail = ref<Draft | null>(null);
+const nameError = computed(() => {
+  const name = detail.value?.name;
+  if (name === undefined) return "";
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(name)) return "Use 1–64 letters, digits, underscores or hyphens.";
+  if (reservedNames.value.includes(name)) return "Reserved for a built-in tool. Choose another name.";
+  const match = tools.value.find(row => row.saved?.name === name);
+  return match ? `Already used by ${match.path}. Choose another name.` : "";
+});
 const deleting = ref<number | null>(null);
 function openDetails(row: Draft) { deleting.value = null; detail.value = { ...row }; }
 function closeDetail() { if (!busy.value) { detail.value = null; deleting.value = null; error.value = ""; } }
@@ -153,6 +170,7 @@ async function load() {
 
     unavailable.value = Object.assign(Object.create(null), snapshot.unavailable);
     revision.value = snapshot.revision;
+    reservedNames.value = snapshot.reserved_names;
     tools.value = snapshot.tools.map((tool) => ({
       id: nextId++, path: tool.path, hint: tool.hint || "", descriptor: tool, saved: tool, receipt: "", isNew: false,
       discovering: false, helpError: "",
@@ -215,7 +233,8 @@ async function readHelp(tool: Draft) {
   invalidate(tool);
   tool.discovering = true;
   try {
-    const result = await executableToolsApi.help(tool.path, tool.hint);
+    const result = await executableToolsApi.help(tool.path, tool.hint, tool.name);
+    tool.name = result.name;
     tool.descriptor = result;
     tool.receipt = result.receipt;
   } catch (err) {
