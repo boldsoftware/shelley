@@ -52,6 +52,7 @@ const WORDS: Record<string, string> = {
   luna: "Luna",
   argon: "Argon",
   carbon: "Carbon",
+  helium: "Helium",
   hydrogen: "Hydrogen",
   neon: "Neon",
 };

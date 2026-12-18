@@ -82,6 +82,32 @@ func TestGemini4InBuiltInCatalog(t *testing.T) {
 	}
 }
 
+func TestGeminiHeliumInBuiltInCatalog(t *testing.T) {
+	index := func(id string) int { return slices.IndexFunc(All(), func(m Model) bool { return m.ID == id }) }
+	for _, tc := range []struct {
+		id      string
+		desc    string
+		apiType APIType
+	}{
+		{id: "gemini-helium", desc: "Gemini Helium", apiType: APITypeGemini},
+		{id: "gemini-helium-interactions", desc: "Gemini Helium (Interactions)", apiType: APITypeGeminiInteractions},
+	} {
+		m := ByID(tc.id)
+		if m == nil {
+			t.Fatalf("%s not in built-in catalog", tc.id)
+		}
+		if m.Provider != ProviderGemini || m.APIModelName != "gemini-helium" || m.Description != tc.desc ||
+			m.APIType != tc.apiType || m.DefaultBaseURL != DefaultGeminiBaseURL {
+			t.Fatalf("%s = %+v", tc.id, m)
+		}
+		for _, old := range []string{"gemini-3.1-pro", "gemini-3.8-flash"} {
+			if index(old) < 0 || index(tc.id) > index(old) {
+				t.Fatalf("%s at %d, %s at %d", tc.id, index(tc.id), old, index(old))
+			}
+		}
+	}
+}
+
 func TestGPT61SolInBuiltInCatalog(t *testing.T) {
 	for _, m := range All() {
 		if m.ID != "gpt-6.1-sol" {

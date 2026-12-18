@@ -57,7 +57,7 @@ func (s *InteractionsService) SupportsServerSideWebSearch() bool {
 }
 
 func (s *InteractionsService) thinkingCapabilities() (modelsdev.ReasoningCapabilities, bool) {
-	return modelsdev.LookupGeminiReasoningCapabilities(s.modelName())
+	return geminiThinkingCapabilities(s.modelName())
 }
 
 func (s *InteractionsService) SupportsReasoning() bool {

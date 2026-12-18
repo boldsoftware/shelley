@@ -20,6 +20,7 @@ func TestDefaultReasoningLevel(t *testing.T) {
 		{"Carbon documented default", &Service{Model: "gemini-4-carbon"}, "medium"},
 		{"Neon documented default", &Service{Model: "gemini-4-neon"}, "high"},
 		{"Hydrogen documented default", &Service{Model: "models/gemini-4-hydrogen"}, "high"},
+		{"Helium documented default", &Service{Model: "gemini-helium"}, "high"},
 		{"generic level reflects clamping", &Service{ThinkingLevel: llm.ThinkingLevelXHigh}, "high"},
 		{"budget level reflects clamping", &Service{Model: "gemini-2.5-pro", ThinkingLevel: llm.ThinkingLevelXHigh}, "high"},
 		{"invalid effort is not advertised", &Service{Model: "gemini-4-argon", ReasoningEffort: "minimal"}, ""},
