@@ -7,7 +7,7 @@
 # no Node, and the scripts it runs use the node above. package.json's
 # packageManager names the same pnpm.
 [tools]
-node = "26.12.1"
+node = "26.15.1"
 "aqua:pnpm/pnpm" = "12.14.0"
 
 [settings]

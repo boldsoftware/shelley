@@ -14,7 +14,7 @@ pmOnFail: ignore
 # CI restores node_modules from a host-wide cache built against another
 # slot's store; verifying before each run would reinstall into this one.
 verifyDepsBeforeRun: false
-# Refuse Node releases missing security fixes (package.json engines).
+# Refuse any Node but the pinned release (package.json engines).
 engineStrict: true
 # Allow recent @xterm betas (kitty keyboard protocol support not yet in a
 # stable release).

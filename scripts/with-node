@@ -56,11 +56,21 @@ fi
 # mise install takes a second of CPU even with nothing to install: it rebuilds
 # the shims of every config mise has seen, hundreds on a CI host. A dry run
 # answers in milliseconds, and exits 1 if anything is missing or not locked.
-if ! "$mise" install --locked --quiet --dry-run-code --cd "$ui" node aqua:pnpm/pnpm >/dev/null 2>&1; then
-    if ! "$mise" install --locked --quiet --cd "$ui" node aqua:pnpm/pnpm >&2; then
+installed() {
+    "$mise" install --locked --quiet --dry-run-code --cd "$ui" node aqua:pnpm/pnpm >/dev/null 2>&1
+}
+if ! installed; then
+    # CI jobs that start together share mise's installs, and concurrent
+    # installs of a new pin fail on its runtime symlinks, so take turns.
+    if command -v flock >/dev/null; then
+        exec 9>"$mise_dir/install.lock"
+        flock 9
+    fi
+    if ! installed && ! "$mise" install --locked --quiet --cd "$ui" node aqua:pnpm/pnpm >&2; then
         echo "with-node: if ui/mise.toml changed, run: $mise lock --cd $ui --platform linux-x64,linux-arm64,macos-arm64,macos-x64" >&2
         exit 1
     fi
+    exec 9>&-
 fi
 # Only these two: bin-paths alone would add every tool in the global mise config.
 dirs="$("$mise" bin-paths --cd "$ui" node aqua:pnpm/pnpm | paste -sd: -)"
