@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"time"
 
@@ -102,7 +103,8 @@ func (cm *ConversationManager) refreshSystemPrompt(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	reinstalled := latestPromptBuild(rows) != cm.server.buildOrEmpty()
+	previousBuild := latestPromptBuild(rows)
+	reinstalled := previousBuild != cm.server.buildOrEmpty()
 	if !stale && !reinstalled {
 		cm.setPromptBuildChecked()
 		return nil
@@ -127,7 +129,44 @@ func (cm *ConversationManager) refreshSystemPrompt(ctx context.Context) error {
 		cm.discardUnstartedLoopLocked(l)
 	}
 	cm.logger.Info("Refreshed system prompt", "idle", idle.Round(time.Second), "reinstalled", reinstalled)
-	return cm.recordSettingsChange(ctx, stored, &ModelChangeUserData{SystemPromptChanged: true, Text: "System prompt updated."})
+	text := promptRefreshNotice(system, prompt.text, stale, reinstalled && previousBuild != "")
+	return cm.recordSettingsChange(ctx, stored, &ModelChangeUserData{SystemPromptChanged: true, Text: text})
+}
+
+func promptRefreshNotice(system []llm.SystemContent, next string, idle, newBuild bool) string {
+	text := "System prompt updated"
+
+	if len(system) == 1 {
+		prev := system[0].Text
+		var changes []string
+		before, oldErr := parsePromptSkills(prev)
+		after, newErr := parsePromptSkills(next)
+		if oldErr == nil && newErr == nil && !reflect.DeepEqual(before, after) {
+			changes = append(changes, "skills")
+		}
+		if promptSection(prev, "guidance") != promptSection(next, "guidance") {
+			changes = append(changes, "project instructions")
+		}
+		if promptSection(prev, "mcp_servers") != promptSection(next, "mcp_servers") {
+			changes = append(changes, "MCP servers")
+		}
+		if len(changes) > 0 {
+			return text + ": " + strings.Join(changes, " and ") + " changed"
+		}
+	}
+	if newBuild {
+		return text + ": new Shelley build"
+	}
+	if idle {
+		return text + " after inactivity"
+	}
+	return text
+}
+
+func promptSection(prompt, tag string) string {
+	_, rest, _ := strings.Cut(prompt, "<"+tag+">\n")
+	body, _, _ := strings.Cut(rest, "\n</"+tag+">")
+	return body
 }
 
 func (cm *ConversationManager) setPromptBuildChecked() {

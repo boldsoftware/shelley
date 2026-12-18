@@ -110,8 +110,8 @@ const ariaLabel = computed(() =>
 );
 
 // A model switch records a non-empty `to`; a reasoning change records
-// reasoning_to; and so on. Informational markers (bare /model, errors) have
-// none of them.
+// reasoning_to; and so on. For a prompt refresh alone, show the explanation
+// instead of replacing it with a generic chip.
 const modelChanged = computed(() => !!data.value.to);
 const reasoningChanged = computed(() => !!data.value.reasoning_to);
 const tools = computed(() => [
@@ -125,7 +125,7 @@ const isSwitch = computed(
     !!data.value.profile_to ||
     tools.value.length > 0 ||
     !!data.value.compact_nudge_tokens ||
-    !!data.value.system_prompt_changed,
+    (!!data.value.system_prompt_changed && !data.value.text),
 );
 
 // The server's display name is the id unless the model was given a name;

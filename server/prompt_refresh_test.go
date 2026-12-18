@@ -10,7 +10,31 @@ import (
 
 	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
+	"shelley.exe.dev/llm"
 )
+
+func TestPromptRefreshNotice(t *testing.T) {
+	const skills = "<skills>\n<available_skills>\n<skill><name>local</name><activate>read local</activate></skill>\n</available_skills>\n</skills>"
+	const guidance = "<guidance>\nprivate instructions\n</guidance>\n"
+	const servers = "<mcp_servers>\n- local\n</mcp_servers>"
+	for _, tc := range []struct {
+		old, next   string
+		idle, build bool
+		want        string
+	}{
+		{skills, "", true, true, "System prompt updated: skills changed"},
+		{"", guidance, true, false, "System prompt updated: project instructions changed"},
+		{guidance, guidance + servers, false, true, "System prompt updated: MCP servers changed"},
+		{"", guidance + skills, true, false, "System prompt updated: skills and project instructions changed"},
+		{"old", "new", true, true, "System prompt updated: new Shelley build"},
+		{"old", "new", true, false, "System prompt updated after inactivity"},
+		{"old", "new", false, false, "System prompt updated"},
+	} {
+		if got := promptRefreshNotice([]llm.SystemContent{{Text: tc.old}}, tc.next, tc.idle, tc.build); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}
 
 // promptRefreshConversation is a conversation whose working directory has an
 // AGENTS.md the test rewrites, with prompts refreshed after idle.
