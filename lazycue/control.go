@@ -136,9 +136,10 @@ func (c *control) open(ctx context.Context, b *Browser) (cdp.BrowserContextID, t
 		return id, "", fmt.Errorf("set download behavior: %w", err)
 	}
 	// Its window is the device's size, as each Browser's own Chrome had
-	// launched with it before they shared one.
+	// launched with it before they shared one. A new context has no window
+	// to open a tab in, and Chrome 159 no longer makes one unasked.
 	d := b.launch.device()
-	first, err := target.CreateTarget("about:blank").WithBrowserContextID(id).WithWidth(int64(d.Width)).WithHeight(int64(d.Height)).Do(bctx)
+	first, err := target.CreateTarget("about:blank").WithBrowserContextID(id).WithNewWindow(true).WithWidth(int64(d.Width)).WithHeight(int64(d.Height)).Do(bctx)
 	if err != nil {
 		return id, "", fmt.Errorf("open the first tab: %w", err)
 	}

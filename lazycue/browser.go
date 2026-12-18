@@ -270,6 +270,9 @@ func sharedChrome(launch Launch) (*chrome, error) {
 	return pick, nil
 }
 
+// headlessShell is where exe.dev VMs install headless-shell.
+const headlessShell = "/headless-shell/headless-shell"
+
 // launch launches c, then closes c.ready.
 func (c *chrome) launch(localNetwork bool) {
 	defer close(c.ready)
@@ -289,6 +292,11 @@ func (c *chrome) launch(localNetwork bool) {
 		chromedp.WSURLReadTimeout(launchTimeout),
 		chromedp.CombinedOutput(devtoolsURL(devtools)),
 	)
+	// exe.dev VMs keep headless-shell here, off PATH, where chromedp would
+	// otherwise find a distribution's chromium stub instead.
+	if _, err := os.Stat(headlessShell); err == nil {
+		opts = append(opts, chromedp.ExecPath(headlessShell))
+	}
 	if localNetwork {
 		// chromedp's own, plus Local Network Access.
 		opts = append(opts, chromedp.Flag("disable-features", "site-per-process,Translate,BlinkGenPropertyTrees,LocalNetworkAccessChecks"))
