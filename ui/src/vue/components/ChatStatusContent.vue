@@ -105,6 +105,31 @@
     <span v-else-if="!isAssistant" class="status-message status-ready">
       <span class="hide-on-mobile">Ready on </span>{{ hostname }}
     </span>
+    <template v-if="contexts.length && conversationId && !interrupted">
+      <button
+        type="button"
+        class="selection-chip"
+        :popovertarget="contextId"
+        :aria-label="`Inspect context for next message (${contexts.length})`"
+        @click="positionContext"
+      >
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <path d="M2 6V3q0-1 1-1h3m4 0h3q1 0 1 1v3m0 4v3q0 1-1 1h-3m-4 0H3q-1 0-1-1v-3"/>
+          <circle cx="8" cy="8" r="2" fill="currentColor" stroke="none"/>
+        </svg>
+        <span class="hide-on-mobile truncate">{{ contexts[0][1].context.source }}</span>
+        <span :class="{ 'hide-on-desktop': contexts.length === 1 }">{{ contexts.length }}</span>
+      </button>
+      <div :id="contextId" ref="contextPanel" popover="auto" class="context-panel">
+        <small>Next message only</small>
+        <div v-for="[key, entry] in contexts" :key="key">
+          <button type="button" :aria-label="`Remove context from ${entry.context.source}`"
+            @click="setAppContext(conversationId, key, null)">×</button>
+          <strong>{{ entry.context.source }}</strong>
+          <pre>{{ entry.context.text }}</pre>
+        </div>
+      </div>
+    </template>
     <StatusReadout
       v-bind="readoutProps"
       :cwd="isAssistant ? undefined : cwd"
@@ -172,7 +197,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, useId } from "vue";
+import { pendingContexts, setAppContext } from "../../services/appContext";
+import { useFeatureFlag } from "../composables/featureFlags";
 import type { Conversation, Message, Model } from "../../types";
 import type { Activity } from "../../utils/workingConversations";
 import type { OtherUsageRow, UsageEntry } from "../../utils/tokenCostGraph";
@@ -189,6 +216,17 @@ import { statusPickerDt } from "./statusPickerDt";
 import ProjectVMSetup from "./ProjectVMSetup.vue";
 import type { Project } from "../../services/workspace";
 import StatusReadout from "./StatusReadout.vue";
+
+const htmlViews = useFeatureFlag("html-views");
+const contexts = computed(() => htmlViews.value ? [...(pendingContexts(props.conversationId) ?? [])] : []);
+const contextId = useId();
+const contextPanel = ref<HTMLElement>();
+function positionContext(event: MouseEvent) {
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  const style = contextPanel.value!.style;
+  style.left = `${Math.max(8, Math.min(rect.left, innerWidth - 348))}px`;
+  style.bottom = `${innerHeight - rect.top + 6}px`;
+}
 
 const props = defineProps<{
   currentConversation?: Conversation;

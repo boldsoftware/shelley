@@ -54,7 +54,7 @@ export function useRightTocSwipe(
   function hasBlockingModal() {
     return [
       ...document.querySelectorAll(
-        '[aria-modal="true"], .diff-viewer-overlay, .image-comment-overlay, .command-palette-overlay',
+        '[aria-modal="true"], .diff-viewer-overlay, .image-comment-overlay, .command-palette-overlay, .view-drawer-bar',
       ),
     ].some((element) => !element.matches(".toc-drawer"));
   }

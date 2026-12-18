@@ -55,6 +55,8 @@ export interface Consent {
 }
 
 export interface AppHostOptions {
+  backend?: string;
+
   /** Names the view to the model, e.g. "server.tool". */
   source: string;
   /** The ID of what shows the view, an mcpapp message or a tool call;
@@ -490,7 +492,20 @@ export class AppHost {
     private readonly frame: HTMLIFrameElement,
     private readonly token: string,
     private readonly opts: AppHostOptions,
-  ) {}
+  ) {
+    if (opts.backend) window.addEventListener("shelley:html-changed", this.backendChanged);
+  }
+
+  private backendChannel: string | null = null;
+  private backendChanged = (event: Event) => {
+    if (
+      this.initialized &&
+      this.backendChannel &&
+      (event as CustomEvent).detail === this.backendChannel
+    ) {
+      this.notify("shelley/changed", {});
+    }
+  };
 
   /** Takes the view's channel, if event brings it. */
   receive(event: MessageEvent) {
@@ -642,6 +657,7 @@ export class AppHost {
 
   /** Stops hosting: the frame shows another document now. */
   close() {
+    window.removeEventListener("shelley:html-changed", this.backendChanged);
     this.closed = true;
     this.port?.close();
   }
@@ -739,6 +755,24 @@ export class AppHost {
       }
       case "ping":
         return {};
+      case "shelley/call": {
+        const backend = this.opts.backend;
+        if (!backend) throw new RPCError(NOT_FOUND, "This view has no backend.");
+
+        const response = await apiFetch(
+          "/api/html/call",
+          "HTML backend failed",
+          sendJSON("POST", {
+            conversationId,
+            toolUseId: key,
+            backend,
+            input: params.input ?? null,
+            changed: params.changed === true,
+          }),
+        );
+        this.backendChannel = response.headers.get("X-Shelley-HTML-Channel");
+        return response.json();
+      }
       case "tools/call": {
         if (!server) throw new RPCError(NOT_FOUND, "This view has no MCP server.");
         const call = { tool: params.name, arguments: params.arguments ?? {} };
@@ -786,6 +820,8 @@ export class AppHost {
         // Context is kept per view; views without what shows them would share a key.
         if (!key) throw new RPCError(INVALID, "This view can't set context.");
         const text = contentText(params.content, params.structuredContent);
+        // Ignore non-empty context pushed before the user has interacted with the view.
+        if (!server && text && !Number.isFinite(this.pressedAt)) return {};
         setAppContext(conversationId, key, text ? { source, text } : null);
         return {};
       }

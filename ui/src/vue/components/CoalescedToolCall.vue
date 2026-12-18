@@ -118,7 +118,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, inject, watch } from "vue";
+import { activeIframeKey } from "../composables/iframeVersions";
 import type { LLMContent } from "../../types";
 import { useNearViewport } from "../composables/nearViewport";
 import { usePerfLifecycle } from "../composables/perfLifecycle";
@@ -178,13 +179,20 @@ const props = defineProps<{
 // and never get torn down on completion.
 const mountPlaceholderEl = ref<HTMLElement | null>(null);
 const nearViewport = useNearViewport(mountPlaceholderEl);
-const startedEager = !props.hasResult;
+const startedEager = ref(!props.hasResult);
+if (props.toolName === "output_html" || props.toolName === "output_iframe") {
+  const active = inject(activeIframeKey, null);
+  if (active) watch(active, id => {
+    // Keep the same frame after unpinning, even outside the viewport.
+    if (id && id === props.toolUseId) startedEager.value = true;
+  }, { immediate: true });
+}
 // message_user calls are the conversation itself in brief view, and Slack
 // posts are the Assistant's side of its Slack threads; a placeholder would
 // make every bubble pop in while scrolling.
 const CHAT_TOOLS = new Set([MESSAGE_USER_TOOL, ...SLACK_TOOLS]);
 const mountSpecializedCard = computed(
-  () => startedEager || !props.hasResult || nearViewport.value || CHAT_TOOLS.has(props.toolName),
+  () => startedEager.value || !props.hasResult || nearViewport.value || CHAT_TOOLS.has(props.toolName),
 );
 
 const placeholderKind = computed(() =>

@@ -5,6 +5,7 @@ const MODAL_OVERLAY_SELECTOR = [
   ".diff-viewer-overlay",
   ".image-comment-overlay",
   ".command-palette-overlay",
+  ".view-drawer-bar",
 ].join(",");
 
 export function hasHorizontalScrollContainer(target: Element | null): boolean {

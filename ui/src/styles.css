@@ -264,6 +264,7 @@ body {
   font-style: italic;
 }
 
+.selection-chip span,
 .truncate {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3587,6 +3588,202 @@ diffs-container {
 
 .dark .output-iframe-tool {
   background: var(--gray-800);
+}
+
+.chat-workspace-action[aria-pressed="true"] {
+  color: var(--primary);
+  background: var(--bg-hover);
+}
+@media (min-width: 768px) {
+  .full-height:has(.output-iframe-tool.is-pinned) {
+    --view-split: clamp(
+      calc(var(--view-width) * 0.3),
+      var(--app-split-width, calc(var(--view-width) * 0.5)),
+      calc(var(--view-width) * 0.7)
+    );
+  }
+  .full-height:has(.output-iframe-tool.is-pinned) .messages-container {
+    margin-right: var(--view-split);
+    width: auto;
+  }
+}
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .full-height:not(:has(.app-split-handle:active)) .messages-container {
+    transition: margin-right 180ms ease-out;
+  }
+}
+.output-iframe-tool.is-pinned {
+  /* Keep the live iframe in place, below dialogs and their backdrops. */
+  position: fixed;
+  z-index: 5;
+  inset: var(--view-top) var(--view-right) auto auto;
+  margin: 0;
+  padding: 0 0 0 10px;
+  width: var(--view-split);
+  height: var(--view-height);
+  max-height: none;
+  border-radius: 0;
+  background: var(--bg-base);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: inherit;
+  border: none;
+}
+.output-iframe-tool.is-pinned .output-iframe-tool-header {
+  border-bottom: 1px solid var(--border);
+  padding: 0.5rem 0.75rem;
+}
+@media (max-width: 767px) {
+  .output-iframe-tool.is-pinned {
+    width: calc(var(--view-width) - 28px);
+    padding: 0;
+    border-radius: 12px 0 0 0;
+    border-left: 1px solid var(--border);
+    box-shadow: -12px 0 32px -4px rgb(0 0 0 / 0.16);
+  }
+}
+.output-iframe-tool.is-pinned
+  :is(.output-iframe-tool-details, .output-iframe-tool-section, .mcp-app-frame:not(:modal)) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+}
+.output-iframe-tool.is-pinned .mcp-app-frame-iframe {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.app-split-handle {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 10px;
+  background: linear-gradient(to right, transparent 4px, var(--border) 4px 5px, transparent 5px);
+  touch-action: none;
+  cursor: col-resize;
+  z-index: 2;
+}
+
+.selection-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px;
+  height: 26px;
+  flex: none;
+  max-width: 28vw;
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-13);
+  font-family: var(--font-sans);
+  cursor: pointer;
+}
+.selection-chip svg {
+  flex: none;
+  color: var(--primary);
+}
+.context-panel {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  width: min(340px, 100vw - 16px);
+  max-height: 40dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  box-shadow: 0 4px 18px #0002;
+  font-size: var(--font-size-13);
+  font-family: var(--font-sans);
+}
+.context-panel > div {
+  margin-top: 10px;
+}
+.context-panel button {
+  float: right;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font-size: var(--font-size-14);
+  cursor: pointer;
+}
+.context-panel pre {
+  white-space: pre-wrap;
+  font-size: var(--font-size-12);
+  margin: 6px 0;
+}
+
+.messages-chunk:has(.output-iframe-tool.is-pinned) {
+  content-visibility: visible;
+}
+
+.view-title-select {
+  min-width: 0;
+  max-width: min(220px, 100%);
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 2px 4px;
+  margin-left: -4px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.view-title-select:hover,
+.view-title-select:focus-visible {
+  background: var(--bg-hover);
+  border-color: var(--border);
+}
+.view-title-select option {
+  background: var(--bg-base);
+  color: var(--text-primary);
+}
+.view-drawer-edge,
+.view-drawer-bar {
+  display: none;
+  flex: none;
+  touch-action: pan-y;
+}
+@keyframes view-slide-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .output-iframe-tool.is-pinned {
+    animation: view-slide-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+@media (max-width: 767px) {
+  .view-toggle-btn {
+    width: 30px;
+    height: 32px;
+  }
+}
+
+.app-split-handle:hover,
+.app-split-handle:active {
+  background: var(--gray-400);
+}
+
+.output-iframe-tool.is-pinned .output-iframe-tool-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: inherit;
 }
 
 .output-iframe-tool-header {
@@ -7629,7 +7826,15 @@ svg {
 }
 
 /* Inline status slot in message controls — hidden on desktop, shown on mobile */
-.message-controls-status-slot {
+.message-controls-status-slot,
+.compact-composer
+  .status-bar:not(.status-bar-archived):not(.status-bar-new):not(.status-bar-interrupted),
+.compact-composer .message-controls-status-slot .hide-on-mobile,
+.compact-composer .message-controls-status-slot .status-ready,
+.compact-composer .message-controls-status-slot .working-indicator,
+.compact-composer .status-readout-sep-model,
+.compact-composer .status-readout-model,
+.compact-composer .status-bar-interrupted .status-readout {
   display: none;
 }
 
@@ -7643,29 +7848,11 @@ svg {
   }
 
   /* Mobile uses inline controls; archived and interrupted turns need the full bar. */
-  .status-bar:not(.status-bar-archived):not(.status-bar-new):not(.status-bar-interrupted),
+  .output-iframe-tool.is-pinned .app-split-handle,
   .hide-on-mobile,
   .header .chat-workspace-actions,
-  .message-controls-status-slot .status-ready,
-  .message-controls-status-slot .working-indicator,
-  .status-readout-sep-model,
-  .status-readout-model,
-  .status-bar-interrupted .status-readout,
   .overflow-menu-panel .overflow-menu-item.overflow-desktop-action {
     display: none;
-  }
-
-  /* Of the readout, phones keep just the token count, against the buttons
-     on the right, so it stays put as Stop comes and goes on the left; the
-     model and directory are in the overflow menu. */
-  .message-controls-status-slot .status-readout {
-    font-size: var(--font-size-13);
-  }
-
-  /* A full-height touch target, without moving the layout. */
-  .message-controls-status-slot .context-usage-label {
-    padding-block: 10px;
-    margin-block: -10px;
   }
 
   /* New conversations: a labelled field a row each, joining the composer
@@ -7744,8 +7931,25 @@ svg {
     white-space: nowrap;
     text-overflow: ellipsis;
   }
+}
 
-  /* Show inline status slot on mobile */
+/* Compact mobile composer: status and actions above the input.
+   Used on phones (<768px) and when a desktop split narrows the chat column. */
+.compact-composer {
+  /* Of the readout, compact mode keeps just the token count, against the buttons
+     on the right, so it stays put as Stop comes and goes on the left; the
+     model and directory are in the overflow menu. */
+  .message-controls-status-slot .status-readout {
+    font-size: var(--font-size-13);
+  }
+
+  /* A full-height touch target, without moving the layout. */
+  .message-controls-status-slot .context-usage-label {
+    padding-block: 10px;
+    margin-block: -10px;
+  }
+
+  /* Show inline status slot */
   .message-controls-status-slot {
     display: flex;
     align-items: center;
@@ -7782,7 +7986,6 @@ svg {
     padding: 0.5rem 0.75rem;
     padding-top: 4px;
     padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
-    border-top: 1px solid var(--border);
   }
 
   .message-input-form {
@@ -7801,10 +8004,7 @@ svg {
   .send-split-btn {
     margin-bottom: 0;
   }
-}
 
-/* Compact mobile composer: status and actions above the input. */
-@media (max-width: 767px) {
   .message-input-form {
     position: relative;
     display: grid;
@@ -7914,7 +8114,11 @@ svg {
     min-width: 0;
   }
 
-  .message-controls-status-slot .toc-button,
+  .message-controls-status-slot .view-toggle-btn {
+    margin-left: auto;
+  }
+
+  .message-controls-status-slot .status-navigation > .toc-button:not(.view-toggle-btn),
   .message-attach-btn,
   .message-record {
     position: absolute;
@@ -7924,7 +8128,7 @@ svg {
     margin: 0;
   }
 
-  .message-controls-status-slot .toc-button {
+  .message-controls-status-slot .status-navigation > .toc-button:not(.view-toggle-btn) {
     left: auto;
     right: -38px;
     transform: none;

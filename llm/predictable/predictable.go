@@ -394,10 +394,18 @@ func (s *Service) Do(ctx context.Context, req *llm.Request) (*llm.Response, erro
 			}
 		}
 
-		// output_html: PATH [with LIBRARY]
+		// output_html: PATH [with LIBRARY] [artifact ID] [backend COMMAND]
 		if rest, ok := strings.CutPrefix(inputText, "output_html: "); ok {
+			rest, backend, _ := strings.Cut(rest, " backend ")
+			rest, artifact, _ := strings.Cut(rest, " artifact ")
 			path, library, _ := strings.Cut(rest, " with ")
 			input := map[string]any{"path": path, "title": "Predictable view"}
+			if artifact != "" {
+				input["artifact_id"] = artifact
+			}
+			if backend != "" {
+				input["backend"] = backend
+			}
 			if library != "" {
 				input["libraries"] = []string{library}
 			}

@@ -2,9 +2,12 @@ package claudetool
 
 import (
 	"context"
+	"crypto/rand"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+
 	"unicode/utf8"
 
 	"shelley.exe.dev/llm"
@@ -30,15 +33,54 @@ func (t *OutputIframeTool) Tool() *llm.Tool {
 // OutputHTMLTool succeeds OutputIframeTool: its page matches Shelley's theme
 // and can talk to Shelley the way an MCP App's view does.
 type OutputHTMLTool struct {
-	WorkingDir *MutableWorkingDir
+	Enabled        func(context.Context) bool
+	WorkingDir     *MutableWorkingDir
+	ConversationID string
 }
 
+var artifactName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,80}$`)
+
 func (t *OutputHTMLTool) Tool() *llm.Tool {
+	return t.tool(context.Background())
+}
+
+func (t *OutputHTMLTool) tool(ctx context.Context) *llm.Tool {
+	description := outputHTMLDescription
+	schema := outputIframeInputSchema
+	enabled := t.Enabled != nil && t.Enabled(ctx)
+	if enabled {
+		schema = strings.Replace(schema, `"properties": {`, `"properties": {
+    "artifact_id": {"type":"string","description":"Stable name within this chat, e.g. grocery-list. Reuse it on every revision even when files or commands change. Required with backend."},
+    "backend": {"type":"string","description":"Optional Bash command for await window.shelley.call(input). Fresh process in the artifact directory, JSON stdin and stdout. Use for persistent state or live host data. No server required."},`, 1)
+	} else {
+		description = strings.Replace(description, outputHTMLLayoutDescription, "", 1)
+		description = strings.Replace(description, outputHTMLBackendAppDescription, "", 1)
+		description = strings.Replace(description, outputHTMLBackendCallDescription, "", 1)
+	}
 	return &llm.Tool{
 		Name:        outputHTMLName,
-		Description: outputHTMLDescription,
-		InputSchema: llm.MustSchema(outputIframeInputSchema),
-		Run: llm.RunJSON(func(_ context.Context, input outputIframeInput) llm.ToolOut {
+		Description: description,
+		InputSchema: llm.MustSchema(schema),
+		Run: llm.RunJSON(func(ctx context.Context, input outputIframeInput) llm.ToolOut {
+			if (input.Backend != "" || input.ArtifactID != "") && (t.Enabled == nil || !t.Enabled(ctx)) {
+				return llm.ErrorfToolOut("HTML backends are disabled on this server")
+			}
+			if input.Backend != "" && input.ArtifactID == "" {
+				return llm.ErrorfToolOut("backend requires artifact_id")
+			}
+			if input.ArtifactID != "" {
+				if !artifactName.MatchString(input.ArtifactID) || !artifactName.MatchString(t.ConversationID) {
+					return llm.ErrorfToolOut("use 1-80 letters, digits, underscores or hyphens for artifact_id in a local conversation")
+				}
+				home, err := os.UserHomeDir()
+				if err != nil {
+					return llm.ErrorfToolOut("artifact home: %v", err)
+				}
+				input.artifactDir = filepath.Join(home, ".shelley", "artifacts", t.ConversationID, input.ArtifactID)
+				if err := os.MkdirAll(input.artifactDir, 0700); err != nil {
+					return llm.ErrorfToolOut("create artifact directory: %v", err)
+				}
+			}
 			return displayHTML(t.WorkingDir, outputHTMLName, input)
 		}),
 	}
@@ -67,7 +109,7 @@ normal messages for text or simple data.
 HTML may include inline scripts/styles and CDN resources. Bundle small local
 assets with files; use libraries for hosted runtimes such as Excalidraw.
 
-The page starts in Shelley's light or dark theme (background, text color,
+` + outputHTMLLayoutDescription + `The page starts in Shelley's light or dark theme (background, text color,
 font). Style it with the theme's CSS variables, set on :root:
 --color-background-{primary,secondary,tertiary}, --color-text-{primary,secondary,tertiary},
 --color-border-primary, --color-ring-primary, --color-{background,text,border}-{info,success,warning,danger},
@@ -76,15 +118,16 @@ Some clients show the page without them; give each var() a fallback, as in
 var(--color-border-primary, #ddd). If you hard-code colors, set both
 background and text.
 
-window.shelley lets the page work with the conversation (methods return Promises).
+` + outputHTMLBackendAppDescription + `window.shelley lets the page work with the conversation (methods return Promises).
 Some clients show the page without it; check that it exists:
-- sendMessage(text): from a click in the page, for buttons such as "Apply",
+` + outputHTMLBackendCallDescription + `- sendMessage(text): from a click in the page, for buttons such as "Apply",
   put text (not a ! or / command) in the user's text box. The Promise
   resolves when they send it and rejects if they clear it.
 - openLink(url); download(filename, text, mimeType): the user confirms each
   first; the Promise rejects if they decline.
-- setContext(text): tell the model what the user picked or did in the page. It
-  arrives with the user's next message; each call replaces the last.
+- setContext(text): tell the model what the user picked or did in the page.
+  Call only after a user action (never on initial load), and pass "" to clear.
+  It arrives with the user's next message; each call replaces the last.
 - requestDisplayMode("fullscreen" | "inline"): fullscreen from a click
 - hostContext (theme, displayMode, ...), onHostContextChange(fn)
 
@@ -93,6 +136,23 @@ you wrote, or the bundled data file when the HTML is a shared renderer) rather
 than rewriting it, then call output_html again with the same path and files.
 The UI shows it as the next version. Never edit a shared renderer or skill
 template to change one output.`
+
+	outputHTMLLayoutDescription = `Views can appear inline, in a resizable desktop split, or in a mobile drawer.
+Design for a narrow frame first (about 360px). Stack panes or use tabs, wrap
+controls, and keep horizontal scrolling inside code or tables.
+
+`
+	outputHTMLBackendAppDescription = `For apps, choose an artifact_id and reuse it on updates. In bash, create
+~/.shelley/artifacts/$SHELLEY_CONVERSATION_ID/<artifact_id>/ and write the
+HTML and backend there. Pass absolute file paths to output_html. The backend
+runs in that directory, so use relative paths for scripts and persistent data.
+
+`
+	outputHTMLBackendCallDescription = `- call(input): runs the optional backend command.
+  Pass JSON data, never shell code. Persist state on disk between calls.
+- For writes, call(input, {changed: true}) notifies all open copies of this
+  view, including yours. Use onChange(refresh) to re-read without polling.
+`
 
 	outputIframeInputSchema = `
 {
@@ -141,11 +201,13 @@ type EmbeddedFile struct {
 
 // OutputIframeDisplay is the data passed to the UI for rendering.
 type OutputIframeDisplay struct {
-	Type     string         `json:"type"`
-	HTML     string         `json:"html"`
-	Title    string         `json:"title,omitempty"`
-	Filename string         `json:"filename,omitempty"`
-	Files    []EmbeddedFile `json:"files,omitempty"`
+	ArtifactID string         `json:"artifact_id,omitempty"`
+	Backend    *HTMLBackend   `json:"backend,omitempty"`
+	Type       string         `json:"type"`
+	HTML       string         `json:"html"`
+	Title      string         `json:"title,omitempty"`
+	Filename   string         `json:"filename,omitempty"`
+	Files      []EmbeddedFile `json:"files,omitempty"`
 	// Libraries are names of shelley-hosted /static/ runtimes the iframe
 	// should preload. The host page (OutputIframeTool.tsx) fetches each
 	// library from same-origin and postMessages it in — so the bytes are
@@ -299,11 +361,21 @@ func escapeJSString(s string) string {
 	return b.String()
 }
 
+type HTMLBackend struct {
+	ArtifactID string `json:"artifact_id,omitempty"`
+	ID         string `json:"id"`
+	Command    string `json:"command"`
+	Dir        string `json:"dir"`
+}
+
 type outputIframeInput struct {
-	Path      string            `json:"path"`
-	Title     string            `json:"title"`
-	Files     map[string]string `json:"files"`
-	Libraries []string          `json:"libraries"`
+	ArtifactID  string `json:"artifact_id"`
+	artifactDir string
+	Backend     string            `json:"backend"`
+	Path        string            `json:"path"`
+	Title       string            `json:"title"`
+	Files       map[string]string `json:"files"`
+	Libraries   []string          `json:"libraries"`
 }
 
 // displayHTML is output_iframe and output_html, named tool.
@@ -378,6 +450,13 @@ func displayHTML(workingDir *MutableWorkingDir, tool string, input outputIframeI
 		Filename:  filepath.Base(input.Path),
 		Files:     embeddedFiles,
 		Libraries: libs,
+	}
+	if tool == outputHTMLName {
+		display.ArtifactID = input.ArtifactID
+	}
+	if tool == outputHTMLName && input.Backend != "" {
+
+		display.Backend = &HTMLBackend{ID: rand.Text(), ArtifactID: input.ArtifactID, Command: input.Backend, Dir: input.artifactDir}
 	}
 
 	return llm.ToolOut{

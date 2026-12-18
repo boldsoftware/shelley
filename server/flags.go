@@ -32,6 +32,21 @@ var FlagWorkspace = featureflags.Register(featureflags.Flag{
 	Default:     false,
 })
 
+var FlagHTMLViews = featureflags.Register(featureflags.Flag{
+	Name:        "html-views",
+	Description: "Pin HTML views beside chat, review selected context, and allow views to run saved shell commands on this host.",
+	Default:     false,
+})
+
+func (s *Server) htmlViewsEnabled(ctx context.Context) bool {
+	on, err := s.flagOn(ctx, FlagHTMLViews)
+	if err != nil {
+		s.logger.Error("Reading html-views flag", "error", err)
+		return false
+	}
+	return on
+}
+
 // FlagNextPromptSuggestions asks the model, after each top-level turn, what
 // the user will likely type next, and offers it in the empty composer.
 var FlagNextPromptSuggestions = featureflags.Register(featureflags.Flag{

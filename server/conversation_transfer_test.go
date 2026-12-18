@@ -163,7 +163,7 @@ func TestTransferConversation(t *testing.T) {
 		}
 		for i := range want {
 			g, w := messages[i], want[i]
-			if g.MessageID != w.MessageID || g.SequenceID != w.SequenceID || !reflect.DeepEqual(g.LlmData, w.LlmData) ||
+			if g.MessageID != w.MessageID || g.SequenceID != w.SequenceID || !equalImportedLLMData(g.LlmData, w.LlmData) ||
 				!reflect.DeepEqual(g.UserData, w.UserData) || !reflect.DeepEqual(g.UserEmail, w.UserEmail) {
 				t.Fatalf("message %d of %s: %+v want %+v", i, c.ConversationID, g, w)
 			}

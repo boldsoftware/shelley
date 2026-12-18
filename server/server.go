@@ -258,6 +258,7 @@ type ConversationWithState struct {
 
 // StreamResponse represents the response format for conversation streaming
 type StreamResponse struct {
+	HTMLChanged        string                                `json:"html_changed,omitempty"`
 	ConversationReads  *db.ConversationReads                 `json:"conversation_reads,omitempty"`
 	ConversationRead   *generated.ConversationReadMarkersRow `json:"conversation_read,omitempty"`
 	ConversationUnread *generated.ConversationUnreadMarksRow `json:"conversation_unread,omitempty"`
@@ -564,6 +565,7 @@ func calculateContextWindowSizeFromMsg(msg *generated.Message) uint64 {
 
 // Server manages the HTTP API and active conversations
 type Server struct {
+	htmlBackendLocks      [64]sync.Mutex
 	executableRegistryMu  sync.Mutex
 	executableRegistryRev uint64
 	executableReceiptOnce sync.Once
@@ -825,6 +827,7 @@ func NewServer(database *db.DB, llmManager LLMProvider, toolSetConfig claudetool
 	s.toolSetConfig.BackgroundJobs = backgroundJobs{server: s}
 	s.toolSetConfig.MaxSubagentDepth = 1 // Only top-level conversations can spawn subagents
 	s.toolSetConfig.Secrets = s.secrets
+	s.toolSetConfig.HTMLViewsEnabled = s.htmlViewsEnabled
 	s.noteUserActivity()
 
 	return s
@@ -869,6 +872,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	// API routes - wrap with compression where beneficial
 	api.Handle("GET /api/conversations", compressionHandler(http.HandlerFunc(s.handleConversations)))
 	api.Handle("GET /api/conversations/snapshot", compressionHandler(http.HandlerFunc(s.handleConversationsSnapshot)))
+	api.HandleFunc("POST /api/html/call", s.htmlBackend)
 	api.Handle("GET /api/conversations/search", compressionHandler(http.HandlerFunc(s.handleSearchConversations)))
 	api.Handle("GET /api/conversations/search/ranked", compressionHandler(http.HandlerFunc(s.handleRankedSearch)))
 	api.HandleFunc("POST /api/conversations/search/enhance", s.handleEnhanceSearch)

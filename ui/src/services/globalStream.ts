@@ -288,6 +288,9 @@ export function connectGlobalStream({
     if (data.notification_event && onNotificationEvent) {
       onNotificationEvent(data.notification_event);
     }
+    if (data.html_changed) {
+      window.dispatchEvent(new CustomEvent("shelley:html-changed", { detail: data.html_changed }));
+    }
     if (data.models_changed) {
       onModelsChanged?.();
     }

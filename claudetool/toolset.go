@@ -58,6 +58,8 @@ func (w *MutableWorkingDir) Set(dir string) {
 
 // ToolSetConfig contains configuration for creating a ToolSet.
 type ToolSetConfig struct {
+	HTMLViewsEnabled func(context.Context) bool
+
 	// WorkingDir is the initial working directory for tools.
 	WorkingDir string
 	// LLMProvider provides access to LLM services for tool validation.
@@ -334,11 +336,16 @@ func NewToolSet(ctx context.Context, cfg ToolSetConfig) *ToolSet {
 		HostDir:    hostWD,
 	}
 
+	htmlBackendAllowed := cfg.VM == nil && IsToolEnabled("bash", cfg.ToolOverrides, cfg.DisableAllTools)
+	var htmlViewsEnabled func(context.Context) bool
+	if htmlBackendAllowed && cfg.HTMLViewsEnabled != nil {
+		htmlViewsEnabled = cfg.HTMLViewsEnabled
+	}
 	tools := []*llm.Tool{
 		bashTool.Tool(),
 		patchTool.Tool(),
 		changeDirTool.Tool(),
-		(&OutputHTMLTool{WorkingDir: hostWD}).Tool(),
+		(&OutputHTMLTool{WorkingDir: hostWD, ConversationID: cfg.ConversationID, Enabled: htmlViewsEnabled}).tool(ctx),
 		(&OutputIframeTool{WorkingDir: hostWD}).Tool(),
 	}
 

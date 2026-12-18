@@ -36,6 +36,7 @@
     >
       <WorkspaceActionIcon action="terminal" />
     </button>
+    <slot name="after-terminal" />
     <span v-if="vmLink" class="chat-workspace-divider" aria-hidden="true" />
     <a
       v-if="vmLink"

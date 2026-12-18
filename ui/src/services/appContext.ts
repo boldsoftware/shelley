@@ -2,6 +2,8 @@
 // ui/update-model-context). A view's update replaces its previous one; the
 // next message to the conversation takes them all.
 
+import { reactive } from "vue";
+
 export interface AppContext {
   /** Names the view to the model. */
   source: string;
@@ -12,7 +14,10 @@ export interface AppContext {
 export type TakenAppContext = Map<string, { context: AppContext; update: number }>;
 
 /** Conversation ID -> view key -> context. */
-const pending = new Map<string, TakenAppContext>();
+const pending = reactive(new Map<string, TakenAppContext>());
+export function pendingContexts(id?: string | null) {
+  return id ? pending.get(id) : undefined;
+}
 /** Conversation ID -> view key -> its last update, kept past sends. */
 const updates = new Map<string, Map<string, number>>();
 let lastUpdate = 0;

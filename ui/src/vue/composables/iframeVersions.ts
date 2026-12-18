@@ -1,7 +1,7 @@
 // Groups output_html (and legacy output_iframe) calls in a conversation by file path (plus bundled files)
 // so a re-shown file reads as a new version of one artifact instead of a fresh
 // embed. Only successful showings count as versions.
-import { computed, inject, provide, type ComputedRef, type InjectionKey, type Ref } from "vue";
+import { computed, inject, provide, ref, type ComputedRef, type InjectionKey, type Ref } from "vue";
 import type { LLMContent, Message } from "../../types";
 
 export interface IframeVersion {
@@ -14,7 +14,7 @@ export interface IframeVersion {
 interface Parsed {
   len: number;
   uses: { id: string; path: string; key: string }[];
-  results: { id: string; ok: boolean }[];
+  results: { id: string; ok: boolean; title?: string }[];
 }
 
 export type IframeParseCache = Map<string, Parsed>;
@@ -37,9 +37,15 @@ function parse(raw: string): Parsed {
   for (const c of content as (LLMContent | null)[]) {
     if (!c || typeof c !== "object") continue;
     if (c.Type === TOOL_RESULT && c.ToolUseID) {
-      out.results.push({ id: c.ToolUseID, ok: !c.ToolError });
+      const display = c.Display as { html?: string; title?: string } | undefined;
+      out.results.push({
+        id: c.ToolUseID,
+        ok: !c.ToolError,
+
+        title: display?.html ? display.title || "HTML Output" : undefined,
+      });
     } else if (hasUse && c.Type === TOOL_USE && HTML_TOOLS.has(c.ToolName ?? "") && c.ID) {
-      const input = c.ToolInput as { path?: unknown; files?: unknown } | null;
+      const input = c.ToolInput as { path?: unknown; files?: unknown; artifact_id?: string } | null;
       if (typeof input?.path !== "string") continue;
       const norm = (p: unknown) => (typeof p === "string" ? p.replace(/^\.\//, "") : p);
       const path = norm(input.path) as string;
@@ -54,7 +60,9 @@ function parse(raw: string): Parsed {
         id: c.ID,
         // With a shared renderer the data files are what the user knows.
         path: files.length ? files.map(([, v]) => v).join(", ") : path,
-        key: path + (files.length ? JSON.stringify(files) : ""),
+        key: input.artifact_id
+          ? `artifact:${input.artifact_id}`
+          : `file:${path}${files.length ? JSON.stringify(files) : ""}`,
       });
     }
   }
@@ -109,17 +117,46 @@ export function groupIframeVersions(
 }
 
 const Key: InjectionKey<ComputedRef<Map<string, IframeVersion>>> = Symbol("iframe-versions");
+export const pinnedIframeKey: InjectionKey<Ref<string | undefined>> = Symbol("pinned-iframe");
+export const activeIframeKey: InjectionKey<ComputedRef<string | undefined>> =
+  Symbol("active-iframe");
+export const iframeViewsKey: InjectionKey<ComputedRef<{ id: string; title?: string }[]>> =
+  Symbol("iframe-views");
 
-export function provideIframeVersions(messages: Ref<Message[]>): void {
+export function provideIframeVersions(messages: Ref<Message[]>) {
+  const pin = ref<string>();
+
+  provide(pinnedIframeKey, pin);
   let cache: IframeParseCache = new Map();
+  const versions = computed<Map<string, IframeVersion>>((prev) => {
+    const out = groupIframeVersions(messages.value, cache, prev);
+    cache = out.cache;
+    return out.versions;
+  });
+  provide(Key, versions);
+  const views = computed(() => {
+    const index = versions.value;
+    const found = new Map<string, Parsed["results"][number]>();
+    for (let i = messages.value.length - 1; i >= 0; i--) {
+      const results = cache.get(messages.value[i].message_id)?.results;
+      if (!results) continue;
+      for (let j = results.length - 1; j >= 0; j--) {
+        const r = results[j];
+        if (r.title && index.get(r.id)?.latestId === r.id) found.set(r.id, r);
+      }
+    }
+    return [...found.values()];
+  });
+  const activeView = computed(() => {
+    const id = pin.value && versions.value.get(pin.value)?.latestId;
+    return views.value.find((v) => v.id === id);
+  });
   provide(
-    Key,
-    computed((prev) => {
-      const out = groupIframeVersions(messages.value, cache, prev);
-      cache = out.cache;
-      return out.versions;
-    }),
+    activeIframeKey,
+    computed(() => activeView.value?.id),
   );
+  provide(iframeViewsKey, views);
+  return { pin, views, activeView };
 }
 
 export function useIframeVersion(

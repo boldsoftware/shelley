@@ -9,6 +9,7 @@ import { featureFlagsApi, type FeatureFlag } from "../../services/api";
 
 const values = ref<Record<string, unknown>>({});
 const loaded = ref(false);
+export const featureFlagsLoaded = computed(() => loaded.value);
 let inflight: Promise<void> | null = null;
 
 function buildValues(flags: FeatureFlag[]): Record<string, unknown> {

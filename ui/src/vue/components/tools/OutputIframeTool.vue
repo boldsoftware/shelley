@@ -13,13 +13,34 @@
      data-testid tool-call-completed/running, and all other classes/aria. -->
 <template>
   <div
+    ref="panel"
     class="output-iframe-tool"
+    :class="{ 'is-pinned': pinned }"
     :data-testid="isComplete ? 'tool-call-completed' : 'tool-call-running'"
   >
-    <div class="output-iframe-tool-header" @click="isExpanded = !isExpanded">
+    <div
+      v-if="pinned"
+      class="app-split-handle"
+      title="Drag to resize"
+      @pointerdown="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)"
+      @pointermove="resizeDock"
+      @pointerup="saveDockWidth"
+      @lostpointercapture="saveDockWidth"
+    />
+    <div class="output-iframe-tool-header" @click="!pinned && (isExpanded = !isExpanded)">
       <div class="output-iframe-tool-summary">
         <span class="output-iframe-tool-emoji" :class="{ running: isRunning }">✨</span>
-        <span class="output-iframe-tool-title" :title="title">{{ title }}</span>
+        <select
+          v-if="pinned && chatViews.length > 1"
+          class="view-title-select"
+          aria-label="Switch view"
+          :value="toolUseId"
+          @click.stop
+          @change="switchView"
+        >
+          <option v-for="v in chatViews" :key="v.id" :value="v.id">{{ v.title }}</option>
+        </select>
+        <span v-else class="output-iframe-tool-title" :title="title">{{ title }}</span>
         <span
           v-if="version && version.total > 1"
           class="output-iframe-tool-version"
@@ -37,6 +58,19 @@
       </div>
       <div class="output-iframe-tool-actions">
         <template v-if="isComplete && !hasError && html">
+          <button
+          v-if="htmlViews && !pinned"
+            class="output-iframe-tool-open-btn"
+            :title="groupPinned ? 'Unpin app' : 'Pin latest version'"
+            :aria-label="groupPinned ? 'Unpin app' : 'Pin app'"
+            :aria-pressed="groupPinned"
+            @click.stop="togglePin"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" :fill="groupPinned ? 'currentColor' : 'none'"
+              stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 3h10l-2 3v5l4 4H5l4-4V6zM12 15v6" />
+            </svg>
+          </button>
           <button
             class="output-iframe-tool-download-btn"
             :aria-label="downloadLabel"
@@ -81,6 +115,28 @@
           </button>
         </template>
         <button
+          v-if="pinned"
+          class="output-iframe-tool-open-btn"
+          title="Close view"
+          aria-label="Close view"
+          @click.stop="togglePin"
+        >
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+        <button
+          v-else
           class="output-iframe-tool-toggle"
           :aria-label="isExpanded ? 'Collapse' : 'Expand'"
           :aria-expanded="isExpanded"
@@ -91,18 +147,35 @@
       </div>
     </div>
 
-    <div v-if="isExpanded" class="output-iframe-tool-details">
+    <div v-if="pinned" class="view-drawer-edge" @pointerdown="startSwipe" />
+    <div v-if="pinned" class="view-drawer-bar" @pointerdown="startSwipe">
+      <select
+        v-if="chatViews.length > 1"
+        class="view-title-select"
+        aria-label="Switch view"
+        :value="toolUseId"
+        @pointerdown.stop
+        @change="switchView"
+      >
+        <option v-for="v in chatViews" :key="v.id" :value="v.id">{{ v.title }}</option>
+      </select>
+      <strong v-else class="truncate">{{ title }}</strong>
+      <button type="button" aria-label="Close view" @pointerdown.stop @click="closeDrawer">×</button>
+    </div>
+    <small v-if="backendUnavailable" class="text-secondary">Backend unavailable · {{ superseded ? "Open the latest version" : "Imported view" }}</small>
+    <div v-if="isExpanded || pinned" v-show="isExpanded" class="output-iframe-tool-details">
       <RunningToolTime v-if="isRunning" :start-time="toolInvokedAt" />
       <div
         v-if="isComplete && !hasError && htmlWithHeightReporter"
         class="output-iframe-tool-section"
       >
-        <div v-if="executionTime" class="output-iframe-tool-label">
+        <div v-if="executionTime && !pinned" class="output-iframe-tool-label">
           <span>Output:</span>
           <span class="output-iframe-tool-time">{{ executionTime }}</span>
         </div>
         <McpAppFrame
-          v-if="isApp && appHtml"
+          v-if="isApp && appHtml && backendReady"
+          :key="backendId"
           :html="appHtml"
           :title="title"
           sandbox="allow-scripts allow-forms allow-downloads"
@@ -110,7 +183,7 @@
           :options="appOptions"
           @load="(send) => libraryMessage().then((m) => m && send(m))"
         />
-        <div v-else class="output-iframe-container">
+        <div v-else-if="!isApp" class="output-iframe-container">
           <iframe
             ref="iframeRef"
             :srcdoc="htmlWithHeightReporter"
@@ -142,12 +215,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject, nextTick, ref, onMounted, onUnmounted } from "vue";
+import { computed, inject, nextTick, ref, onMounted, onUnmounted, watchPostEffect } from "vue";
 import JSZip from "jszip";
 import type { LLMContent } from "../../../types";
 import ToolChevron from "./ToolChevron.vue";
 import RunningToolTime from "./RunningToolTime.vue";
-import { useIframeVersion } from "../../composables/iframeVersions";
+import { iframeViewsKey, pinnedIframeKey, useIframeVersion } from "../../composables/iframeVersions";
+import { featureFlagsLoaded, useFeatureFlag } from "../../composables/featureFlags";
 import { chunkMountKey } from "../chunkMount";
 import McpAppFrame from "../McpAppFrame.vue";
 import { APP_BRIDGE_SOURCE } from "../../../appBridge/source";
@@ -159,6 +233,7 @@ interface EmbeddedFile {
   content: string;
   type: string;
 }
+
 
 const props = defineProps<{
   toolInput?: unknown;
@@ -172,6 +247,7 @@ const props = defineProps<{
   toolName?: string;
   /** The conversation the call belongs to, which the view's messages go to. */
   conversationId?: string;
+
 }>();
 
 // Script injected into iframe to report its content height
@@ -238,8 +314,83 @@ function escapeHtml(str: string): string {
 const version = useIframeVersion(() => props.toolUseId);
 const superseded = computed(() => !!version.value && version.value.latestId !== props.toolUseId);
 const isExpanded = ref(true);
+const panel = ref<HTMLElement>();
+const scrim = ref<HTMLElement>();
+function closeDrawer() {
+  const el = panel.value;
+  if (!el || !pinned.value) return;
+  const duration = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 220;
+  const options = { duration, easing: "cubic-bezier(.2,.8,.2,1)", fill: "forwards" as const };
+  scrim.value?.animate({ opacity: 0 }, options);
+  const slide = el.animate({ translate: "100% 0" }, options);
+  slide.onfinish = () => {
+    slide.cancel();
+    el.style.removeProperty("translate");
+    if (pinned.value) pin.value = undefined;
+  };
+}
+function startSwipe(start: PointerEvent) {
+  const el = panel.value;
+  const shade = scrim.value;
+  if (!el || !shade || !start.isPrimary) return;
+  const handle = start.currentTarget as HTMLElement;
+  handle.setPointerCapture(start.pointerId);
+  const width = el.offsetWidth;
+  let last = start;
+  let velocity = 0;
+  handle.onpointermove = event => {
+    const dx = Math.max(0, event.clientX - start.clientX);
+    const dt = event.timeStamp - last.timeStamp;
+    if (dt > 0) velocity = (event.clientX - last.clientX) / dt;
+    last = event;
+    el.style.translate = `${dx}px 0`;
+    shade.style.opacity = String(Math.max(0, 1 - dx / width));
+  };
+  handle.onlostpointercapture = () => {
+    handle.onpointermove = handle.onpointerup = handle.onlostpointercapture = null;
+    el.style.removeProperty("translate");
+    shade.style.removeProperty("opacity");
+  };
+  handle.onpointerup = event => {
+    const speed = event.timeStamp - last.timeStamp < 100 ? velocity : 0;
+    if (Math.abs(speed) > 0.45 ? speed > 0 : event.clientX - start.clientX > width / 2) {
+      handle.onlostpointercapture = handle.onpointermove = handle.onpointerup = null;
+      closeDrawer();
+    }
+  };
+}
+
+const pin = inject(pinnedIframeKey, ref<string>());
+const chatViews = inject(iframeViewsKey, computed(() => []));
+const htmlViews = useFeatureFlag("html-views");
+const pinnedVersion = useIframeVersion(() => pin.value);
+const target = computed(() => pinnedVersion.value?.latestId ?? pin.value);
+const groupPinned = computed(() => !!target.value && target.value === version.value?.latestId);
+const pinned = computed(() => groupPinned.value && !superseded.value);
+
+
+function resizeDock(event: PointerEvent) {
+  if (!(event.currentTarget as HTMLElement).hasPointerCapture(event.pointerId)) return;
+  const style = document.documentElement.style;
+  if (panel.value) style.setProperty("--app-split-width", `${panel.value.getBoundingClientRect().right - event.clientX}px`);
+}
+function saveDockWidth() {
+  if (!panel.value || !props.conversationId) return;
+  const width = Math.round(panel.value.getBoundingClientRect().width);
+  if (width > 0) localStorage.setItem(`shelley:view-width:${props.conversationId}`, String(width));
+}
+
+function togglePin() {
+  pin.value = groupPinned.value ? undefined : version.value?.latestId;
+}
+function switchView(e: Event) {
+  pin.value = (e.target as HTMLSelectElement).value || undefined;
+}
 
 const chunkMount = inject(chunkMountKey, null);
+watchPostEffect(() => {
+  if (pinned.value) isExpanded.value = true;
+});
 
 async function jumpToLatest() {
   const id = version.value?.latestId;
@@ -388,10 +539,17 @@ const appHtml = computed(() => {
   if (!html.value) return undefined;
   return prependToPage(
     html.value,
-    `<script data-app-bridge>${APP_BRIDGE_SOURCE}<\/script>` + libsBootstrapScript.value,
+    `<script data-app-bridge${backendId.value ? " data-backend" : ""}>${APP_BRIDGE_SOURCE}<\/script>` + libsBootstrapScript.value,
   );
 });
+const rawBackend = computed(() => props.display as { backend?: { id: string }; backend_unavailable?: boolean } | undefined);
+const backendReady = computed(() => !rawBackend.value?.backend || featureFlagsLoaded.value);
+const backend = computed(() => (htmlViews.value ? rawBackend.value : undefined));
+const backendUnavailable = computed(() => backend.value?.backend_unavailable || (superseded.value && !!backend.value?.backend));
+const backendId = computed(() => backendUnavailable.value ? undefined : backend.value?.backend?.id);
 const appOptions = computed(() => ({
+  backend: backendId.value,
+
   source: title.value,
   key: props.toolUseId ?? "",
   conversationId: props.conversationId ?? "",

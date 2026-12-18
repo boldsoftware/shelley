@@ -3,7 +3,12 @@
      bar, terminal/diff/git panels, model/thinking pickers, compaction, TOC,
      scroll behavior. Preserves the e2e DOM/ARIA/CSS contract. -->
 <template>
-  <div ref="chatRootRef" class="full-height flex flex-col" @click="onConversationLinkClick">
+  <div
+    ref="chatRootRef"
+    class="full-height flex flex-col"
+    :class="{ 'compact-composer': compactComposer }"
+    @click="onConversationLinkClick"
+  >
     <!-- Header -->
     <div class="header">
       <div class="header-left">
@@ -68,6 +73,21 @@
       </div>
 
       <div class="header-actions">
+        <button
+          v-if="htmlViews && views.length > 0"
+          type="button"
+          class="btn-icon chat-workspace-action hide-on-desktop"
+          :aria-label="viewLabel"
+          :title="viewLabel"
+          :aria-pressed="!!activeView"
+          @click="toggleView"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="M15 4v16" />
+          </svg>
+        </button>
+
         <!-- Overflow menu (PrimeVue Popover + Select) -->
         <ChatOverflowMenu
           :git-actions="gitActions"
@@ -95,6 +115,22 @@
 
           @check-version="openVersionModal"
         >
+          <template #after-terminal>
+            <button
+              v-if="htmlViews && views.length > 0"
+              type="button"
+              class="btn-icon chat-workspace-action"
+              :aria-label="viewLabel"
+              :title="viewLabel"
+              :aria-pressed="!!activeView"
+              @click="toggleView"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <path d="M15 4v16" />
+              </svg>
+            </button>
+          </template>
           <template v-if="isMobile" #models="{ hide }">
             <ModelPicker
               class="overflow-menu-item model-picker-menu"
@@ -644,6 +680,7 @@
       @open-terminal="openInAppTerminal"
     >
       <template #call>
+
         <LiveVoice
           ref="liveVoiceRef"
           :conversation-id="conversationId"
@@ -980,6 +1017,7 @@
 
 <script setup lang="ts">
 import { provideIframeVersions } from "../composables/iframeVersions";
+
 import OnboardingCards from "./OnboardingCards.vue";
 import ProjectHeader from "./ProjectHeader.vue";
 import PageTabStrip from "./PageTabStrip.vue";
@@ -2069,7 +2107,30 @@ const toolProgress = ref<Record<string, ToolProgress>>({});
 // only the running tool's component instead of re-rendering every message
 // via a changed prop identity (see composables/toolProgress.ts).
 provideToolProgress(toolProgress);
-provideIframeVersions(messages);
+const htmlViews = useFeatureFlag("html-views");
+
+const { pin: viewPin, views, activeView } = provideIframeVersions(messages);
+const viewLabel = computed(() =>
+  activeView.value ? `Close ${activeView.value.title}` : `Open ${views.value[0]?.title}`);
+const pinKey = computed(() => `shelley:view:${props.conversationId}`);
+watch([pinKey, htmlViews], ([key, enabled]) => {
+  viewPin.value = enabled ? localStorage.getItem(key) ?? undefined : undefined;
+}, { immediate: true });
+watch(() => props.conversationId, (id) => {
+  const saved = id ? Number(localStorage.getItem(`shelley:view-width:${id}`)) : NaN;
+  const style = document.documentElement.style;
+  if (Number.isFinite(saved) && saved > 0) style.setProperty("--app-split-width", `${saved}px`);
+  else style.removeProperty("--app-split-width");
+}, { immediate: true });
+watch(viewPin, id => {
+  if (!htmlViews.value) return;
+  if (id) localStorage.setItem(pinKey.value, id);
+  else localStorage.removeItem(pinKey.value);
+});
+function toggleView() {
+  viewPin.value = activeView.value ? undefined : views.value[0]?.id;
+}
+
 const streamingText = ref("");
 const streamingThinking = ref("");
 const showToolsModal = ref(false);
@@ -2097,6 +2158,59 @@ const terminalPanelRef = ref<InstanceType<typeof TerminalPanel> | null>(null);
 // ---- refs to DOM ----
 const chatRootRef = ref<HTMLDivElement | null>(null);
 const messagesContainerRef = ref<HTMLDivElement | null>(null);
+const narrowChat = ref(false);
+const compactComposer = computed(() => isMobile.value || narrowChat.value);
+let autoCollapsedDrawer = false;
+const MIN_SPLIT_CHAT_WIDTH = 380;
+// Keep the fixed frame inside the transcript bounds.
+watch([messagesContainerRef, () => !!activeView.value], ([messages, open], _, cleanup) => {
+  const root = chatRootRef.value;
+  if (!root || !messages || !open) {
+    narrowChat.value = false;
+    if (!open && autoCollapsedDrawer) {
+      autoCollapsedDrawer = false;
+      if (props.isDrawerCollapsed && props.onToggleDrawerCollapse) {
+        props.onToggleDrawerCollapse();
+      }
+    }
+    return;
+  }
+  const position = () => {
+    const rect = messages.getBoundingClientRect();
+    const bounds = root.getBoundingClientRect();
+    root.style.setProperty("--view-top", `${rect.top}px`);
+    root.style.setProperty("--view-left", `${bounds.left}px`);
+    root.style.setProperty("--view-right", `${innerWidth - bounds.right}px`);
+    root.style.setProperty("--view-width", `${bounds.width}px`);
+    root.style.setProperty("--view-height", `${rect.height}px`);
+    if (
+      !isMobile.value &&
+      !autoCollapsedDrawer &&
+      !props.isDrawerCollapsed &&
+      props.onToggleDrawerCollapse &&
+      bounds.width > 0
+    ) {
+      const raw = parseFloat(document.documentElement.style.getPropertyValue("--app-split-width"));
+      const splitW = Math.min(
+        bounds.width * 0.7,
+        Math.max(bounds.width * 0.3, Number.isFinite(raw) && raw > 0 ? raw : bounds.width * 0.5),
+      );
+      if (bounds.width - splitW < MIN_SPLIT_CHAT_WIDTH) {
+        autoCollapsedDrawer = true;
+        props.onToggleDrawerCollapse();
+      }
+    }
+  };
+  position();
+  const observer = new ResizeObserver(position);
+  observer.observe(messages);
+  observer.observe(root);
+  window.addEventListener("resize", position);
+  cleanup(() => {
+    observer.disconnect();
+    window.removeEventListener("resize", position);
+  });
+}, { flush: "post" });
 const conversationToc = ref<InstanceType<typeof ConversationTOC> | null>(null);
 const messagesListRef = ref<HTMLDivElement | null>(null);
 const bottomSentinelRef = ref<HTMLDivElement | null>(null);
@@ -2464,6 +2578,9 @@ provide(chunkMountKey, {
   revealTarget: revealChunkTarget,
   expandedBands: expandedCarriedBands,
 });
+watch(() => activeView.value?.id, id => {
+  if (id) revealChunkTarget({ toolUseId: id });
+}, { flush: "post", immediate: true });
 
 const links = window.__SHELLEY_INIT__?.links || [];
 const hostname = window.__SHELLEY_INIT__?.hostname || "localhost";
@@ -5872,7 +5989,7 @@ const interruptedBar = computed(
 // composer row's status slot can't hold.
 const showStatusContent = computed(
   () =>
-    !isMobile.value ||
+    !compactComposer.value ||
     interruptedBar.value ||
     !props.conversationId ||
     props.currentConversation?.is_draft ||
@@ -5883,7 +6000,7 @@ const statusSlotInline = computed(
     !!props.conversationId &&
     !props.currentConversation?.is_draft &&
     !props.currentConversation?.archived &&
-    isMobile.value,
+    compactComposer.value,
 );
 
 const statusBarClass = computed(

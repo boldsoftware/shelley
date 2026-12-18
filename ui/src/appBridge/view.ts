@@ -23,6 +23,7 @@ const PROTOCOL_VERSION = "2026-01-26";
 const root = document.documentElement;
 const pending = new Map<number, { resolve(v: unknown): void; reject(e: Error): void }>();
 const listeners = new Set<(context: HostContext) => void>();
+const changes = new Set<() => void>();
 let nextId = 1;
 let hostContext: HostContext = {};
 
@@ -61,7 +62,9 @@ window.addEventListener("message", (event) => {
     else call?.resolve(message.result);
     return;
   }
-  if (message.method === "ui/notifications/host-context-changed") {
+  if (message.method === "shelley/changed") {
+    for (const listener of changes) listener();
+  } else if (message.method === "ui/notifications/host-context-changed") {
     applyContext(message.params as HostContext);
   } else if (message.id !== undefined) {
     // ping and ui/resource-teardown need nothing more than an answer.
@@ -111,6 +114,14 @@ const text = (value: unknown) => [{ type: "text", text: String(value) }];
 
 Object.assign(window, {
   shelley: {
+    ...(document.currentScript?.hasAttribute("data-backend") && {
+      call: (input: unknown, { changed = false } = {}) =>
+        request("shelley/call", { input, changed }),
+      onChange(listener: () => void) {
+        changes.add(listener);
+        return () => changes.delete(listener);
+      },
+    }),
     ready,
     get hostContext() {
       return hostContext;

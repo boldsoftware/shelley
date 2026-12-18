@@ -17,6 +17,23 @@ import (
 	"shelley.exe.dev/llm"
 )
 
+// Import strips executable view backends and may reorder JSON keys.
+func equalImportedLLMData(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	decode := func(s string) (any, error) {
+		d := json.NewDecoder(strings.NewReader(s))
+		d.UseNumber()
+		var value any
+		err := d.Decode(&value)
+		return value, err
+	}
+	x, err := decode(*a)
+	y, otherErr := decode(*b)
+	return err == nil && otherErr == nil && reflect.DeepEqual(x, y)
+}
+
 // importedMessages is how many messages newImportSource gives each conversation.
 const importedMessages = 6
 
@@ -181,7 +198,7 @@ func TestImportConversations(t *testing.T) {
 	for i := range want {
 		g, w := got[i], want[i]
 		if g.MessageID != w.MessageID || g.SequenceID != w.SequenceID || !reflect.DeepEqual(g.UserData, w.UserData) ||
-			!reflect.DeepEqual(g.LlmData, w.LlmData) || !reflect.DeepEqual(g.UserEmail, w.UserEmail) ||
+			!equalImportedLLMData(g.LlmData, w.LlmData) || !reflect.DeepEqual(g.UserEmail, w.UserEmail) ||
 			!g.CreatedAt.Equal(w.CreatedAt.Truncate(1e9)) {
 			t.Fatalf("message %d: %+v want %+v", i, g, w)
 		}

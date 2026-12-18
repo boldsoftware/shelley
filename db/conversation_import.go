@@ -139,7 +139,8 @@ func transferable(ctx context.Context, q *generated.Queries, id string) error {
 // ImportConversationBundle adds a conversation exported by another Shelley
 // (see ExportConversation) with its messages and subagents exactly as they
 // were, unarchived and idle, keeping its ids and settings (profile label
-// included), but not end-of-turn hooks. Their directories are as given. ErrConflict if its id is taken.
+// included), but not end-of-turn hooks or executable HTML backends. Their
+// directories are as given. ErrConflict if its id is taken.
 func (db *DB) ImportConversationBundle(ctx context.Context, c ImportedConversation) error {
 	if !c.Conversation.UserInitiated || c.Conversation.ParentConversationID != nil {
 		return fmt.Errorf("%w: %s is not a top-level user conversation", ErrInvalid, c.Conversation.ConversationID)
@@ -273,6 +274,13 @@ func importConversation(ctx context.Context, q *generated.Queries, c ImportedCon
 		if m.ConversationID != conv.ConversationID {
 			return errors.New("import: message of another conversation")
 		}
+		if m.Type == string(MessageTypeUser) && m.LlmData != nil {
+			data, err := sanitizeImportedHTML(*m.LlmData)
+			if err != nil {
+				return err
+			}
+			m.LlmData = &data
+		}
 		_, err := q.CreateMessage(ctx, generated.CreateMessageParams{
 			MessageID: m.MessageID, ConversationID: m.ConversationID, SequenceID: m.SequenceID, Generation: m.Generation,
 			Type: m.Type, LlmData: m.LlmData, UserData: m.UserData, UsageData: m.UsageData, DisplayData: m.DisplayData,
@@ -296,4 +304,53 @@ func importConversation(ctx context.Context, q *generated.Queries, c ImportedCon
 		}
 	}
 	return nil
+}
+
+// Imported views may refer to commands on another host, never this one.
+func sanitizeImportedHTML(data string) (string, error) {
+	var msg map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(data), &msg); err != nil {
+		return "", err
+	}
+	// Re-encode each level even when nothing was removed. A struct decoder
+	// can merge duplicate fields that a map decoder replaced.
+	for key, raw := range msg {
+		if !strings.EqualFold(key, "content") {
+			continue
+		}
+		var parts []json.RawMessage
+		if err := json.Unmarshal(raw, &parts); err != nil {
+			return "", err
+		}
+		for i, rawPart := range parts {
+			var part map[string]json.RawMessage
+			if err := json.Unmarshal(rawPart, &part); err != nil {
+				return "", err
+			}
+			for displayKey, rawDisplay := range part {
+				if !strings.EqualFold(displayKey, "display") {
+					continue
+				}
+				var display map[string]json.RawMessage
+				if json.Unmarshal(rawDisplay, &display) != nil {
+					continue
+				}
+				removed := false
+				for k := range display {
+					if strings.EqualFold(k, "backend") {
+						delete(display, k)
+						removed = true
+					}
+				}
+				if removed {
+					display["backend_unavailable"] = json.RawMessage("true")
+				}
+				part[displayKey], _ = json.Marshal(display)
+			}
+			parts[i], _ = json.Marshal(part)
+		}
+		msg[key], _ = json.Marshal(parts)
+	}
+	b, err := json.Marshal(msg)
+	return string(b), err
 }
