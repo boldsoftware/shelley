@@ -217,6 +217,14 @@ type NotificationChannel struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
+type PartylineSubscription struct {
+	ConversationID string `json:"conversation_id"`
+	LineID         string `json:"line_id"`
+	Url            string `json:"url"`
+	Name           string `json:"name"`
+	Cursor         int64  `json:"cursor"`
+}
+
 type Profile struct {
 	Name       string `json:"name"`
 	IsDefault  bool   `json:"is_default"`

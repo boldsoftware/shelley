@@ -361,7 +361,7 @@ func (s *Server) lockChannelChat(ctx context.Context, chatID string) (func(), er
 }
 
 // recoverChannelQueues drains, at startup, the queues of conversations
-// holding a texted message or a project action's report.
+// holding a texted message, a party line's or a project action's report.
 // Nobody may be watching their UI, so messages left queued by the previous
 // process would otherwise wait for the conversation's next message.
 func (s *Server) recoverChannelQueues(ctx context.Context) {

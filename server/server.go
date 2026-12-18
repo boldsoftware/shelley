@@ -637,6 +637,7 @@ type Server struct {
 	memory     atomic.Pointer[resourceMonitor]
 	hookHealth *hookHealth
 	shutdownCh chan struct{} // Signals background routines to stop
+	partylines *partylines
 
 	// resourceRecheckEvery is copied into each resource monitor at init;
 	// zero (tests) disables re-checks of active notices.
@@ -772,6 +773,7 @@ func NewServer(database *db.DB, llmManager LLMProvider, toolSetConfig claudetool
 		reflectionEmoji:       cachedReflectionEmoji,
 	}
 	s.hookHealth = &hookHealth{server: s}
+	s.partylines = newPartylines(s)
 
 	s.mcp = mcp.NewManager(database, s.mcpLoginURL)
 	s.conversationListStream = newConversationListStream(s)
@@ -952,6 +954,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	s.registerLivePreferenceRoutes(api)
 	s.registerWorkspaceRoutes(api)
 	s.registerSecretRoutes(api)
+	s.registerPartylineRoutes(api)
 
 	// Notification channels API
 	api.HandleFunc("GET /api/notification-channels", s.handleListNotificationChannels)
@@ -2850,6 +2853,9 @@ func (s *Server) StartWithListeners(tcpListener net.Listener, socketPath string)
 	// Recover before requests or resumed turns can report the same jobs.
 	if err := s.recoverBackgroundJobs(context.Background()); err != nil {
 		s.logger.Error("Failed to recover background jobs", "error", err)
+	}
+	if err := s.partylines.start(); err != nil {
+		s.logger.Error("Failed to watch party lines", "error", err)
 	}
 
 	// Start TCP server in goroutine

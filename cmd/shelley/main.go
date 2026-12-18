@@ -89,6 +89,7 @@ func main() {
 		fmt.Fprintf(flag.CommandLine.Output(), "  models [flags]                List the models the server would expose, without starting it\n")
 		fmt.Fprintf(flag.CommandLine.Output(), "  client [flags] <subcommand>   CLI client (chat, read, list, archive) (experimental)\n")
 		fmt.Fprintf(flag.CommandLine.Output(), "  mcp <command>                 Use MCP servers (list, call, add, rm, auth, restart)\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "  partyline [command]           Start, join, post to and leave party lines\n")
 		fmt.Fprintf(flag.CommandLine.Output(), "  secret ID                     Write a secret from a message to a temporary file\n")
 		fmt.Fprintf(flag.CommandLine.Output(), "  skill <cat|ls|new> [name]     Read, list, or create skills\n")
 		fmt.Fprintf(flag.CommandLine.Output(), "  dtach <new|attach> ...        Legacy persistent PTY session helper\n")
@@ -119,6 +120,8 @@ func main() {
 		client.Run(args[1:])
 	case "mcp":
 		client.RunMCP(args[1:])
+	case "partyline":
+		client.RunPartyline(args[1:])
 	case "secret":
 		client.RunSecret(args[1:])
 	case "skill":

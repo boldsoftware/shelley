@@ -639,13 +639,15 @@ RETURNING *;
 -- name: ListChannelConversationsWithQueuedMessages :many
 -- Conversations with queued messages nobody may be watching: those bound to
 -- an external chat, and those holding a project action's report or, unless
--- archived, a texted message or restart notice. Drained at startup.
+-- archived, a texted message, party line message or restart notice. Drained
+-- at startup.
 SELECT * FROM conversations
 WHERE queued_messages != '[]' AND (external_conversation_id IS NOT NULL OR EXISTS (
     SELECT 1 FROM json_each(CASE WHEN json_valid(queued_messages) THEN queued_messages ELSE '[]' END)
     WHERE CASE WHEN type = 'object' THEN (
        json_extract(value, '$.user_data.action_run_id') IS NOT NULL
        OR (NOT conversations.archived AND json_extract(value, '$.external_message_id') IS NOT NULL)
+       OR (NOT conversations.archived AND json_extract(value, '$.user_data.partyline_line') IS NOT NULL)
        OR (NOT conversations.archived AND NOT conversations.turn_interrupted
            AND json_extract(value, '$.user_data.interrupted_subagent_id') IS NOT NULL)
     ) ELSE FALSE END
