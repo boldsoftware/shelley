@@ -1532,6 +1532,47 @@ func TestAssistantPromptConnects(t *testing.T) {
 	}
 }
 
+// The Assistant with an exe-dev integration (sudo) is the user's exe.dev
+// assistant, not Shelley.
+func TestAssistantPromptExeDevAccount(t *testing.T) {
+	t.Parallel()
+	assistant, err := newProfileEnv(t).srv.getProfile(t.Context(), db.AssistantProfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const identity = "You are sudo, the user's exe.dev assistant"
+	for _, tt := range []struct {
+		name string
+		data SystemPromptData
+		want bool
+	}{
+		{"sudo", SystemPromptData{IsExeDev: true, Hostname: "alice-sudo.exe.xyz", ExeDevIntegrations: []ExeDevIntegrationInfo{{Name: "alice-sudo-exe", URL: "https://alice-sudo-exe.int.exe.xyz"}}}, true},
+		{"no exe-dev integration", SystemPromptData{IsExeDev: true, Hostname: "blue-fox.exe.xyz"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.data.template = assistant.SystemPrompt
+			got, err := renderSystemPrompt(&tt.data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(got, identity) != tt.want {
+				t.Errorf("has %q: %v, want %v:\n%s", identity, !tt.want, tt.want, got)
+			}
+			// sudo serves nothing at localhost for the user, and starts
+			// agents elsewhere.
+			if strings.Contains(got, "http://localhost:<port>") == tt.want {
+				t.Errorf("has localhost services: %v, want %v:\n%s", tt.want, !tt.want, got)
+			}
+			if strings.Contains(got, "Prefer to start new agents on VMs other than this one") != tt.want {
+				t.Errorf("prefers other VMs for agents: %v, want %v:\n%s", !tt.want, tt.want, got)
+			}
+			if strings.Contains(got, "You are Shelley") {
+				t.Errorf("calls itself Shelley:\n%s", got)
+			}
+		})
+	}
+}
+
 // The default prompt tells an agent on exe.dev to ask sudo for what it
 // can't do; nothing else does: not off exe.dev, nor the Assistant (sudo).
 func TestSystemPromptAsksSudo(t *testing.T) {
