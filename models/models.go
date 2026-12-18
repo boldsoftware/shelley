@@ -338,6 +338,16 @@ func All() []Model {
 			OpenAI: oai.GLM53FlashFireworks,
 		},
 		{
+			ID: "gemini-helium", Provider: ProviderGemini,
+			Description: "Gemini Helium", APIModelName: "gemini-helium",
+			APIType: APITypeGemini, DefaultBaseURL: DefaultGeminiBaseURL,
+		},
+		{
+			ID: "gemini-helium-interactions", Provider: ProviderGemini,
+			Description: "Gemini Helium (Interactions)", APIModelName: "gemini-helium",
+			APIType: APITypeGeminiInteractions, DefaultBaseURL: DefaultGeminiBaseURL,
+		},
+		{
 			ID: "gemini-4-neon", Provider: ProviderGemini,
 			Description: "Gemini 4 Neon", APIModelName: "gemini-4-neon",
 			APIType: APITypeGemini, DefaultBaseURL: DefaultGeminiBaseURL,

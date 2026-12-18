@@ -79,6 +79,7 @@ export const DEFAULT_MODELS: Record<ProviderType, { name: string; model_name: st
     { name: "GPT-5.3 Codex", model_name: "gpt-5.3-codex" },
   ],
   gemini: [
+    { name: "Gemini Helium", model_name: "gemini-helium" },
     { name: "Gemini 4 Neon", model_name: "gemini-4-neon" },
     { name: "Gemini 4 Hydrogen", model_name: "gemini-4-hydrogen" },
     { name: "Gemini 4 Carbon", model_name: "gemini-4-carbon" },
@@ -88,6 +89,7 @@ export const DEFAULT_MODELS: Record<ProviderType, { name: string; model_name: st
     { name: "Gemini 3 Flash", model_name: "gemini-3-flash-preview" },
   ],
   "gemini-interactions": [
+    { name: "Gemini Helium", model_name: "gemini-helium" },
     { name: "Gemini 4 Neon", model_name: "gemini-4-neon" },
     { name: "Gemini 4 Carbon", model_name: "gemini-4-carbon" },
     { name: "Gemini 4 Hydrogen", model_name: "gemini-4-hydrogen" },
