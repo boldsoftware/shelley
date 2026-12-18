@@ -59,6 +59,14 @@ printf 'usage text'`)
 	if got, err := HelpExecutable(t.Context(), d.Path, d.Name, ""); err != nil || !strings.Contains(got.Help, "Usage: read_logs FILE") {
 		t.Fatalf("usage with nonzero exit: %+v, %v", got, err)
 	}
+	d = executableFixture(t, `if [ "$1" = -h ]; then printf 'short help'; else printf 'unknown option --help\n' >&2; exit 2; fi`)
+	if got, err := HelpExecutable(t.Context(), d.Path, d.Name, ""); err != nil || got.Help != "short help" {
+		t.Fatalf("-h fallback: %+v, %v", got, err)
+	}
+	d = executableFixture(t, `if [ "$1" = -h ]; then printf 'Usage: read_logs -f\n' >&2; exit 1; fi`)
+	if got, err := HelpExecutable(t.Context(), d.Path, d.Name, ""); err != nil || got.Help != "Usage: read_logs -f" {
+		t.Fatalf("-h fallback on empty --help: %+v, %v", got, err)
+	}
 	for _, script := range []string{`exit 3`, `echo 'error: no usage: available'; exit 1`, `echo 'Usage: read_logs FILE'; kill -TERM $$`, `yes x`, `exit 0`} {
 		d := executableFixture(t, script)
 		if _, err := HelpExecutable(t.Context(), d.Path, d.Name, ""); err == nil {
@@ -106,7 +114,14 @@ func TestExecutableValidation(t *testing.T) {
 
 func TestExecutableRun(t *testing.T) {
 	t.Setenv("SHELLEY_TEST_PROVIDER_SECRET", "private")
+	t.Setenv("ANTHROPIC_API_KEY", "sk-secret")
+	t.Setenv("HOME", "/tmp/test-home")
+	t.Setenv("LANG", "C.UTF-8")
 	d := executableFixture(t, `test -z "${SHELLEY_TEST_PROVIDER_SECRET+x}" || exit 1
+test -z "${ANTHROPIC_API_KEY+x}" || exit 1
+test "$HOME" = "/tmp/test-home" || exit 1
+test "$LANG" = "C.UTF-8" || exit 1
+case ":$PATH:" in *:/usr/local/bin:*) ;; *) exit 1 ;; esac
 printf '%s\n' "$#" "$1" "$2"; cat; printf 'warning' >&2`)
 	tools, err := NewExecutableTools([]ExecutableTool{d}, func() string { return filepath.Dir(d.Path) })
 	if err != nil {
@@ -120,8 +135,27 @@ printf '%s\n' "$#" "$1" "$2"; cat; printf 'warning' >&2`)
 	if display.Kind != "executable_tool" || display.Stdout != "2\nhello world\n; echo bad\ninput" || display.Stderr != "warning" {
 		t.Fatalf("display: %+v", display)
 	}
-	if len(out.LLMContent) != 1 || out.LLMContent[0].Text != display.Stdout {
-		t.Fatalf("model content: %+v", out.LLMContent)
+	wantText := display.Stdout + "\nstderr:\n" + display.Stderr
+	if len(out.LLMContent) != 1 || out.LLMContent[0].Text != wantText {
+		t.Fatalf("model content: %+v, want %q", out.LLMContent, wantText)
+	}
+	stderrOnly := executableFixture(t, `printf 'only stderr' >&2`)
+	tools2, err := NewExecutableTools([]ExecutableTool{stderrOnly}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out2 := tools2[0].Run(context.Background(), json.RawMessage(`{"args":[]}`))
+	if out2.Error != nil || len(out2.LLMContent) != 1 || out2.LLMContent[0].Text != "stderr:\nonly stderr" {
+		t.Fatalf("stderr-only content: %+v", out2)
+	}
+	stdoutOnly := executableFixture(t, `printf 'only stdout'`)
+	tools3, err := NewExecutableTools([]ExecutableTool{stdoutOnly}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out3 := tools3[0].Run(context.Background(), json.RawMessage(`{"args":[]}`))
+	if out3.Error != nil || len(out3.LLMContent) != 1 || out3.LLMContent[0].Text != "only stdout" {
+		t.Fatalf("stdout-only content: %+v", out3)
 	}
 	for _, input := range []string{`{}`, `{"args":null}`, `{"args":[null]}`, `{"args":[3]}`, `{"args":[],"stdin":null}`, `{"args":[],"stdin":3}`, `{"args":[],"extra":1}`, `{"args":[],"args":[]}`, `{"args":[]} {}`, `oops`} {
 		out = tools[0].Run(context.Background(), json.RawMessage(input))

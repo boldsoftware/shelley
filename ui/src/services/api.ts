@@ -1617,6 +1617,18 @@ export const executableToolsApi = {
       sendJSON("PUT", tools),
     );
   },
+  async setHint(
+    name: string,
+    hint: string,
+    baseRevision: string,
+  ): Promise<{ tool: import("../types").ExecutableTool; revision: string }> {
+    return apiJSON(
+      `/api/executable-tools/${encodeURIComponent(name)}/hint`,
+      "Failed to save executable hint",
+      "PUT",
+      { hint, base_revision: baseRevision },
+    );
+  },
 };
 
 export const profilesApi = {

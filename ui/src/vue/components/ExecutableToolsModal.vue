@@ -26,7 +26,7 @@
     </div>
   </Modal>
   <Modal :is-open="!!detail" :title="detail?.isNew ? 'Add executable' : detail?.saved?.name || 'Executable'" class-name="modal-wide executable-review" @close="closeDetail">
-    <template #title-right><Button v-if="detail?.saved && !unavailable[detail.saved.name]" size="small" severity="secondary" label="Refresh" :loading="detail.discovering" :disabled="busy || detail.discovering" @click="refresh(detail)" /></template>
+    <template #title-right><Button v-if="detail?.saved && !unavailable[detail.saved.name]" size="small" severity="secondary" label="Refresh" :loading="detail.discovering" :disabled="busy || detail.discovering || hintDirty" @click="refresh(detail)" /></template>
     <div v-if="detail" class="review-content">
       <code class="registry-path">{{ detail.path }}</code>
       <div v-if="detail.isNew && detail.name !== undefined">
@@ -36,9 +36,15 @@
           @input="detail.receipt = ''; detail.helpError = ''" />
         <small id="executable-name-note" :class="{ 'models-error': nameError }">{{ nameError || 'Changing this name won’t rename the file.' }}</small>
       </div>
-      <div v-if="detail.saved?.hint">
-        <small>Hint</small>
-        <div class="detail-hint">{{ detail.saved.hint }}</div>
+      <div v-if="detail.saved">
+        <label for="executable-hint">Hint (optional)</label>
+        <div class="hint-edit-row">
+          <InputText id="executable-hint" v-model="detail.hint" class="review-hint"
+            placeholder="When should Shelley use this tool?"
+            :disabled="busy || detail.discovering || !!detail.receipt || !!unavailable[detail.saved.name]" />
+          <Button v-if="hintDirty && !detail.receipt" size="small" label="Save hint" :loading="busy"
+            :disabled="detail.discovering" @click="saveHint(detail)" />
+        </div>
       </div>
       <p v-if="detail.saved && unavailable[detail.saved.name]" role="status">{{ unavailable[detail.saved.name] }}</p>
       <p v-if="detail.discovering" role="status">Reading help…</p>
@@ -139,6 +145,7 @@ function pickPath(path: string) {
   void readHelp(detail.value);
 }
 const detail = ref<Draft | null>(null);
+const hintDirty = computed(() => !!detail.value?.saved && detail.value.hint.trim() !== (detail.value.saved.hint || ""));
 const nameError = computed(() => {
   const name = detail.value?.name;
   if (name === undefined) return "";
@@ -211,7 +218,7 @@ function invalidate(tool: Draft) {
   tool.helpError = "";
 }
 async function refresh(tool: Draft) {
-  if (!tool.saved || tool.discovering) return;
+  if (!tool.saved || tool.discovering || hintDirty.value) return;
   tool.discovering = true;
   tool.refreshed = false;
   tool.receipt = "";
@@ -243,6 +250,31 @@ async function readHelp(tool: Draft) {
     tool.discovering = false;
   }
 }
+async function saveHint(tool: Draft) {
+  if (!tool.saved || busy.value || tool.discovering || tool.receipt) return;
+  error.value = "";
+  busy.value = true;
+  try {
+    const result = await executableToolsApi.setHint(tool.saved.name, tool.hint, revision.value);
+    revision.value = result.revision;
+    tool.saved = result.tool;
+    tool.hint = result.tool.hint || "";
+    tool.descriptor = result.tool;
+    tool.refreshed = false;
+    const row = tools.value.find(t => t.id === tool.id);
+    if (row) {
+      row.saved = result.tool;
+      row.hint = result.tool.hint || "";
+      row.descriptor = result.tool;
+    }
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 409) {
+      deleting.value = null; detail.value = null;
+      await load();
+      if (!loadFailed.value) error.value = "The tool list changed. Nothing was saved. Review the updated list and try again.";
+    } else error.value = String(err);
+  } finally { busy.value = false; }
+}
 async function persist(removed?: Draft) {
   error.value = "";
   busy.value = true;
@@ -262,7 +294,8 @@ async function persist(removed?: Draft) {
 </script>
 <style scoped>
 .wrap-cell { white-space:normal; overflow-wrap:anywhere; }
-.detail-hint { white-space:pre-wrap; overflow-wrap:anywhere; }
+.hint-edit-row { display:flex; align-items:center; gap:.5rem; }
+.hint-edit-row .review-hint { flex:1; min-width:0; }
 .exec-rule { width:100%; margin:.25rem 0 0; border:0; border-top:1px solid var(--border); }
 .exec-registry { list-style:none; margin:0; padding:0; min-height:0; overflow:auto; }
 .exec-registry-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:.15rem .7rem; padding:.55rem 1rem; }

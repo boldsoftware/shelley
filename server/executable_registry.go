@@ -424,6 +424,72 @@ func (s *Server) handleRefreshExecutableTool(w http.ResponseWriter, r *http.Requ
 	s.writeExecutablePreview(w, def, &old, &rev)
 }
 
+func (s *Server) handleSetExecutableHint(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		BaseRevision string `json:"base_revision"`
+		Hint         string `json:"hint"`
+	}
+	if !decodeStrict(w, r, &body) {
+		return
+	}
+	if body.BaseRevision == "" {
+		http.Error(w, "base_revision is required", http.StatusBadRequest)
+		return
+	}
+	name := r.PathValue("name")
+	s.executableRegistryMu.Lock()
+	defer s.executableRegistryMu.Unlock()
+	var updated claudetool.ExecutableTool
+	var nextRevision string
+	err := s.db.QueriesTx(r.Context(), func(q *generated.Queries) error {
+		defs, err := readExecutableRegistry(r.Context(), q)
+		if err != nil {
+			return err
+		}
+		revision, err := executableRegistryRevision(defs)
+		if err != nil {
+			return err
+		}
+		if revision != body.BaseRevision {
+			return errExecutableRegistryConflict
+		}
+		i := slices.IndexFunc(defs, func(d claudetool.ExecutableTool) bool { return d.Name == name })
+		if i < 0 {
+			return sql.ErrNoRows
+		}
+		trimmed := strings.TrimSpace(body.Hint)
+		if defs[i].Hint == trimmed {
+			updated = defs[i]
+			nextRevision = revision
+			return nil
+		}
+		defs[i].Hint = trimmed
+		updated = defs[i]
+		value, err := json.Marshal(defs)
+		if err != nil {
+			return err
+		}
+		nextRevision, err = executableRegistryRevision(defs)
+		if err != nil {
+			return err
+		}
+		return q.SetSetting(r.Context(), generated.SetSettingParams{Key: executableRegistryKey, Value: string(value)})
+	})
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		http.Error(w, "executable tool not found", http.StatusNotFound)
+	case errors.Is(err, errExecutableRegistryConflict):
+		http.Error(w, err.Error(), http.StatusConflict)
+	case err != nil:
+		s.internalError(w, "Save executable tool hint", err)
+	default:
+		if nextRevision != body.BaseRevision {
+			s.executableRegistryRev++
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"tool": updated, "revision": nextRevision})
+	}
+}
+
 // Recheck the current grant and definition when a model calls a previously advertised tool.
 func (s *Server) guardExecutableTools(tools []*llm.Tool, profile string, defs []claudetool.ExecutableTool) {
 	for _, tool := range tools {

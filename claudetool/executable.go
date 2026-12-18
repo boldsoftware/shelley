@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -167,19 +168,40 @@ func HelpExecutable(ctx context.Context, path, name, hint string) (ExecutableToo
 	if err := validateExecutableName(d.Name); err != nil {
 		return ExecutableTool{}, err
 	}
-	out := runExecutable(ctx, path, []string{"--help"}, nil, nil, ExecutableToolDisplay{})
-	display := out.Display.(ExecutableToolDisplay)
-	d.Help = strings.TrimSpace(display.Stdout + "\n" + display.Stderr)
-	if out.Error != nil {
-		var exit *exec.ExitError
-		if !errors.As(out.Error, &exit) || exit.ExitCode() <= 0 || !hasUsageLine(d.Help) {
-			return ExecutableTool{}, out.Error
+	var firstErr error
+	for _, flag := range []string{"--help", "-h"} {
+		help, retry, err := probeExecutableHelp(ctx, path, d.Name, flag)
+		if err == nil {
+			d.Help = help
+			return d, nil
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+		if !retry || ctx.Err() != nil {
+			break
 		}
 	}
-	if strings.TrimSpace(d.Help) == "" {
-		return ExecutableTool{}, fmt.Errorf("executable tool %q requires nonempty --help output", d.Name)
+	return ExecutableTool{}, firstErr
+}
+
+func probeExecutableHelp(ctx context.Context, path, name, flag string) (help string, retry bool, err error) {
+	out := runExecutable(ctx, path, []string{flag}, nil, nil, ExecutableToolDisplay{})
+	display := out.Display.(ExecutableToolDisplay)
+	help = strings.TrimSpace(display.Stdout + "\n" + display.Stderr)
+	if out.Error != nil {
+		var exit *exec.ExitError
+		if !errors.As(out.Error, &exit) || exit.ExitCode() <= 0 {
+			return "", false, out.Error
+		}
+		if !hasUsageLine(help) {
+			return "", true, out.Error
+		}
 	}
-	return d, nil
+	if help == "" {
+		return "", true, fmt.Errorf("executable tool %q requires nonempty --help output", name)
+	}
+	return help, false, nil
 }
 
 func hasUsageLine(help string) bool {
@@ -278,11 +300,27 @@ func (w executableWriter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+var executableEnvAllowlist = []string{
+	"HOME", "USER", "LOGNAME",
+	"LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR",
+	"XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
+}
+
+func executableEnv() []string {
+	env := []string{"PATH=/usr/local/bin:/usr/bin:/bin"}
+	for _, key := range executableEnvAllowlist {
+		if val := os.Getenv(key); val != "" {
+			env = append(env, key+"="+val)
+		}
+	}
+	return env
+}
+
 func runExecutable(ctx context.Context, path string, args []string, input []byte, workingDir func() string, display ExecutableToolDisplay) llm.ToolOut {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
-	cmd.Env = []string{"PATH=/usr/bin:/bin"}
+	cmd.Env = executableEnv()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
@@ -311,5 +349,12 @@ func runExecutable(ctx context.Context, path string, args []string, input []byte
 		}
 		return llm.ToolOut{Error: err, Display: display}
 	}
-	return llm.ToolOut{LLMContent: llm.TextContent(display.Stdout), Display: display}
+	text := display.Stdout
+	if display.Stderr != "" {
+		if text != "" {
+			text += "\n"
+		}
+		text += "stderr:\n" + display.Stderr
+	}
+	return llm.ToolOut{LLMContent: llm.TextContent(text), Display: display}
 }

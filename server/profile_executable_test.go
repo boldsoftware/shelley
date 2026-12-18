@@ -574,3 +574,55 @@ func TestLegacyInvalidExecutableDoesNotBlockProfileTurns(t *testing.T) {
 	e.wantGrant(200, "PUT", "/api/profiles/Reader", `{"enabled_executable_tools":["safe_tool"]}`, `["legacy_tool","safe_tool"]`)
 	e.wantGrant(400, "PUT", "/api/profiles/Reader", `{"enabled_executable_tools":["legacy_tool","safe_tool"]}`, `["safe_tool"]`)
 }
+
+func TestExecutableHintEditPreservesGrantsAndChecksRevision(t *testing.T) {
+	e := newProfileEnv(t)
+	e.saveExecutableReceipts(nil, []string{e.executableReceipt("hint_tool")})
+	e.wantGrant(201, "POST", "/api/profiles", `{"name":"HintProfile","enabled_executable_tools":["hint_tool"]}`, "")
+
+	reg := e.executableRegistry()
+	var resp struct {
+		Tool     claudetool.ExecutableTool `json:"tool"`
+		Revision string                    `json:"revision"`
+	}
+	body := fmt.Sprintf(`{"base_revision":%q,"hint":"  Use for log inspection  "}`, reg.Revision)
+	if err := json.Unmarshal([]byte(e.want(200, "PUT", "/api/executable-tools/hint_tool/hint", body)), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Tool.Hint != "Use for log inspection" || resp.Revision == "" || resp.Revision == reg.Revision {
+		t.Fatalf("unexpected hint update response: %+v", resp)
+	}
+	if grants := e.profiles()["HintProfile"].EnabledExecutableTools; !slices.Equal(grants, []string{"hint_tool"}) {
+		t.Fatalf("grants changed after hint edit: %v", grants)
+	}
+	// No-op hint save returns the same revision without bumping registry rev.
+	noopBody := fmt.Sprintf(`{"base_revision":%q,"hint":"  Use for log inspection  "}`, resp.Revision)
+	var noop struct {
+		Tool     claudetool.ExecutableTool `json:"tool"`
+		Revision string                    `json:"revision"`
+	}
+	if err := json.Unmarshal([]byte(e.want(200, "PUT", "/api/executable-tools/hint_tool/hint", noopBody)), &noop); err != nil {
+		t.Fatal(err)
+	}
+	if noop.Revision != resp.Revision || noop.Tool.Hint != "Use for log inspection" {
+		t.Fatalf("expected no-op hint update to keep revision %q, got %+v", resp.Revision, noop)
+	}
+	// Stale revision is rejected.
+	e.want(409, "PUT", "/api/executable-tools/hint_tool/hint", body)
+	// Unknown tool is 404.
+	e.want(404, "PUT", "/api/executable-tools/missing_tool/hint", fmt.Sprintf(`{"base_revision":%q,"hint":"x"}`, resp.Revision))
+	// Missing base_revision is 400.
+	e.want(400, "PUT", "/api/executable-tools/hint_tool/hint", `{"hint":"x"}`)
+	// Clearing hint works with fresh revision.
+	clearBody := fmt.Sprintf(`{"base_revision":%q,"hint":"   "}`, resp.Revision)
+	var cleared struct {
+		Tool     claudetool.ExecutableTool `json:"tool"`
+		Revision string                    `json:"revision"`
+	}
+	if err := json.Unmarshal([]byte(e.want(200, "PUT", "/api/executable-tools/hint_tool/hint", clearBody)), &cleared); err != nil {
+		t.Fatal(err)
+	}
+	if cleared.Tool.Hint != "" || e.executableRegistry().Tools[0].Hint != "" {
+		t.Fatalf("expected cleared hint, got %q", cleared.Tool.Hint)
+	}
+}

@@ -61,6 +61,7 @@ func (s *Server) registerProfileRoutes(api *http.ServeMux) {
 	api.HandleFunc("PUT /api/executable-tools", s.handlePutExecutableTools)
 	api.HandleFunc("POST /api/executable-tools/help", s.handleExecutableHelp)
 	api.HandleFunc("POST /api/executable-tools/refresh", s.handleRefreshExecutableTool)
+	api.HandleFunc("PUT /api/executable-tools/{name}/hint", s.handleSetExecutableHint)
 	api.HandleFunc("GET /api/profiles", s.handleListProfiles)
 	api.HandleFunc("POST /api/profiles", s.handleCreateProfile)
 	api.HandleFunc("PUT /api/profiles/{name}", s.handleUpdateProfile)
