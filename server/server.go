@@ -2060,6 +2060,10 @@ type owedTurnEnd struct {
 	// awaiting is the verdict, db.AwaitingUser or db.AwaitingWork, if there
 	// is one.
 	awaiting string
+	// recording is set once the work the conversation was judged to wait on
+	// ended without another turn: that it awaits its user after all is
+	// being recorded, by the one who will announce the turn end.
+	recording bool
 	// heldForWork is set once the turn end waited on delegated work.
 	heldForWork bool
 	// waited is set once the turn end, its verdict in, waited on delegated
@@ -2101,11 +2105,13 @@ func (s *Server) publishConversationState(state ConversationState) {
 // announcement is owed until it answers. If it says yes, the turn end is
 // announced, whatever else is running. If it says no, the conversation
 // expects to carry on by itself: its turn end is announced only if delegated
-// work it waited on ends without starting another turn (see settleTurnEnds).
+// work it waited on ends without starting another turn (see settleTurnEnds),
+// and then that it awaits its user after all is recorded too.
 // With no verdict, an idle conversation is announced: one that delegated work
 // will wake owes the announcement until it goes idle, since a later turn may
 // be the one worth announcing. What is owed is forgotten if the server
-// restarts.
+// restarts. A conversation whose turn ends nobody is told of (see
+// announcesTurnEnds) is followed all the same, for that record.
 func (s *Server) announceTurnEnd(conversationID, model string) *notifications.Event {
 	ctx := context.Background()
 	conv, err := s.db.GetConversationByID(ctx, conversationID)
@@ -2118,9 +2124,6 @@ func (s *Server) announceTurnEnd(conversationID, model string) *notifications.Ev
 		if conv.ParentConversationID != nil {
 			go s.settleTurnEnds(*conv.ParentConversationID)
 		}
-		return nil
-	}
-	if !s.announcesTurnEnds(conv) {
 		return nil
 	}
 	// An idle compaction is the server's turn, not the user's.
@@ -2224,8 +2227,8 @@ func (s *Server) takeOwedTurnEnd(ctx context.Context, conversationID string) *no
 		s.logger.Error("Failed to load conversation for end-of-turn notification", "conversationID", conversationID, "error", err)
 		return nil
 	}
-	if err != nil || !s.announcesTurnEnds(conv) {
-		s.dropOwedTurnEnd(conversationID, owed) // deleted or opted out since
+	if err != nil {
+		s.dropOwedTurnEnd(conversationID, owed) // deleted since
 		return nil
 	}
 	// In willWorkAgain's order.
@@ -2245,8 +2248,10 @@ func (s *Server) takeOwedTurnEnd(ctx context.Context, conversationID string) *no
 		return nil
 	}
 	awaiting := owed.awaiting
-	var send, drop bool
+	var send, drop, superseded bool
 	switch {
+	case owed.recording:
+		// Whoever records it announces it, once the record is in.
 	case owed.judging:
 		// Work that ends before the verdict comes was still waited on.
 		owed.heldForWork = owed.heldForWork || delegated
@@ -2265,6 +2270,12 @@ func (s *Server) takeOwedTurnEnd(ctx context.Context, conversationID string) *no
 		send = true
 		// Work that ended before the verdict came counts as waited on.
 		owed.waited = owed.waited || owed.heldForWork
+		if awaiting == db.AwaitingWork {
+			// The work is over and nothing came of it: the conversation
+			// awaits its user after all.
+			owed.recording, superseded = true, true
+			awaiting = db.AwaitingUser
+		}
 	}
 	if drop {
 		delete(s.owedTurnEnds, conversationID)
@@ -2276,7 +2287,53 @@ func (s *Server) takeOwedTurnEnd(ctx context.Context, conversationID string) *no
 	if !send {
 		return nil
 	}
+	if superseded {
+		// Before the announcement, so those it brings find the conversation
+		// awaiting them. If the record fails, they are brought all the same:
+		// better a list that lags than a user not told.
+		s.logger.Info("The work the conversation waited on ended without another turn: it awaits its user", "conversationID", conversationID)
+		s.recordTurnEnd(ctx, conversationID, db.TurnEnd{SequenceID: owed.endSeq, Awaiting: awaiting})
+		// The write took a while: the conversation may have been archived.
+		if conv, err = s.db.GetConversationByID(ctx, conversationID); err != nil {
+			if !errors.Is(err, sql.ErrNoRows) {
+				s.logger.Error("Failed to load conversation for end-of-turn notification", "conversationID", conversationID, "error", err)
+			}
+			s.dropOwedTurnEnd(conversationID, owed)
+			return nil
+		}
+	}
+	if !s.announcesTurnEnds(conv) {
+		// What the conversation awaits is on record; nobody is told.
+		s.dropOwedTurnEnd(conversationID, owed)
+		return nil
+	}
 	return s.sendTurnEnd(ctx, conv, owed, awaiting)
+}
+
+// recordTurnEnd records and publishes turnEnd.
+func (s *Server) recordTurnEnd(ctx context.Context, conversationID string, turnEnd db.TurnEnd) {
+	marker, err := s.db.RecordTurnEnd(ctx, conversationID, turnEnd)
+	if err != nil {
+		s.logger.Error("Failed to record turn end", "conversationID", conversationID, "error", err)
+		return
+	}
+	data := StreamResponse{ConversationID: conversationID, Messages: toAPIMessages([]generated.Message{*marker})}
+	if conv, err := s.db.GetConversationByID(ctx, conversationID); err == nil {
+		data.Conversation = conv
+	}
+	// Not notifySubscribers, which publishes nothing for a conversation
+	// whose manager went idle, as it may have while the work ran. Whoever
+	// has the conversation open needs the row all the same, to have seen
+	// the conversation through the sequence id its announcement names.
+	s.mu.Lock()
+	manager, pub := s.activeConversations[conversationID], s.streamPub
+	s.mu.Unlock()
+	switch {
+	case manager != nil:
+		manager.publishStream(marker.SequenceID, data)
+	case pub != nil:
+		pub.Broadcast(data)
+	}
 }
 
 // dropOwedTurnEnd forgets owed, if it is still owed.

@@ -2272,6 +2272,13 @@ func TestConversationAwaiting(t *testing.T) {
 	check("late verdict", "")
 	judge(second, AwaitingWork)
 	check("next turn judged", AwaitingWork)
+	// A turn end's latest record is the one that holds.
+	if _, err := database.RecordTurnEnd(ctx, id, TurnEnd{SequenceID: second, Awaiting: AwaitingUser}); err != nil {
+		t.Fatal(err)
+	}
+	check("superseded", AwaitingUser)
+	judge(first, AwaitingWork)
+	check("superseded, late verdict on an earlier turn", AwaitingUser)
 
 	// A turn that ends in an error, or that never ends, has no verdict.
 	add(CreateMessageParams{Type: MessageTypeUser, MarkAgentStart: true})

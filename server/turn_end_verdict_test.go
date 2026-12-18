@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,25 +21,33 @@ import (
 
 // A turn end is announced when the model's verdict says the conversation
 // awaits its user, or when, with no such verdict, work it waited on ends
-// without starting another turn.
+// without starting another turn. A conversation announced after work it was
+// judged to wait on awaits its user from then on, by the record too, which
+// is made and streamed whether or not anybody is told or the conversation is
+// loaded (none is, here).
 func TestTurnEndAnnouncedByVerdict(t *testing.T) {
 	t.Parallel()
 	yes, no := db.AwaitingUser, db.AwaitingWork
-	const endSeq = 7
 	cases := []struct {
 		name    string
+		quiet   bool   // its turn ends are not announced
 		job     bool   // a background job runs when the turn ends
 		early   bool   // and is over before the verdict is in
 		verdict string // "" for none
 		// The announcements so far: once the verdict is in, and once the
 		// job, if any, is over.
 		judged, idle int
+		// What the conversation awaits in the end, and by how many records.
+		awaits  string
+		records int
 	}{
-		{name: "awaits the user", verdict: yes, judged: 1, idle: 1},
-		{name: "awaits the user while a job runs", job: true, verdict: yes, judged: 1, idle: 1},
-		{name: "waits on a job", job: true, verdict: no, judged: 0, idle: 1},
-		{name: "waited on a job, over before the verdict", job: true, early: true, verdict: no, judged: 1, idle: 1},
-		{name: "waits on work of its own", verdict: no, judged: 0, idle: 0},
+		{name: "awaits the user", verdict: yes, judged: 1, idle: 1, awaits: yes, records: 1},
+		{name: "awaits the user while a job runs", job: true, verdict: yes, judged: 1, idle: 1, awaits: yes, records: 1},
+		{name: "waits on a job", job: true, verdict: no, judged: 0, idle: 1, awaits: yes, records: 2},
+		{name: "waited on a job, over before the verdict", job: true, early: true, verdict: no, judged: 1, idle: 1, awaits: yes, records: 2},
+		{name: "waits on work of its own", verdict: no, judged: 0, idle: 0, awaits: no, records: 1},
+		{name: "waits on a job, quietly", quiet: true, job: true, verdict: no, judged: 0, idle: 0, awaits: yes, records: 2},
+		{name: "awaits the user, quietly", quiet: true, verdict: yes, judged: 0, idle: 0, awaits: yes, records: 1},
 		{name: "no verdict", judged: 1, idle: 1},
 		{name: "no verdict while a job runs", job: true, judged: 0, idle: 1},
 	}
@@ -47,11 +56,29 @@ func TestTurnEndAnnouncedByVerdict(t *testing.T) {
 			t.Parallel()
 			s, database, _ := newTestServer(t)
 			ch := recordTurnEnds(t, s)
-			conv, err := database.CreateConversation(t.Context(), nil, true, nil, nil, db.ConversationOptions{})
+			conv, err := database.CreateConversation(t.Context(), nil, true, nil, nil, db.ConversationOptions{DisableNotifications: tc.quiet})
 			if err != nil {
 				t.Fatal(err)
 			}
 			id := conv.ConversationID
+			var endSeq int64
+			for _, typ := range []db.MessageType{db.MessageTypeUser, db.MessageTypeAgent} {
+				m, err := database.CreateMessage(t.Context(), db.CreateMessageParams{ConversationID: id, Type: typ})
+				if err != nil {
+					t.Fatal(err)
+				}
+				endSeq = m.SequenceID
+			}
+			awaits := func(when, want string) {
+				t.Helper()
+				got, err := database.Awaiting(t.Context(), id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got != want {
+					t.Fatalf("%s, it awaits %q, want %q", when, got, want)
+				}
+			}
 			if tc.job {
 				if err := s.recordBackgroundJob(t.Context(), claudetool.BackgroundJob{ID: "job1", ConversationID: id}); err != nil {
 					t.Fatal(err)
@@ -84,9 +111,17 @@ func TestTurnEndAnnouncedByVerdict(t *testing.T) {
 					t.Fatalf("announced %d times before the verdict, the job over", n)
 				}
 			}
+			if tc.verdict != "" {
+				if _, err := database.RecordTurnEndReply(t.Context(), id, endSeq, db.TurnEndReply{Awaiting: tc.verdict}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			s.turnEndJudged(id, endSeq, tc.verdict)
 			if n := ch.count(); n != tc.judged {
 				t.Fatalf("announced %d times after the verdict, want %d", n, tc.judged)
+			}
+			if tc.judged == 0 {
+				awaits("unannounced", tc.verdict)
 			}
 			if tc.job && !tc.early {
 				endJob()
@@ -95,7 +130,97 @@ func TestTurnEndAnnouncedByVerdict(t *testing.T) {
 			if n := ch.count(); n != tc.idle {
 				t.Fatalf("announced %d times once idle, want %d", n, tc.idle)
 			}
+			awaits("once idle", tc.awaits)
+			msgs, err := database.ListMessages(t.Context(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			records := 0
+			for _, m := range msgs {
+				if m.TurnEnd != nil {
+					records++
+				}
+			}
+			if records != tc.records {
+				t.Fatalf("%d turn end records, want %d", records, tc.records)
+			}
+			// The verdict's record was made here, behind the server's back.
+			var streamed []db.TurnEnd
+			if tc.records == 2 {
+				streamed = []db.TurnEnd{{SequenceID: endSeq, Awaiting: yes}}
+			}
+			if !slices.Equal(ch.turnEnds, streamed) {
+				t.Fatalf("streamed turn end records %+v, want %+v", ch.turnEnds, streamed)
+			}
+			s.mu.Lock()
+			owed := s.owedTurnEnds[id]
+			s.mu.Unlock()
+			if owed != nil {
+				t.Fatalf("still owed: %+v", owed)
+			}
 		})
+	}
+}
+
+// While a turn end is being recorded as awaiting its user after all, nobody
+// else announces it: the announcement would find the conversation still
+// recorded as waiting on its work.
+func TestTurnEndAnnouncedAfterItsRecord(t *testing.T) {
+	t.Parallel()
+	s, database, _ := newTestServer(t)
+	ch := recordTurnEnds(t, s)
+	conv, err := database.CreateConversation(t.Context(), nil, true, nil, nil, db.ConversationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := conv.ConversationID
+	owed := &owedTurnEnd{model: "predictable", endSeq: 2, awaiting: db.AwaitingWork, heldForWork: true, recording: true}
+	s.mu.Lock()
+	s.owedTurnEnds[id] = owed
+	s.mu.Unlock()
+	s.settleTurnEnds(id)
+	if n := ch.count(); n != 0 {
+		t.Fatalf("announced %d times ahead of the record", n)
+	}
+	s.mu.Lock()
+	stillOwed := s.owedTurnEnds[id] == owed
+	s.mu.Unlock()
+	if !stillOwed {
+		t.Fatal("the turn end is no longer owed to the one recording it")
+	}
+}
+
+// A deleted conversation's turn end is owed no longer: its jobs went with it,
+// so nothing would come to settle it.
+func TestTurnEndNotOwedOnceDeleted(t *testing.T) {
+	t.Parallel()
+	s, database, _ := newTestServer(t)
+	conv, err := database.CreateConversation(t.Context(), nil, true, nil, nil, db.ConversationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := conv.ConversationID
+	if err := s.recordBackgroundJob(t.Context(), claudetool.BackgroundJob{ID: "job1", ConversationID: id}); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.judgingTurnEnds[id] = 2
+	s.mu.Unlock()
+	s.publishConversationState(ConversationState{ConversationID: id, Model: "predictable"})
+	s.mu.Lock()
+	owed := s.owedTurnEnds[id]
+	s.mu.Unlock()
+	if owed == nil {
+		t.Fatal("the turn end is not owed")
+	}
+	if err := s.deleteConversation(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	owed, judging := s.owedTurnEnds[id], s.judgingTurnEnds[id]
+	s.mu.Unlock()
+	if owed != nil || judging != 0 {
+		t.Fatalf("after deletion, owed %+v, judging %d", owed, judging)
 	}
 }
 

@@ -130,7 +130,7 @@ Unless noted, results exclude **archived** conversations.
 | `subagent_count` | number of subagent conversations whose `parent_conversation_id` matches this row |
 | `running_background_jobs` | number of this conversation's background jobs still running |
 | `subagents_working` | number of subagents, at any depth, that are working or have a running background job, counted in the same read as the row's `working`. Lets clients listing only top-level rows show a conversation busy while its own turn has ended; the patch stream updates it as subagents start and stop. Absent from older servers |
-| `awaiting` | What the conversation waits on, by the model's verdict on its latest turn end: `"user"` (the agent is done, or needs them) or `"work"` of its own (a subagent, a job, a wakeup it scheduled). `""` means there is no verdict: the conversation is working, the verdict hasn't come yet (usually a second or so after the turn ends), or there won't be one (the turn ended in an error, the model wasn't asked or gave no answer). Without a verdict, don't wait for one: judge by `working`, `subagents_working` and `running_background_jobs`, and the patch stream replaces the value if a verdict comes. Treat a value you don't know, or a missing field (older servers), as `""` |
+| `awaiting` | What the conversation waits on, by the model's verdict on its latest turn end: `"user"` (the agent is done, or needs them) or `"work"` of its own (a subagent, a job, a wakeup it scheduled). `"work"` becomes `"user"` once the subagents and jobs it waited on have all ended without starting another turn. `""` means there is no verdict: the conversation is working, the verdict hasn't come yet (usually a second or so after the turn ends), or there won't be one (the turn ended in an error, the model wasn't asked or gave no answer). Without a verdict, don't wait for one: judge by `working`, `subagents_working` and `running_background_jobs`, and the patch stream replaces the value if a verdict comes. Treat a value you don't know, or a missing field (older servers), as `""` |
 | `preview`, `preview_updated_at` | the start (300 chars) of the agent's latest reply to the user, and that message's time (RFC 3339): the last text block, or the trimmed `text` of a `message_user` (except an `html` one), `send_to_thread` or `send_to_channel` call, in the newest agent message with one; with `message_user` on, text blocks don't count. Empty until there is one |
 | `last_attention_at` | Server timestamp for the latest qualifying reply, error or directed notice, in Unix milliseconds. Absent until one arrives. |
 
@@ -183,8 +183,9 @@ These timestamps are private to the requesting identity.
 A top-level turn end is announced once the conversation waits on its user.
 If the model's verdict (the row's `awaiting`) is `"user"`, that is when the
 verdict comes, unless a queued message is about to start another turn. If it
-is `"work"`, the turn end is announced only if a subagent or background job
-the conversation waited on ends without starting another turn. With no
+is `"work"`, the turn end is announced only once the subagents and background
+jobs the conversation waited on have all ended without starting another turn;
+`awaiting` is then `"user"`. With no
 verdict within 10 seconds, it is announced once no subagent or background
 job is running.
 
@@ -222,8 +223,10 @@ turn's last messages).
   are removed before serving. A `slug` row may have `turn_end`,
   `{"sequence_id": N, "awaiting": "user"}`: the model's verdict on what the
   conversation waited on (`"user"` or `"work"`) when the turn ended with
-  message N. It is recorded after that message and never changes; the list
-  row's `awaiting` is the latest turn end's, while it holds. `max_sequence_id`
+  message N. It is recorded after that message and never changes. A later
+  row for the same N supersedes it: the server adds one, with `"user"`, when
+  the work the conversation waited on ends without starting another turn. The
+  list row's `awaiting` is the latest turn end's, while it holds. `max_sequence_id`
   is the highest returned `sequence_id`; `context_window_size` is the newest
   context usage among the returned messages. Query params
   (`last_sequence_id` excludes the other two, else `400`):

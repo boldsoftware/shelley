@@ -578,8 +578,9 @@ type EndOfTurnHookInput struct {
 	VMName          string `json:"vm_name,omitempty"`
 	FinalResponse   string `json:"final_response,omitempty"`
 
-	// Awaiting is the model's verdict, if it gave one, on what the
-	// conversation now waits on: db.AwaitingUser or db.AwaitingWork.
+	// Awaiting is db.AwaitingUser if the conversation is known to await
+	// its user: the model said so, or the work it was said to wait on is
+	// over. It is empty if the model gave no verdict.
 	Awaiting string `json:"awaiting,omitempty"`
 }
 

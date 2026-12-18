@@ -25,6 +25,8 @@ type turnEndRecorder struct {
 	server *Server
 	next   func() (StreamResponse, bool)
 	events []notifications.Event
+	// turnEnds are the turn end records streamed so far.
+	turnEnds []db.TurnEnd
 }
 
 func recordTurnEnds(t *testing.T, server *Server) *turnEndRecorder {
@@ -47,6 +49,11 @@ func (r *turnEndRecorder) count() int {
 		}
 		if response.NotificationEvent != nil {
 			r.events = append(r.events, *response.NotificationEvent)
+		}
+		for _, m := range response.Messages {
+			if m.TurnEnd != nil {
+				r.turnEnds = append(r.turnEnds, *m.TurnEnd)
+			}
 		}
 	}
 }

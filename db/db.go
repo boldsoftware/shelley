@@ -2204,7 +2204,8 @@ func createMarkerTx(ctx context.Context, q *generated.Queries, conversationID st
 
 // TurnEnd is what was learned about a turn after it ended. It is recorded
 // as the turn_end of a marker row appended after the turn, never by editing
-// the turn's own rows.
+// the turn's own rows. What is learned later is recorded again: the latest
+// TurnEnd of a turn is the one that holds.
 type TurnEnd struct {
 	// SequenceID is the sequence id of the message that ended the turn.
 	SequenceID int64 `json:"sequence_id"`
@@ -2278,8 +2279,8 @@ func (db *DB) RecordTurnEndReply(ctx context.Context, conversationID string, seq
 	return &message, nil
 }
 
-// RecordTurnEnd appends a marker carrying turnEnd alone, for a turn nobody
-// asked the model about. Returns the marker, which the caller must publish.
+// RecordTurnEnd appends a marker carrying turnEnd alone, for what the model
+// was not asked. Returns the marker, which the caller must publish.
 func (db *DB) RecordTurnEnd(ctx context.Context, conversationID string, turnEnd TurnEnd) (*generated.Message, error) {
 	turnEndJSON, err := marshalJSON(turnEnd)
 	if err != nil {

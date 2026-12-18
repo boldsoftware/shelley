@@ -215,6 +215,9 @@ func (s *Server) stopDeletedConversationManagers(ids []string) {
 			managers = append(managers, manager)
 		}
 		delete(s.activeConversations, id)
+		// Nothing is left to settle its turn end.
+		delete(s.owedTurnEnds, id)
+		delete(s.judgingTurnEnds, id)
 	}
 	s.mu.Unlock()
 	for _, manager := range managers {
