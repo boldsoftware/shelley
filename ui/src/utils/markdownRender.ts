@@ -93,6 +93,9 @@ function buildMarked(messageId?: string, localhostLinks?: LocalhostLinkOptions):
         // data: kept as-is; remote/invalid left untouched and dropped by sanitize.
         return;
       }
+      // "tab" asks for a page tab (see pageTabs.ts); it is not a title, and
+      // as a tooltip it would hide the link's URL.
+      if (token.type === "link" && token.title === "tab") token.title = null;
       if (token.type === "link" && token.href === ":?") return;
       const path = token.type === "link" ? linkedFilePath(token.href) : undefined;
       if (token.type === "link" && path !== undefined) {

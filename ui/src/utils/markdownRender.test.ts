@@ -99,6 +99,16 @@ assert(
   "raw script tags are stripped by sanitization",
 );
 
+// ---- A page-tab link's "tab" is a request, not a tooltip ----
+
+{
+  const a = JSDOM.fragment(
+    renderMarkdownToSafeHTML('[Draft](https://hub.exe.dev/d/1 "tab")'),
+  ).querySelector("a");
+  assert(a?.getAttribute("href") === "https://hub.exe.dev/d/1", "tab link keeps its href");
+  assert(!a?.hasAttribute("title"), 'tab link has no "tab" tooltip');
+}
+
 // ---- Cited text ending at a closing code fence, without a newline ----
 
 {
