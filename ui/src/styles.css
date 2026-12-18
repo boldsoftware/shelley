@@ -71,6 +71,7 @@ body {
   --image-max-height: 70svh;
   --primary: #2563eb;
   --primary-dark: #1d4ed8;
+  --red-600: #dc2626;
   --bg-base: #ffffff;
   --bg-secondary: #f9fafb;
   --bg-tertiary: #f3f4f6;
@@ -751,7 +752,7 @@ body {
 .drawer-search-shell {
   border: 1px solid var(--border);
   border-radius: 0.5rem;
-  background: var(--bg);
+  background: var(--bg-base);
   transition: border-color 120ms ease;
 }
 
@@ -784,7 +785,7 @@ body {
   min-height: 2.1rem;
   padding: 0.42rem 0.4rem 0.32rem;
   overflow-x: clip;
-  color: var(--text);
+  color: var(--text-primary);
   font-size: var(--font-size-14);
   line-height: 1.58;
   overflow-wrap: normal;
@@ -895,8 +896,8 @@ body {
 .conversation-query-token-prefix {
   flex: 0 0 auto;
   padding: 0.07rem 0.22rem 0.07rem 0.3rem;
-  background: color-mix(in srgb, var(--query-token) 16%, var(--bg));
-  color: color-mix(in srgb, var(--query-token) 78%, var(--text));
+  background: color-mix(in srgb, var(--query-token) 16%, var(--bg-base));
+  color: color-mix(in srgb, var(--query-token) 78%, var(--text-primary));
   white-space: nowrap;
 }
 
@@ -904,7 +905,7 @@ body {
   min-width: 0;
   overflow: hidden;
   padding: 0.07rem 0.22rem;
-  background: color-mix(in srgb, var(--query-token) 7%, var(--bg));
+  background: color-mix(in srgb, var(--query-token) 7%, var(--bg-base));
   text-overflow: ellipsis;
   white-space: nowrap;
   word-break: keep-all;
@@ -916,7 +917,7 @@ body {
   padding: 0;
   border: 0;
   border-left: 1px solid color-mix(in srgb, var(--query-token) 18%, var(--border));
-  background: color-mix(in srgb, var(--query-token) 10%, var(--bg));
+  background: color-mix(in srgb, var(--query-token) 10%, var(--bg-base));
   color: color-mix(in srgb, var(--query-token) 64%, var(--text-secondary));
   cursor: pointer;
   font: inherit;
@@ -928,8 +929,8 @@ body {
 }
 
 .conversation-query-token-delete:hover {
-  background: color-mix(in srgb, var(--query-token) 20%, var(--bg));
-  color: var(--text);
+  background: color-mix(in srgb, var(--query-token) 20%, var(--bg-base));
+  color: var(--text-primary);
 }
 
 .drawer-search-clear {
@@ -945,7 +946,7 @@ body {
 }
 
 .drawer-search-clear:hover {
-  color: var(--text);
+  color: var(--text-primary);
 }
 
 .drawer-filter-actions {
@@ -2250,16 +2251,10 @@ a.error-retry-button {
   margin: 0.5rem 0;
 }
 
-.tool-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
-}
-
 .tool-name {
-  font-weight: 500;
-  color: var(--blue-text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-14);
+  color: var(--text-primary);
 }
 
 .tool-input {
@@ -2397,6 +2392,9 @@ a.error-retry-button {
   border-radius: 0.5rem;
   padding: 0.75rem;
   margin: 0.5rem 0;
+  font-size: var(--font-size-12);
+  color: var(--text-secondary);
+  flex-shrink: 0;
 }
 
 .tool-running-header {
@@ -2458,6 +2456,18 @@ a.error-retry-button {
 }
 
 /* Tool Component (shared styles for all tools) */
+.messages-chunk
+  > :is(
+    .tool,
+    .tool-card-mount-placeholder,
+    .screenshot-tool,
+    .screencast-tool,
+    .bash-tool,
+    .patch-tool
+  ) {
+  margin-block: 0.125rem;
+}
+
 .tool,
 .message-conversation {
   background: var(--gray-100);
@@ -2474,6 +2484,7 @@ a.error-retry-button {
 .tool-header {
   display: flex;
   align-items: center;
+  gap: 0.5rem;
   justify-content: space-between;
   padding: 0.75rem 1rem;
   margin-bottom: 0;
@@ -2551,14 +2562,6 @@ a.error-retry-button {
   border: 1px solid var(--border);
   border-radius: 0.25rem;
   background: var(--bg-base);
-}
-
-.tool-running {
-  font-size: var(--font-size-12);
-  color: var(--text-secondary);
-  font-style: italic;
-  flex-shrink: 0;
-  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
 .tool-success {
@@ -2739,7 +2742,10 @@ a.error-retry-button {
   color: var(--text-primary);
 }
 
-.tool-details {
+.tool-details,
+.bash-tool-details,
+.patch-tool-details,
+.screenshot-tool-details {
   padding: 0 1rem 0.75rem 1rem;
   display: flex;
   flex-direction: column;
@@ -2917,13 +2923,6 @@ a.error-retry-button {
   color: var(--text-primary);
 }
 
-.bash-tool-details {
-  padding: 0 1rem 0.75rem 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
 .bash-tool-section {
   display: flex;
   flex-direction: column;
@@ -2964,7 +2963,7 @@ a.error-retry-button {
 .bash-tool-streaming {
   max-height: 300px;
   overflow-y: auto;
-  border-color: var(--accent-primary);
+  border-color: var(--blue-border);
   background: var(--bg-base);
 }
 
@@ -2975,11 +2974,11 @@ a.error-retry-button {
 
 .bash-tool-preview-code {
   font-family: var(--font-mono);
-  font-size: 0.8rem;
+  font-size: var(--font-size-13);
   line-height: 1.4;
   color: var(--text-secondary);
   background: var(--bg-base);
-  border: 1px solid var(--accent-primary);
+  border: 1px solid var(--blue-border);
   border-radius: 0.25rem;
   padding: 0.5rem 0.75rem;
   margin: 0;
@@ -2994,7 +2993,7 @@ a.error-retry-button {
   border: none;
   cursor: pointer;
   font-size: var(--font-size-12);
-  color: var(--accent-primary);
+  color: var(--blue-text);
   padding: 0.25rem 0 0;
   font-family: var(--font-mono);
 }
@@ -3006,7 +3005,7 @@ a.error-retry-button {
 /* Streaming cursor animation */
 .streaming-cursor {
   animation: blink 1s step-end infinite;
-  color: var(--accent-primary);
+  color: var(--blue-text);
 }
 
 @keyframes blink {
@@ -3133,13 +3132,6 @@ a.error-retry-button {
 
 .dark .patch-tool-icon-btn:hover {
   background: var(--gray-600);
-}
-
-.patch-tool-details {
-  padding: 0 1rem 0.75rem 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
 }
 
 .patch-tool-section {
@@ -3414,13 +3406,6 @@ diffs-container {
 
 .screenshot-tool-toggle:hover {
   color: var(--text-primary);
-}
-
-.screenshot-tool-details {
-  padding: 0 1rem 0.75rem 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
 }
 
 .screenshot-tool-section {
@@ -5154,6 +5139,10 @@ body:has(> .modal-overlay.modal-open)::before {
   max-width: 64rem;
 }
 
+.modal.modal-xwide:has(.exec-registry) {
+  max-width: 42rem;
+}
+
 .modal-header {
   display: flex;
   align-items: center;
@@ -5382,7 +5371,7 @@ select:disabled {
   background: var(--warning-bg);
   border-top: 1px solid var(--warning-border);
   color: var(--warning-text);
-  font-size: 0.8rem;
+  font-size: var(--font-size-12);
 }
 
 .resource-notice-critical {
@@ -5404,7 +5393,7 @@ select:disabled {
   border: 1px solid var(--warning-border);
   border-radius: 50%;
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: var(--font-size-12);
   font-weight: 700;
 }
 
@@ -5441,7 +5430,7 @@ select:disabled {
   margin-left: auto;
   flex: none;
   color: inherit;
-  font-size: 0.8rem;
+  font-size: var(--font-size-12);
   font-weight: 600;
   text-decoration: underline;
 }
@@ -5461,47 +5450,29 @@ select:disabled {
 .resource-notice-dismiss {
   margin-left: auto;
   color: var(--warning-text);
-  font-size: 1.1rem;
+  font-size: 1rem;
   line-height: 1;
 }
 
 @media (max-width: 767px) {
   .hook-health-notice {
-    display: grid;
-    grid-template-columns: 1.125rem minmax(0, 1fr) 1.75rem;
-    align-items: start;
-    gap: 0.25rem 0.5rem;
-  }
-
-  .hook-health-notice .resource-notice-icon {
-    grid-column: 1;
-    grid-row: 1;
-    margin-top: 0.15rem;
+    flex-wrap: wrap;
+    row-gap: 0;
   }
 
   .hook-health-notice .resource-notice-text {
-    grid-column: 2;
-    grid-row: 1;
+    flex: 1 1 12rem;
     flex-direction: column;
     align-items: flex-start;
     gap: 0.125rem;
   }
 
   .hook-health-notice .resource-notice-link {
-    grid-column: 2;
-    grid-row: 2;
     margin-left: 0;
-    justify-self: start;
     text-align: left;
     min-height: 1.75rem;
     display: flex;
     align-items: center;
-  }
-
-  .hook-health-notice .resource-notice-dismiss {
-    grid-column: 3;
-    grid-row: 1;
-    margin-left: 0;
   }
 }
 
@@ -7328,7 +7299,7 @@ svg {
 }
 
 .directory-picker-create-btn:hover:not(:disabled) {
-  background: var(--primary-hover);
+  background: var(--primary-dark);
 }
 
 .directory-picker-create-btn:disabled {
@@ -10583,6 +10554,13 @@ svg {
   flex-shrink: 0;
 }
 
+@media (max-width: 767px) {
+  .command-palette-shortcut,
+  .command-palette-item-shortcut {
+    display: none;
+  }
+}
+
 .command-palette-spinner {
   width: 16px;
   height: 16px;
@@ -10681,6 +10659,7 @@ svg {
 
 /* Right-aligned keyboard hint on menu action rows (overflow menu, send menu). */
 .overflow-menu-shortcut {
+  font-size: var(--font-size-12);
   flex-shrink: 0;
   margin-left: auto;
   padding-left: 1rem;
@@ -11470,7 +11449,8 @@ svg {
   border: 1px solid var(--success-border);
   border-radius: 0.375rem;
   font-size: var(--font-size-14);
-  color: var(--success-text);
+  color: var(--success, #22c55e);
+  margin-bottom: 0.5rem;
 }
 
 .version-changelog {
@@ -11712,12 +11692,6 @@ svg {
   color: var(--text-secondary);
   font-size: 0.813rem;
   margin-top: 0.25rem;
-}
-
-.version-success {
-  color: var(--success, #22c55e);
-  font-size: var(--font-size-14);
-  margin-bottom: 0.5rem;
 }
 
 @media (max-width: 600px) {
@@ -12993,7 +12967,7 @@ kbd {
 }
 
 .system-prompt-tool-name {
-  color: var(--text-accent);
+  color: var(--blue-text);
 }
 
 .system-prompt-card-preview {
@@ -13119,7 +13093,7 @@ kbd {
 
 .system-prompt-tool-param-required {
   margin-left: 0.15rem;
-  color: var(--text-accent);
+  color: var(--blue-text);
   font-weight: 700;
 }
 
@@ -15388,7 +15362,8 @@ kbd {
   margin-top: 0.25rem;
 }
 
-.drawer-footer-button {
+.drawer-footer .drawer-footer-button {
+  font-size: var(--font-size-14);
   width: 100%;
   display: flex;
   align-items: center;
@@ -15426,7 +15401,7 @@ kbd {
 
 /* Git Graph Viewer */
 .git-graph-container {
-  font-size: 0.82rem;
+  font-size: var(--font-size-14);
   position: relative;
   /* Scroll selected commits within the list, not past the header. */
   overflow: clip;
@@ -16364,7 +16339,7 @@ kbd {
   flex: none;
   color: var(--text-secondary);
   font-family: var(--font-sans, system-ui);
-  font-size: var(--font-size-11);
+  font-size: var(--font-size-12);
   font-weight: 400;
 }
 .git-graph-checkout:focus-visible {
@@ -17202,8 +17177,8 @@ kbd {
 .feature-flag-row {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.75rem 0;
+  gap: 0.25rem;
+  padding: 1rem 0;
   border-bottom: 1px solid var(--border);
 }
 .feature-flag-row:last-child {
@@ -17216,7 +17191,7 @@ kbd {
 }
 .feature-flag-name {
   font-weight: 600;
-  font-size: 0.95rem;
+  font-size: var(--font-size-14);
 }
 .feature-flag-badge {
   font-size: 0.7rem;
@@ -17252,7 +17227,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: 1rem;
-  font-size: 0.8rem;
+  font-size: var(--font-size-12);
   color: var(--text-secondary);
 }
 .feature-flag-meta code {
@@ -18423,7 +18398,7 @@ kbd {
 }
 
 .reasoning-map-arrow {
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .reasoning-map-input {

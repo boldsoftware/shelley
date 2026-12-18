@@ -57,9 +57,9 @@ const legacyFontSizes = new Set([
   "16px",
   "inherit",
 ]);
-const expectedLegacyFontSizeDeclarations = 154;
-const expectedDuplicateRuleGroups = 170;
-const expectedExcessDuplicateRules = 470;
+const expectedLegacyFontSizeDeclarations = 147;
+const expectedDuplicateRuleGroups = 168;
+const expectedExcessDuplicateRules = 469;
 const legacyFontShorthands = new Set([
   "13px/1.55 ui-monospace,\n    SFMono-Regular,\n    Menlo,\n    Consolas,\n    monospace",
 ]);

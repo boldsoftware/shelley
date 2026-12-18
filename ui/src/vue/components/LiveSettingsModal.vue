@@ -133,12 +133,12 @@ async function save() {
 }
 .live-settings-slider-heading {
   align-items: center;
-  font-size: var(--font-size-13);
+  font-size: var(--font-size-14);
 }
 .live-settings-slider-heading output,
 .live-settings-slider-ticks {
   color: var(--text-secondary);
-  font-size: var(--font-size-11);
+  font-size: var(--font-size-12);
 }
 .live-settings-slider {
   display: block;
