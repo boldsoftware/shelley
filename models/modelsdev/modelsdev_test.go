@@ -209,6 +209,12 @@ func TestLookupGeminiReasoningCapabilities(t *testing.T) {
 			t.Errorf("%s capabilities = %+v, found=%v", model, caps, found)
 		}
 	}
+	// Helium brought back the minimal level.
+	caps, found := LookupGeminiReasoningCapabilities("gemini-helium")
+	want := []llm.ThinkingLevel{llm.ThinkingLevelMinimal, llm.ThinkingLevelLow, llm.ThinkingLevelMedium, llm.ThinkingLevelHigh, llm.ThinkingLevelXHigh}
+	if !found || !caps.Supported || !reflect.DeepEqual(caps.Levels, want) {
+		t.Errorf("gemini-helium capabilities = %+v, found=%v", caps, found)
+	}
 	for _, model := range []string{"gpt-5.6-sol", "custom-unknown"} {
 		if caps, found := LookupGeminiReasoningCapabilities(model); found {
 			t.Errorf("non-Google model %s inherited capabilities: %+v", model, caps)
@@ -417,6 +423,7 @@ func TestLookupReleaseDate(t *testing.T) {
 		{"https://llm.int.exe.xyz/v1/messages", "claude-haiku-5-5", "2026-10-07"},
 		{"https://llm.int.exe.xyz/v1/messages", "claude-fable-5-2", "2026-11-09"},
 		{"https://llm.int.exe.xyz/v1", "gpt-6.3-astra", "2026-12-11"},
+		{"https://llm.int.exe.xyz/google/v1beta", "gemini-helium", "2026-12-18"},
 		{"https://llm.int.exe.xyz/v1", "gpt-6.2-astra", "2026-11-17"},
 		{"https://llm.int.exe.xyz/v1", "gpt-6.2-sol", "2026-11-17"},
 		{"https://llm.int.exe.xyz/v1", "gpt-6.1-sol", "2026-09-29"},
@@ -594,6 +601,7 @@ func TestLookupOutputLimit(t *testing.T) {
 		{"Gemini exe.dev proxy", "https://gemini.int.exe.xyz/v1beta", "gemini-3-flash-preview", 65536, true},
 		{"Gemini 4 Carbon", "https://generativelanguage.googleapis.com/v1beta", "gemini-4-carbon", 32768, true},
 		{"Gemini 4 Hydrogen", "https://generativelanguage.googleapis.com/v1beta", "gemini-4-hydrogen", 65536, true},
+		{"Gemini Helium", "https://generativelanguage.googleapis.com/v1beta", "gemini-helium", 65536, true},
 		{"Gemini 4 Neon", "https://generativelanguage.googleapis.com/v1beta", "gemini-4-neon", 65536, true},
 		{"OpenRouter Carbon proxy", "https://openrouter.int.exe.xyz/api/v1", "google/gemini-4-carbon", 943718, true},
 		{"OpenRouter Hydrogen proxy", "https://openrouter.int.exe.xyz/api/v1", "google/gemini-4-hydrogen", 943718, true},

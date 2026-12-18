@@ -73,7 +73,7 @@ func TestGemini4InBuiltInCatalog(t *testing.T) {
 			m.APIType != APITypeGemini || m.DefaultBaseURL != DefaultGeminiBaseURL {
 			t.Fatalf("%s = %+v", id, m)
 		}
-		// Gemini 4 holds the flagship slot; 3.x stays selectable further down.
+		// Gemini 4 sits above 3.x, which stays selectable further down.
 		for _, old := range []string{"gemini-3.1-pro", "gemini-3.8-flash"} {
 			if index(old) < 0 || index(id) > index(old) {
 				t.Fatalf("%s at %d, %s at %d", id, index(id), old, index(old))
@@ -83,27 +83,27 @@ func TestGemini4InBuiltInCatalog(t *testing.T) {
 }
 
 func TestGeminiHeliumInBuiltInCatalog(t *testing.T) {
+	m := ByID("gemini-helium")
+	if m == nil {
+		t.Fatal("gemini-helium not in built-in catalog")
+	}
+	if m.Provider != ProviderGemini || m.APIModelName != "gemini-helium" || m.Description != "Gemini Helium" ||
+		m.APIType != APITypeGemini || m.DefaultBaseURL != DefaultGeminiBaseURL {
+		t.Fatalf("gemini-helium = %+v", m)
+	}
+	// Helium takes Hydrogen's flagship slot, behind Neon so that Neon stays
+	// the default for a Gemini-only setup. Hydrogen drops below.
 	index := func(id string) int { return slices.IndexFunc(All(), func(m Model) bool { return m.ID == id }) }
-	for _, tc := range []struct {
-		id      string
-		desc    string
-		apiType APIType
-	}{
-		{id: "gemini-helium", desc: "Gemini Helium", apiType: APITypeGemini},
-		{id: "gemini-helium-interactions", desc: "Gemini Helium (Interactions)", apiType: APITypeGeminiInteractions},
-	} {
-		m := ByID(tc.id)
-		if m == nil {
-			t.Fatalf("%s not in built-in catalog", tc.id)
+	order := []string{"gemini-4-neon", "gemini-helium", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-3.1-pro", "gemini-3.8-flash"}
+	for i := 1; i < len(order); i++ {
+		if index(order[i-1]) < 0 || index(order[i-1]) > index(order[i]) {
+			t.Fatalf("%s at %d, %s at %d", order[i-1], index(order[i-1]), order[i], index(order[i]))
 		}
-		if m.Provider != ProviderGemini || m.APIModelName != "gemini-helium" || m.Description != tc.desc ||
-			m.APIType != tc.apiType || m.DefaultBaseURL != DefaultGeminiBaseURL {
-			t.Fatalf("%s = %+v", tc.id, m)
-		}
-		for _, old := range []string{"gemini-3.1-pro", "gemini-3.8-flash"} {
-			if index(old) < 0 || index(tc.id) > index(old) {
-				t.Fatalf("%s at %d, %s at %d", tc.id, index(tc.id), old, index(old))
-			}
+	}
+	// The Interactions API stays opt-in through custom models.
+	for _, m := range All() {
+		if m.APIType == APITypeGeminiInteractions {
+			t.Errorf("%s uses the Interactions API", m.ID)
 		}
 	}
 }

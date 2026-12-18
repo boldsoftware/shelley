@@ -438,6 +438,79 @@ func TestHandleModelsHighlightsGemini4(t *testing.T) {
 	}
 }
 
+// Helium succeeds Hydrogen (and 3.8 Flash before it): it leads the picker
+// beside Neon and Carbon, takes over background work, and Neon stays the
+// default for a Gemini-only setup.
+func TestHandleModelsLeadsWithGeminiHelium(t *testing.T) {
+	var advertised []modelsources.IntegrationModel
+	for _, native := range []string{"gemini-4-neon", "gemini-helium", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-3.8-flash", "gemini-3.1-pro-preview"} {
+		advertised = append(advertised, modelsources.IntegrationModel{
+			ID: "google/" + native, Provider: "google", NativeID: native, APIs: []string{"gemini_generate_content"},
+		})
+	}
+	for name, source := range map[string]modelsources.Source{
+		"exe.dev integration": modelsources.LLMIntegration(&modelsources.LLMIntegrationConfig{
+			Name: "llm", Host: "llm.int.exe.xyz", URL: "https://llm.int.exe.xyz", Models: advertised,
+		}, ""),
+		"GEMINI_API_KEY": modelsources.Env("", "", "test-key", ""),
+	} {
+		t.Run(name, func(t *testing.T) {
+			built := modelsources.Build(models.All(), []modelsources.Source{source}, &http.Client{}, nil)
+			mgr, err := models.NewManager(&models.Config{Models: built, Logger: slog.Default()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := mgr.GetWorkhorseModelID("gemini-4-neon"); got != "gemini-helium" {
+				t.Errorf("workhorse = %q, want gemini-helium", got)
+			}
+			s := &Server{db: testDB(t), llmManager: mgr, logger: slog.Default()}
+			rec := httptest.NewRecorder()
+			s.handleModels(rec, httptest.NewRequest(http.MethodGet, "/api/models", nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, body = %q", rec.Code, rec.Body.String())
+			}
+			var got []ModelInfo
+			if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			listed := map[string]ModelInfo{}
+			for _, m := range got {
+				listed[m.ID] = m
+				if m.IsDefault && m.ID != "gemini-4-neon" {
+					t.Errorf("default = %s, want gemini-4-neon", m.ID)
+				}
+			}
+			for id, want := range map[string]struct {
+				tier    int
+				upgrade string
+			}{
+				"gemini-4-neon":     {tier: models.Tier1},
+				"gemini-helium":     {tier: models.Tier1},
+				"gemini-4-carbon":   {tier: models.Tier1},
+				"gemini-4-hydrogen": {tier: models.Tier2, upgrade: "gemini-helium"},
+				"gemini-3.8-flash":  {tier: models.Tier2, upgrade: "gemini-helium"},
+				"gemini-3.1-pro":    {tier: models.Tier2, upgrade: "gemini-4-neon"},
+			} {
+				m, ok := listed[id]
+				if !ok {
+					t.Errorf("%s missing from %+v", id, got)
+					continue
+				}
+				var upgrade string
+				if m.Upgrade != nil {
+					upgrade = m.Upgrade.To
+				}
+				if m.Tier != want.tier || upgrade != want.upgrade {
+					t.Errorf("%s tier = %d upgrade = %q, want %d %q", id, m.Tier, upgrade, want.tier, want.upgrade)
+				}
+			}
+			if !listed["gemini-4-neon"].IsDefault {
+				t.Error("gemini-4-neon is not the default")
+			}
+		})
+	}
+}
+
 func TestAssignModelTiersKeepsCustomModelsProminent(t *testing.T) {
 	modelList := []ModelInfo{
 		{ID: "gpt-5.6-sol", Source: "llm.int.exe.xyz", Ready: true},

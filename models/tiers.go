@@ -85,6 +85,9 @@ var shadowPairs = []shadowPair{
 	// Gemini 4 dropped the Pro name: Neon and Carbon succeed 3.1 Pro.
 	{Better: "gemini-4-neon", Worse: "gemini-3.1-pro"},
 	{Better: "gemini-4-carbon", Worse: "gemini-3.1-pro"},
+	// Helium succeeds Hydrogen at Hydrogen's price.
+	{Better: "gemini-helium", Worse: "gemini-4-hydrogen"},
+	{Better: "gemini-helium", Worse: "gemini-3.8-flash"},
 
 	// Arguable / cross-family supersessions. We still encode them so the
 	// default list stays lean; the reasoning is noted inline.

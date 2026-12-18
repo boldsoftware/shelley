@@ -28,6 +28,7 @@ var workhorseFamilies = map[Provider][]workhorseFamily{
 			excludes: []string{"lite", "image", "tts", "live", "omni"},
 		},
 		{contains: "gemini-4-hydrogen"},
+		{contains: "gemini-helium"},
 	},
 	// DeepSeek's Flash line. Matched on "deepseek-v4" minus Pro rather than
 	// "deepseek-v4-flash" because the 4.1 release is "deepseek-v4.1-flash":

@@ -31,8 +31,8 @@ func supportsServerSideWebSearch(key string) bool {
 func maxOutputTokensFor(url, modelName string, configuredMax, fallback int) int {
 	limit, found := modelsdev.LookupOutputLimit(url, modelName)
 	switch modelKeyFor(modelName) {
-	case "gemini-helium", "gemini-4-helium", "gemini-4-argon", "gemini-4-carbon":
-		// The catalog's 32K limit is non-streaming (or Helium is not yet in models.dev); these adapters always stream / support 64K.
+	case "gemini-4-argon", "gemini-4-carbon":
+		// The catalog's 32K limit is non-streaming; these adapters always stream.
 		limit, found = 65536, true
 	}
 	if !found {
@@ -48,7 +48,7 @@ func documentedDefaultReasoningLevel(key string, found, supported bool) string {
 	switch key {
 	case "gemini-4-argon", "gemini-4-carbon", "gemini-3.8-flash", "gemini-3.6-flash":
 		return "medium"
-	case "gemini-helium", "gemini-4-helium", "gemini-4-neon", "gemini-4-hydrogen", "gemini-3-flash-preview":
+	case "gemini-helium", "gemini-4-neon", "gemini-4-hydrogen", "gemini-3-flash-preview":
 		return "high"
 	case "gemini-2.5-flash-lite":
 		return "off"
@@ -65,24 +65,8 @@ type modelThinkingCapabilities struct {
 	budget bool
 }
 
-func geminiThinkingCapabilities(modelName string) (modelsdev.ReasoningCapabilities, bool) {
-	caps, found := modelsdev.LookupGeminiReasoningCapabilities(modelName)
-	if !found {
-		switch modelKeyFor(modelName) {
-		case "gemini-helium", "gemini-4-helium":
-			return modelsdev.ReasoningCapabilities{
-				Supported: true,
-				Levels: []llm.ThinkingLevel{
-					llm.ThinkingLevelMinimal, llm.ThinkingLevelLow, llm.ThinkingLevelMedium, llm.ThinkingLevelHigh, llm.ThinkingLevelXHigh,
-				},
-			}, true
-		}
-	}
-	return caps, found
-}
-
 func (s *Service) thinkingCapabilities() (modelThinkingCapabilities, bool) {
-	caps, found := geminiThinkingCapabilities(s.modelName())
+	caps, found := modelsdev.LookupGeminiReasoningCapabilities(s.modelName())
 	result := modelThinkingCapabilities{ReasoningCapabilities: caps}
 	switch s.modelKey() {
 	case "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite":

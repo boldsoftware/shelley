@@ -338,23 +338,13 @@ func All() []Model {
 			OpenAI: oai.GLM53FlashFireworks,
 		},
 		{
-			ID: "gemini-helium", Provider: ProviderGemini,
-			Description: "Gemini Helium", APIModelName: "gemini-helium",
-			APIType: APITypeGemini, DefaultBaseURL: DefaultGeminiBaseURL,
-		},
-		{
-			ID: "gemini-helium-interactions", Provider: ProviderGemini,
-			Description: "Gemini Helium (Interactions)", APIModelName: "gemini-helium",
-			APIType: APITypeGeminiInteractions, DefaultBaseURL: DefaultGeminiBaseURL,
-		},
-		{
 			ID: "gemini-4-neon", Provider: ProviderGemini,
 			Description: "Gemini 4 Neon", APIModelName: "gemini-4-neon",
 			APIType: APITypeGemini, DefaultBaseURL: DefaultGeminiBaseURL,
 		},
 		{
-			ID: "gemini-4-hydrogen", Provider: ProviderGemini,
-			Description: "Gemini 4 Hydrogen", APIModelName: "gemini-4-hydrogen",
+			ID: "gemini-helium", Provider: ProviderGemini,
+			Description: "Gemini Helium", APIModelName: "gemini-helium",
 			APIType: APITypeGemini, DefaultBaseURL: DefaultGeminiBaseURL,
 		},
 		{
@@ -427,6 +417,11 @@ func All() []Model {
 			Description: "GPT-5.3 Codex", APIModelName: oai.GPT53Codex.ModelName,
 			APIType: APITypeOpenAIResponses, DefaultBaseURL: DefaultOpenAIBaseURL,
 			OpenAI: oai.GPT53Codex,
+		},
+		{
+			ID: "gemini-4-hydrogen", Provider: ProviderGemini,
+			Description: "Gemini 4 Hydrogen", APIModelName: "gemini-4-hydrogen",
+			APIType: APITypeGemini, DefaultBaseURL: DefaultGeminiBaseURL,
 		},
 		{
 			ID: "gemini-3.1-pro", Provider: ProviderGemini,
