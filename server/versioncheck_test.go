@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -822,4 +823,83 @@ func TestTryAutoUpgradeSkipsDevBuild(t *testing.T) {
 	if got, _ := os.ReadFile(exe); string(got) != "dev" {
 		t.Errorf("binary = %q; want it untouched", got)
 	}
+}
+
+// TestVersionCheckErrorRestrictedEgress checks the version check's error for
+// each answer a DNS server can give to the lookup of the metadata host. On
+// exe.dev, the VM's resolver refuses every name outside exe.dev when the VM's
+// egress is limited to integrations.
+func TestVersionCheckErrorRestrictedEgress(t *testing.T) {
+	const restricted = "Couldn't reach GitHub to check for updates. This VM's network access may be set to Integrations only."
+	for _, tc := range []struct {
+		name   string
+		rcode  byte
+		exeDev bool
+		want   string // "" keeps the raw error
+	}{
+		{"refused on exe.dev", 5, true, restricted},
+		{"refused elsewhere", 5, false, ""},
+		{"servfail on exe.dev", 2, true, ""},
+		{"nxdomain on exe.dev", 3, true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := fetchReleaseWithDNSAnswer(t, tc.rcode)
+			var dnsErr *net.DNSError
+			if !errors.As(err, &dnsErr) {
+				t.Fatalf("fetchLatestRelease error = %v; want a DNS error", err)
+			}
+			want := tc.want
+			if want == "" {
+				want = err.Error()
+			}
+			if got := versionCheckError(err, tc.exeDev); got != want {
+				t.Errorf("versionCheckError(%v, %v) = %q, want %q", err, tc.exeDev, got, want)
+			}
+		})
+	}
+}
+
+// TestVersionCheckErrorCanceledLookup checks that a canceled lookup, a DNS
+// error with no flags set, is not mistaken for a refusal.
+func TestVersionCheckErrorCanceledLookup(t *testing.T) {
+	err := &net.DNSError{Err: "operation was canceled", Name: "boldsoftware.github.io"}
+	if got := versionCheckError(err, true); got != err.Error() {
+		t.Errorf("versionCheckError = %q, want %q", got, err.Error())
+	}
+}
+
+// fetchReleaseWithDNSAnswer runs fetchLatestRelease against a DNS server that
+// answers every query with rcode.
+func fetchReleaseWithDNSAnswer(t *testing.T, rcode byte) (*ReleaseInfo, error) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pc.Close() })
+	go func() {
+		buf := make([]byte, 512)
+		for {
+			n, addr, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			if n < 12 {
+				continue
+			}
+			// Echo the query as a response: QR and RA set, rcode as given.
+			buf[2] |= 0x80
+			buf[3] = 0x80 | rcode
+			pc.WriteTo(buf[:n], addr)
+		}
+	}()
+
+	resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "udp", pc.LocalAddr().String())
+	}}
+	oldClient, oldURL := http.DefaultClient, staticMetadataURL
+	http.DefaultClient = &http.Client{Transport: &http.Transport{DialContext: (&net.Dialer{Resolver: resolver}).DialContext}}
+	staticMetadataURL = "https://shelley-release.example/shelley"
+	t.Cleanup(func() { http.DefaultClient, staticMetadataURL = oldClient, oldURL })
+
+	return (&VersionChecker{}).fetchLatestRelease(t.Context())
 }

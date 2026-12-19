@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	neturl "net/url"
 	"os"
@@ -210,13 +211,25 @@ func (vc *VersionChecker) Check(ctx context.Context, forceRefresh bool) (*Versio
 	if err != nil {
 		// On error, return current version info with error
 		info := baseVersionInfo()
-		info.Error = err.Error()
+		info.Error = versionCheckError(err, isExeDev())
 		return info, nil
 	}
 
 	vc.cachedInfo = info
 	vc.lastCheck = time.Now()
 	return info, nil
+}
+
+// versionCheckError describes a failed version check. On exe.dev, the VM's
+// resolver refuses names outside exe.dev when the VM's network access is set
+// to Integrations only. Go reports a refusal as "server misbehaving", as it
+// does a few rarer answers, so the message hedges.
+func versionCheckError(err error, exeDev bool) string {
+	var dnsErr *net.DNSError
+	if exeDev && errors.As(err, &dnsErr) && dnsErr.Err == "server misbehaving" && !dnsErr.IsTemporary {
+		return "Couldn't reach GitHub to check for updates. This VM's network access may be set to Integrations only."
+	}
+	return err.Error()
 }
 
 // fetchVersionInfo fetches the latest release info from GitHub Pages.
