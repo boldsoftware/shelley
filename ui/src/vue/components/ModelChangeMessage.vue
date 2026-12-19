@@ -79,6 +79,7 @@ interface ModelChangeData {
   tools_off?: string[];
   compact_nudge_tokens?: number;
   system_prompt_changed?: boolean;
+  prompt_refresh?: boolean;
   profile_mention_phase?: "start" | "end";
   text?: string;
 }
@@ -110,8 +111,8 @@ const ariaLabel = computed(() =>
 );
 
 // A model switch records a non-empty `to`; a reasoning change records
-// reasoning_to; and so on. For a prompt refresh alone, show the explanation
-// instead of replacing it with a generic chip.
+// reasoning_to; and so on. An automatic prompt refresh shows its explanation
+// instead of a generic chip; a settings change keeps its chips.
 const modelChanged = computed(() => !!data.value.to);
 const reasoningChanged = computed(() => !!data.value.reasoning_to);
 const tools = computed(() => [
@@ -125,7 +126,7 @@ const isSwitch = computed(
     !!data.value.profile_to ||
     tools.value.length > 0 ||
     !!data.value.compact_nudge_tokens ||
-    (!!data.value.system_prompt_changed && !data.value.text),
+    (!!data.value.system_prompt_changed && !data.value.prompt_refresh),
 );
 
 // The server's display name is the id unless the model was given a name;

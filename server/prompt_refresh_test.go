@@ -67,6 +67,11 @@ func (c *compactTestConversation) promptRows() (prompts, markers int) {
 			prompts++
 		case m.Type == string(db.MessageTypeModelChange) && m.UserData != nil &&
 			strings.Contains(*m.UserData, `"system_prompt_changed":true`):
+			// A refresh marker explains itself in its text, which the UI
+			// shows in place of the settings-change chips.
+			if !strings.Contains(*m.UserData, `"prompt_refresh":true`) {
+				c.t.Fatalf("refresh marker without prompt_refresh: %s", *m.UserData)
+			}
 			markers++
 		}
 	}

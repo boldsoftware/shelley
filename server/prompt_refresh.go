@@ -130,7 +130,7 @@ func (cm *ConversationManager) refreshSystemPrompt(ctx context.Context) error {
 	}
 	cm.logger.Info("Refreshed system prompt", "idle", idle.Round(time.Second), "reinstalled", reinstalled)
 	text := promptRefreshNotice(system, prompt.text, stale, reinstalled && previousBuild != "")
-	return cm.recordSettingsChange(ctx, stored, &ModelChangeUserData{SystemPromptChanged: true, Text: text})
+	return cm.recordSettingsChange(ctx, stored, &ModelChangeUserData{SystemPromptChanged: true, PromptRefresh: true, Text: text})
 }
 
 func promptRefreshNotice(system []llm.SystemContent, next string, idle, newBuild bool) string {

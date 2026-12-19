@@ -3351,6 +3351,10 @@ type ModelChangeUserData struct {
 	CompactNudgeTokens int `json:"compact_nudge_tokens,omitempty"`
 	// SystemPromptChanged means a new system prompt follows the marker.
 	SystemPromptChanged bool `json:"system_prompt_changed,omitempty"`
+	// PromptRefresh means the marker is an automatic prompt refresh, whose
+	// Text explains what changed; the UI shows that instead of a chip. A
+	// settings change keeps its chips even when it changed the prompt.
+	PromptRefresh bool `json:"prompt_refresh,omitempty"`
 	// Previous are the settings before the change, which a fork from before
 	// the marker goes back to (see applyForkPointModelState).
 	Previous *ConversationSettings `json:"previous,omitempty"`
