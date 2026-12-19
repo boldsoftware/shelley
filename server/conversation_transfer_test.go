@@ -78,7 +78,7 @@ func newTransferSource(t *testing.T, source transferServer) (parent, child *gene
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := source.db.UpdateConversationSlug(ctx, parent.ConversationID, "moving-task"); err != nil {
+	if _, err := source.db.UpdateConversationSlug(ctx, parent.ConversationID, "moving-task", db.NameUser, ""); err != nil {
 		t.Fatal(err)
 	}
 	if parent, err = source.db.UpdateConversationTags(ctx, parent.ConversationID, []string{"travel"}); err != nil {

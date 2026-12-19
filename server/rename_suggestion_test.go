@@ -35,7 +35,7 @@ func TestRenameSuggestionUsesWorkhorseWithoutReasoning(t *testing.T) {
 	ctx := t.Context()
 	id := seedConversation(t, database, 16)
 	messages := listMessages(t, database, id)
-	if _, err := database.UpdateConversationSlug(ctx, id, "old-name"); err != nil {
+	if _, err := database.UpdateConversationSlug(ctx, id, "old-name", db.NameUser, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.ForceUpdateConversationModel(ctx, id, "gpt-6-sol"); err != nil {

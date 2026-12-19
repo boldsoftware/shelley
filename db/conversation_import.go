@@ -238,11 +238,11 @@ func importConversation(ctx context.Context, q *generated.Queries, c ImportedCon
 	if slug != "" {
 		for attempt := range SlugAttempts {
 			candidate := SlugCandidate(slug, attempt)
-			taken, err := found(q.GetConversationBySlug(ctx, &candidate))
+			taken, err := q.SlugHeldElsewhere(ctx, generated.SlugHeldElsewhereParams{Slug: &candidate, ConversationID: conv.ConversationID})
 			if err != nil {
 				return err
 			}
-			if !taken {
+			if taken == 0 {
 				slugArg = &candidate
 				break
 			}

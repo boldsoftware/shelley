@@ -73,11 +73,11 @@ func (s *Server) prepareProjectConversation(w http.ResponseWriter, r *http.Reque
 
 func (s *Server) nameConversation(ctx context.Context, id, title string) error {
 	for attempt := range db.SlugAttempts {
-		_, err := s.db.UpdateConversationSlug(ctx, id, db.SlugCandidate(slug.Sanitize(title), attempt))
+		_, err := s.db.UpdateConversationSlug(ctx, id, db.SlugCandidate(slug.Sanitize(title), attempt), db.NameTitle, "")
 		if err == nil {
 			return nil
 		}
-		if !isUniqueConstraintErr(err) {
+		if !db.IsSlugTaken(err) {
 			return err
 		}
 	}

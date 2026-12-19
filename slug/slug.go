@@ -75,10 +75,7 @@ func GenerateSlug(ctx context.Context, llmProvider LLMServiceProvider, database 
 			return *conversation.Slug, marker, nil
 		}
 
-		// Check if this is a unique constraint violation
-		if strings.Contains(strings.ToLower(updateErr.Error()), "unique constraint failed") ||
-			strings.Contains(strings.ToLower(updateErr.Error()), "unique constraint") ||
-			strings.Contains(strings.ToLower(updateErr.Error()), "duplicate") {
+		if db.IsSlugTaken(updateErr) {
 			continue
 		}
 

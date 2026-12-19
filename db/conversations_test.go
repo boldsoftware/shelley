@@ -260,7 +260,7 @@ func TestConversationService_UpdateSlug(t *testing.T) {
 
 	// Update the slug
 	newSlug := "updated-slug"
-	updated, err := db.UpdateConversationSlug(ctx, created.ConversationID, newSlug)
+	updated, err := db.UpdateConversationSlug(ctx, created.ConversationID, newSlug, NameUser, "")
 	if err != nil {
 		t.Errorf("UpdateSlug() error = %v", err)
 		return
@@ -2309,4 +2309,82 @@ func TestConversationAwaiting(t *testing.T) {
 	check("cleared", "")
 	judge(third, AwaitingUser)
 	check("cleared, late verdict", "")
+}
+
+func TestConversationNameHistoryRedirects(t *testing.T) {
+	db := setupTestDB(t)
+	defer db.Close()
+	ctx := t.Context()
+
+	a, err := db.CreateConversation(ctx, nil, true, nil, nil, ConversationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := db.SetConversationSlugIfUnset(ctx, a.ConversationID, "first"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.UpdateConversationSlug(ctx, a.ConversationID, "second", NameHook, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.UpdateConversationSlug(ctx, a.ConversationID, "third", NameUser, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	names, err := db.ListConversationNames(ctx, a.ConversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, n := range names {
+		got = append(got, n.Slug+"/"+n.Source+"/"+n.Reason)
+	}
+	if want := []string{"first/generated/", "second/hook/", "third/user/"}; !slices.Equal(got, want) {
+		t.Fatalf("names = %q, want %q", got, want)
+	}
+
+	// Former names lead to the conversation that had them.
+	for _, s := range []string{"first", "second", "third"} {
+		c, err := db.GetConversationBySlug(ctx, s)
+		if err != nil || c.ConversationID != a.ConversationID {
+			t.Fatalf("GetConversationBySlug(%q) = %v, %v; want %s", s, c, err, a.ConversationID)
+		}
+	}
+
+	// Shelley never gives another conversation a name one had, but the user
+	// may, and then the name is theirs.
+	b, err := db.CreateConversation(ctx, nil, true, nil, nil, ConversationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := db.SetConversationSlugIfUnset(ctx, b.ConversationID, "first"); !errors.Is(err, ErrSlugTaken) {
+		t.Fatalf("generating a former name: err = %v, want ErrSlugTaken", err)
+	}
+	if _, err := db.UpdateConversationSlug(ctx, b.ConversationID, "first", NameUser, ""); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := db.GetConversationBySlug(ctx, "first"); err != nil || c.ConversationID != b.ConversationID {
+		t.Fatalf("GetConversationBySlug(first) = %v, %v; want %s", c, err, b.ConversationID)
+	}
+	if _, err := db.GetConversationBySlug(ctx, "never"); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("GetConversationBySlug(never) err = %v, want not found", err)
+	}
+
+	// Nor does a subagent get one.
+	child, _, err := db.PrepareSubagent(ctx, "second", b.ConversationID, "/tmp", func(*generated.Queries, *ConversationOptions, bool) error { return nil })
+	if err != nil || child.Slug == nil || *child.Slug != "second-1" {
+		t.Fatalf("subagent = %v, %v; want slug second-1", child.Slug, err)
+	}
+
+	// A name from before history began still leads to its conversation
+	// after a rename.
+	old, err := db.CreateConversation(ctx, stringPtr("before-history"), true, nil, nil, ConversationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.UpdateConversationSlug(ctx, old.ConversationID, "after-history", NameUser, ""); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := db.GetConversationBySlug(ctx, "before-history"); err != nil || c.ConversationID != old.ConversationID {
+		t.Fatalf("GetConversationBySlug(before-history) = %v, %v; want %s", c, err, old.ConversationID)
+	}
 }

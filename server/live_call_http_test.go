@@ -294,7 +294,7 @@ func TestLiveCallStartsADraft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.database.UpdateConversationSlug(t.Context(), draft.ConversationID, "voice-draft"); err != nil {
+	if _, err := e.database.UpdateConversationSlug(t.Context(), draft.ConversationID, "voice-draft", db.NameUser, ""); err != nil {
 		t.Fatal(err)
 	}
 	cwd := t.TempDir()
@@ -1076,7 +1076,7 @@ func TestLiveCallDraftRelaysMessageUserReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := draft.ConversationID
-	if _, err := e.database.UpdateConversationSlug(t.Context(), id, "voice-chat-draft"); err != nil {
+	if _, err := e.database.UpdateConversationSlug(t.Context(), id, "voice-chat-draft", db.NameUser, ""); err != nil {
 		t.Fatal(err)
 	}
 	call := e.startCall(id, `,"model":"predictable","cwd":"`+t.TempDir()+`","conversation_options":{"profile":"Chat"}`)

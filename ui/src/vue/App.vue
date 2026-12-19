@@ -542,6 +542,10 @@ function hasPendingNewDraft(): boolean {
 }
 const initialIsNew = isNewPath() || (!getSlugFromPath() && hasPendingNewDraft());
 
+// Former slugs the URL was resolved through, to the conversation each found:
+// canonicalizing one keeps the link's ?message_id= and #fragment.
+const slugAliases = new Map<string, string>();
+
 function updateUrlWithSlug(conversation: Conversation | undefined) {
   const currentSlug = getSlugFromPath();
   // In workspace mode the Assistant lives at "/".
@@ -558,7 +562,8 @@ function updateUrlWithSlug(conversation: Conversation | undefined) {
   if (currentSlug !== newSlug) {
     if (newSlug) {
       const suffix =
-        currentSlug === conversation?.conversation_id
+        currentSlug === conversation?.conversation_id ||
+        (currentSlug && slugAliases.get(currentSlug) === conversation?.conversation_id)
           ? window.location.search + window.location.hash
           : "";
       window.history.replaceState({}, "", `/c/${newSlug}${suffix}`);
@@ -1167,7 +1172,10 @@ async function resolveInitialSlug(convs: Conversation[]): Promise<Conversation |
   if (existingConv) return existingConv;
   try {
     const conv = await api.getConversationBySlug(urlSlug);
-    if (conv) return conv;
+    if (conv) {
+      slugAliases.set(urlSlug, conv.conversation_id);
+      return conv;
+    }
   } catch (err) {
     console.error("Failed to resolve slug:", err);
   }

@@ -155,7 +155,7 @@ func TestLiveMessageDraftFirstSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Preset the slug so the first send does not also ask the model to name it.
-	if _, err := e.database.UpdateConversationSlug(t.Context(), draft.ConversationID, "voice-draft"); err != nil {
+	if _, err := e.database.UpdateConversationSlug(t.Context(), draft.ConversationID, "voice-draft", db.NameUser, ""); err != nil {
 		t.Fatal(err)
 	}
 	cwd := t.TempDir()

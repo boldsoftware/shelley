@@ -175,7 +175,7 @@ func TestGenerateSlug_PreservesConcurrentAssignment(t *testing.T) {
 	<-started
 
 	const assigned = "assigned-while-generating"
-	if _, err := database.UpdateConversationSlug(ctx, conv.ConversationID, assigned); err != nil {
+	if _, err := database.UpdateConversationSlug(ctx, conv.ConversationID, assigned, db.NameUser, ""); err != nil {
 		t.Fatal(err)
 	}
 	close(release)
@@ -236,7 +236,7 @@ func TestGenerateSlug_PreservesExisting(t *testing.T) {
 
 	// Pre-set the slug to simulate an already-named conversation.
 	original := "original-slug"
-	if _, err := database.UpdateConversationSlug(ctx, conv.ConversationID, original); err != nil {
+	if _, err := database.UpdateConversationSlug(ctx, conv.ConversationID, original, db.NameUser, ""); err != nil {
 		t.Fatalf("Failed to set initial slug: %v", err)
 	}
 

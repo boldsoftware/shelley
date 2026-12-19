@@ -990,10 +990,15 @@ func (db *DB) GetConversationByID(ctx context.Context, conversationID string) (*
 	return &conversation, err
 }
 
-// GetConversationBySlug retrieves a conversation by its slug
+// GetConversationBySlug retrieves a conversation by its slug or, when no
+// conversation has it now, the one that had it most recently.
 func (db *DB) GetConversationBySlug(ctx context.Context, slug string) (*generated.Conversation, error) {
 	conversation, err := db.QueriesRes(ctx, func(q *generated.Queries) (generated.Conversation, error) {
-		return q.GetConversationBySlug(ctx, &slug)
+		c, err := q.GetConversationBySlug(ctx, &slug)
+		if errors.Is(err, sql.ErrNoRows) {
+			return q.GetConversationByFormerSlug(ctx, slug)
+		}
+		return c, err
 	})
 	if err == sql.ErrNoRows {
 		return nil, fmt.Errorf("conversation not found with slug: %s", slug)
@@ -1397,21 +1402,80 @@ func centerOnMark(s string, budget int) string {
 	return "..." + s[start:]
 }
 
-// UpdateConversationSlug updates the slug of a conversation
-func (db *DB) UpdateConversationSlug(ctx context.Context, conversationID, slug string) (*generated.Conversation, error) {
+// NameSource says who chose a conversation's name; see conversation_names.
+type NameSource string
+
+const (
+	// NameGenerated is the name generated from the first message.
+	NameGenerated NameSource = "generated"
+	NameUser      NameSource = "user"
+	NameHook      NameSource = "hook"
+	NameTitle     NameSource = "title"
+	NameFork      NameSource = "fork"
+	NameAssistant NameSource = "assistant"
+	NameDebug     NameSource = "debug"
+	// NameLegacy is a name given before name history began, by whomever.
+	NameLegacy NameSource = "legacy"
+)
+
+// ErrSlugTaken is renameTx's error for a slug another conversation has, or
+// had, when Shelley is choosing the name.
+var ErrSlugTaken = errors.New("slug taken")
+
+// IsSlugTaken reports whether err says a slug was not free.
+func IsSlugTaken(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return errors.Is(err, ErrSlugTaken) || strings.Contains(msg, "unique constraint") || strings.Contains(msg, "duplicate")
+}
+
+// renameTx sets the conversation's slug and records it in its name history.
+// A name from before history began is recorded first, as legacy, so its links
+// keep working. Unless the user or a hook chose it, the slug must be one no
+// other conversation has had, so old links never lead elsewhere.
+func renameTx(ctx context.Context, q *generated.Queries, conversationID, slug string, source NameSource, reason string) (generated.Conversation, error) {
+	if source != NameUser && source != NameHook {
+		held, err := q.SlugHeldElsewhere(ctx, generated.SlugHeldElsewhereParams{Slug: &slug, ConversationID: conversationID})
+		if err != nil {
+			return generated.Conversation{}, err
+		}
+		if held != 0 {
+			return generated.Conversation{}, fmt.Errorf("%w: %s", ErrSlugTaken, slug)
+		}
+	}
+	if err := q.RecordLegacyConversationName(ctx, conversationID); err != nil {
+		return generated.Conversation{}, err
+	}
+	conversation, err := q.UpdateConversationSlug(ctx, generated.UpdateConversationSlugParams{
+		Slug:           &slug,
+		ConversationID: conversationID,
+	})
+	if err != nil {
+		return conversation, err
+	}
+	return conversation, q.RecordConversationName(ctx, generated.RecordConversationNameParams{
+		ConversationID: conversationID,
+		Slug:           slug,
+		Source:         string(source),
+		Reason:         reason,
+	})
+}
+
+// UpdateConversationSlug renames a conversation, recording who chose the
+// name and why.
+func (db *DB) UpdateConversationSlug(ctx context.Context, conversationID, slug string, source NameSource, reason string) (*generated.Conversation, error) {
 	conversation, err := db.QueriesTxRes(ctx, func(q *generated.Queries) (generated.Conversation, error) {
-		return q.UpdateConversationSlug(ctx, generated.UpdateConversationSlugParams{
-			Slug:           &slug,
-			ConversationID: conversationID,
-		})
+		return renameTx(ctx, q, conversationID, slug, source, reason)
 	})
 	return &conversation, err
 }
 
-// SetConversationSlugIfUnset installs slug only while the conversation remains
-// unnamed. The read and write share one write transaction so a manual rename or
-// hook assignment that wins while async slug generation is in flight cannot be
-// overwritten afterward.
+// SetConversationSlugIfUnset installs a generated slug only while the
+// conversation remains unnamed. The read and write share one write
+// transaction so a manual rename or hook assignment that wins while async
+// slug generation is in flight cannot be overwritten afterward.
 func (db *DB) SetConversationSlugIfUnset(ctx context.Context, conversationID, slug string) (*generated.Conversation, bool, error) {
 	var conversation generated.Conversation
 	updated := false
@@ -1425,16 +1489,21 @@ func (db *DB) SetConversationSlugIfUnset(ctx context.Context, conversationID, sl
 			conversation = current
 			return nil
 		}
-		conversation, err = q.UpdateConversationSlug(ctx, generated.UpdateConversationSlugParams{
-			Slug:           &slug,
-			ConversationID: conversationID,
-		})
+		conversation, err = renameTx(ctx, q, conversationID, slug, NameGenerated, "")
 		if err == nil {
 			updated = true
 		}
 		return err
 	})
 	return &conversation, updated, err
+}
+
+// ListConversationNames returns the names a conversation has had, oldest
+// first, since name history began.
+func (db *DB) ListConversationNames(ctx context.Context, conversationID string) ([]generated.ConversationName, error) {
+	return db.QueriesRes(ctx, func(q *generated.Queries) ([]generated.ConversationName, error) {
+		return q.ListConversationNames(ctx, conversationID)
+	})
 }
 
 // UpdateConversationTags replaces a conversation's tag list. Tags are stored
@@ -2709,6 +2778,13 @@ func (db *DB) CreateSubagentConversation(ctx context.Context, slug, parentID str
 		if err != nil {
 			return generated.Conversation{}, err
 		}
+		held, err := q.SlugHeldElsewhere(ctx, generated.SlugHeldElsewhereParams{Slug: &slug, ConversationID: conversationID})
+		if err != nil {
+			return generated.Conversation{}, err
+		}
+		if held != 0 {
+			return generated.Conversation{}, fmt.Errorf("%w: %s", ErrSlugTaken, slug)
+		}
 		child, err := q.CreateSubagentConversation(ctx, generated.CreateSubagentConversationParams{
 			ConversationID:       conversationID,
 			Slug:                 &slug,
@@ -3089,6 +3165,13 @@ func (db *DB) PrepareSubagent(ctx context.Context, slug, parentID, cwd string, c
 			if err != nil {
 				return generated.Conversation{}, err
 			}
+			held, err := q.SlugHeldElsewhere(ctx, generated.SlugHeldElsewhereParams{Slug: &actual, ConversationID: id})
+			if err != nil {
+				return generated.Conversation{}, err
+			}
+			if held != 0 {
+				return generated.Conversation{}, fmt.Errorf("%w: %s", ErrSlugTaken, actual)
+			}
 			child, err := q.CreateSubagentConversation(ctx, generated.CreateSubagentConversationParams{ConversationID: id, Slug: &actual, Cwd: &cwd, ParentConversationID: &parentID})
 			if err != nil {
 				return generated.Conversation{}, err
@@ -3103,8 +3186,7 @@ func (db *DB) PrepareSubagent(ctx context.Context, slug, parentID, cwd string, c
 		if err == nil {
 			return conv, created, nil
 		}
-		lower := strings.ToLower(err.Error())
-		if !strings.Contains(lower, "unique constraint") && !strings.Contains(lower, "duplicate") {
+		if !IsSlugTaken(err) {
 			return generated.Conversation{}, false, err
 		}
 	}

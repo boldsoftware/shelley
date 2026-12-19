@@ -1942,7 +1942,7 @@ func (s *Server) newConversation(w http.ResponseWriter, r *http.Request, req New
 	// numeric suffixes.
 	hookSlugApplied := false
 	if sanitized := slug.Sanitize(hookResult.Slug); sanitized != "" {
-		if _, err := s.db.UpdateConversationSlug(ctx, conversationID, sanitized); err != nil {
+		if _, err := s.db.UpdateConversationSlug(ctx, conversationID, sanitized, db.NameHook, ""); err != nil {
 			s.logger.Warn("Failed to apply slug from new-conversation hook; falling back to async slug", "conversationID", conversationID, "slug", sanitized, "error", err)
 		} else {
 			hookSlugApplied = true
@@ -3851,9 +3851,9 @@ func (s *Server) handleRenameConversation(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	conversation, err := s.db.UpdateConversationSlug(ctx, conversationID, sanitized)
+	conversation, err := s.db.UpdateConversationSlug(ctx, conversationID, sanitized, db.NameUser, "")
 	if err != nil {
-		if isUniqueConstraintErr(err) {
+		if db.IsSlugTaken(err) {
 			http.Error(w, "A conversation with that slug already exists", http.StatusConflict)
 			return
 		}
@@ -4568,10 +4568,10 @@ func (s *Server) handleForkConversation(w http.ResponseWriter, r *http.Request, 
 		}
 		if sanitized := slug.Sanitize(base); sanitized != "" {
 			for attempt := range db.SlugAttempts {
-				if updated, uerr := s.db.UpdateConversationSlug(ctx, forked.ConversationID, db.SlugCandidate(sanitized, attempt)); uerr == nil {
+				if updated, uerr := s.db.UpdateConversationSlug(ctx, forked.ConversationID, db.SlugCandidate(sanitized, attempt), db.NameFork, ""); uerr == nil {
 					forked = updated
 					break
-				} else if isUniqueConstraintErr(uerr) {
+				} else if db.IsSlugTaken(uerr) {
 					continue
 				} else {
 					s.logger.Warn("Failed to assign slug to forked conversation", "conversationID", forked.ConversationID, "error", uerr)
@@ -4676,18 +4676,6 @@ func normalizeReasoningFromDisplay(name string) string {
 		return ""
 	}
 	return name
-}
-
-// isUniqueConstraintErr reports whether err is a SQLite UNIQUE constraint
-// violation (e.g. a slug collision).
-func isUniqueConstraintErr(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "unique constraint failed") ||
-		strings.Contains(msg, "unique constraint") ||
-		strings.Contains(msg, "duplicate")
 }
 
 // handleStartNewGeneration handles POST /conversation/<id>/new-generation.

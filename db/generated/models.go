@@ -89,6 +89,16 @@ type Conversation struct {
 	MovedTo                 *string    `json:"moved_to"`
 }
 
+type ConversationName struct {
+	ID             int64     `json:"id"`
+	ConversationID string    `json:"conversation_id"`
+	Slug           string    `json:"slug"`
+	Source         string    `json:"source"`
+	Reason         string    `json:"reason"`
+	SequenceID     int64     `json:"sequence_id"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
 type ConversationTheme struct {
 	ConversationID   string `json:"conversation_id"`
 	ChaptersJson     string `json:"chapters_json"`

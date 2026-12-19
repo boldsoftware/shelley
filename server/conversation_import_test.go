@@ -82,7 +82,7 @@ func newImportSource(t *testing.T, path string) (source *db.DB, parent, child *g
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := source.UpdateConversationSlug(ctx, parent.ConversationID, "a-long-original-task-slug"); err != nil {
+	if _, err := source.UpdateConversationSlug(ctx, parent.ConversationID, "a-long-original-task-slug", db.NameUser, ""); err != nil {
 		t.Fatal(err)
 	}
 	child, err = source.CreateSubagentConversation(ctx, "helper", parent.ConversationID, &cwd)

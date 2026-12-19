@@ -186,7 +186,7 @@ func (s *Server) generateLoremConversation(ctx context.Context, turns int, model
 
 	// A stable, human-scannable slug. conversation_id keeps it unique.
 	slug := fmt.Sprintf("loremipsum-%dturns-%s", turns, convID)
-	if _, err := s.db.UpdateConversationSlug(ctx, convID, slug); err != nil {
+	if _, err := s.db.UpdateConversationSlug(ctx, convID, slug, db.NameDebug, ""); err != nil {
 		return "", fmt.Errorf("set slug: %w", err)
 	}
 

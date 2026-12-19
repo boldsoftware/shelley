@@ -130,7 +130,7 @@ func (db *DB) EnsureAssistant(ctx context.Context, model string, opts Conversati
 		if model != "" {
 			modelPtr = &model
 		}
-		slug, err := assistantSlug(ctx, q)
+		slug, err := assistantSlug(ctx, q, assistantID)
 		if err != nil {
 			return err
 		}
@@ -219,11 +219,11 @@ func (db *DB) PinAssistant(ctx context.Context, id string) error {
 
 // assistantSlug is the slug of an Assistant Shelley makes: "assistant",
 // not one from its first message, which may be a text, or none while
-// another conversation has that slug (see 059-assistant-slug.sql), so it
-// is named after its first web message.
-func assistantSlug(ctx context.Context, q *generated.Queries) (*string, error) {
-	taken, err := found(q.GetConversationBySlug(ctx, ptr(AssistantSlug)))
-	if err != nil || taken {
+// another conversation has or had that slug (see 059-assistant-slug.sql),
+// so it is named after its first web message.
+func assistantSlug(ctx context.Context, q *generated.Queries, conversationID string) (*string, error) {
+	taken, err := q.SlugHeldElsewhere(ctx, generated.SlugHeldElsewhereParams{Slug: ptr(AssistantSlug), ConversationID: conversationID})
+	if err != nil || taken != 0 {
 		return nil, err
 	}
 	return ptr(AssistantSlug), nil
@@ -248,12 +248,12 @@ func promoteTextedConversation(ctx context.Context, q *generated.Queries) (strin
 	if err := q.UnbindChatConversation(ctx, id); err != nil {
 		return "", err
 	}
-	slug, err := assistantSlug(ctx, q)
+	slug, err := assistantSlug(ctx, q, id)
 	if err != nil {
 		return "", err
 	}
 	if slug != nil {
-		if _, err := q.UpdateConversationSlug(ctx, generated.UpdateConversationSlugParams{Slug: slug, ConversationID: id}); err != nil {
+		if _, err := renameTx(ctx, q, id, *slug, NameAssistant, ""); err != nil {
 			return "", err
 		}
 	}
