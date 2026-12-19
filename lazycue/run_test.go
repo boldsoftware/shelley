@@ -19,7 +19,7 @@ func TestRunSetsUpAFreshAppPerAttempt(t *testing.T) {
 	}
 	description := "The page says ready."
 	cacheDir := t.TempDir()
-	steps := []byte(`[{"action":"navigate","url":"/"},{"action":"assert_text","selector":"#s","text":"ready","timeout":"500ms"}]`)
+	steps := []byte(`[{"action":"navigate","url":"/"},{"action":"assert_text","selector":"#s","text":"ready","timeout":"0s"}]`)
 	if err := SaveCachedTest(cacheDir, description, steps, 1, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestRunWithoutAgentRuns(t *testing.T) {
 	t.Cleanup(ts.Close)
 	opts := Options{CacheDir: t.TempDir(), BaseURL: ts.URL}
 	broken := "The page has a heading."
-	if err := SaveCachedTest(opts.CacheDir, broken, []byte(`[{"action":"navigate","url":"/"},{"action":"assert_visible","selector":"h1","timeout":"100ms"}]`), 1, nil); err != nil {
+	if err := SaveCachedTest(opts.CacheDir, broken, []byte(`[{"action":"navigate","url":"/"},{"action":"assert_visible","selector":"h1","timeout":"0s"}]`), 1, nil); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {

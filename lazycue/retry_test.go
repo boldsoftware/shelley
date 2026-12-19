@@ -27,7 +27,7 @@ func TestHarnessRecordsRetries(t *testing.T) {
 	description := "The page has a heading."
 	// Should every run fail, the heal fails fast rather than run an agent.
 	h := New(Options{BaseURL: ts.URL, CacheDir: t.TempDir(), AnthropicBaseURL: "http://127.0.0.1:1"})
-	if err := SaveCachedTest(h.opts.CacheDir, description, []byte(`[{"action":"navigate","url":"/"},{"action":"assert_visible","selector":"h1","timeout":"100ms"}]`), 1, nil); err != nil {
+	if err := SaveCachedTest(h.opts.CacheDir, description, []byte(`[{"action":"navigate","url":"/"},{"action":"assert_visible","selector":"h1","timeout":"0s"}]`), 1, nil); err != nil {
 		t.Fatal(err)
 	}
 	tb := &logTB{TB: t}

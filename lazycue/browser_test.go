@@ -133,6 +133,38 @@ func TestAssertStillFailsWhenNeverTrue(t *testing.T) {
 	}
 }
 
+// A step with timeout "0s" checks once: it passes when its condition holds,
+// and fails with why at once when it does not, rather than wait.
+func TestTimeoutZeroChecksOnceInTheBrowser(t *testing.T) {
+	t.Parallel()
+	br := newBrowserOrSkip(t)
+	env := &Env{BaseURL: serveHTML(t, `<!doctype html><html><body><button id="b" onclick="document.title = 'clicked'">here</button></body></html>`)}
+	runSteps(t, br, env,
+		Step{Action: ActionNavigate, URL: "/", Timeout: "0s"},
+		Step{Action: ActionAssertVisible, Selector: "#b", Timeout: "0s"},
+		Step{Action: ActionWaitText, Text: "here", Timeout: "0s"},
+		Step{Action: ActionClick, Selector: "#b", Timeout: "0s"},
+		Step{Action: ActionEval, Expression: "document.title", Expect: ptr("clicked"), Timeout: "0s"},
+	)
+	start := time.Now()
+	for _, c := range []struct {
+		step Step
+		err  string
+	}{
+		{Step{Action: ActionAssertVisible, Selector: "#never"}, "(assert_visible): assert_visible: #never is not visible"},
+		{Step{Action: ActionWaitText, Text: "never"}, "(wait_text): not true: "},
+		{Step{Action: ActionEval, Expression: "document.title", Expect: ptr("never")}, `(eval): eval: expected "never", got "clicked"`},
+	} {
+		c.step.Timeout = "0s"
+		if err := failSteps(t, br, env, c.step); !strings.Contains(err.Error(), c.err) {
+			t.Errorf("%s: got %v, want %q", StepSummary(c.step), err, c.err)
+		}
+	}
+	if d := time.Since(start); d > defaultStepTimeout/3 {
+		t.Errorf("failing checks took %s", d)
+	}
+}
+
 // TestAssertVariantsPollUntilSettled exercises the polling mechanism across
 // several assert_* variants (not just assert_count), each starting in the
 // not-yet-satisfied state and becoming satisfied ~500ms later. Guards against a
@@ -661,7 +693,9 @@ func TestHistory(t *testing.T) {
 		Step{Action: ActionEval, Expression: `window.mark = 'old'`},
 		Step{Action: ActionGoBack},
 		is("complete /a fresh"),
-		Step{Action: ActionGoForward},
+		// One that checks once still waits for the page to load, as
+		// navigate does.
+		Step{Action: ActionGoForward, Timeout: "0s"},
 		is("complete /b fresh"),
 		Step{Action: ActionEval, Expression: `window.mark = 'old'; history.pushState(null, '', '/c')`},
 		Step{Action: ActionGoBack, Timeout: "2s"},
@@ -684,7 +718,7 @@ func TestHistory(t *testing.T) {
 	if err := failSteps(t, br, env, Step{Action: ActionGoForward}); !strings.Contains(err.Error(), "go_forward: no later page in the tab's history") {
 		t.Errorf("go_forward at the end = %v", err)
 	}
-	if err := failSteps(t, br, env, Step{Action: ActionAssertURL, Value: "/b", Timeout: "300ms"}); !strings.Contains(err.Error(), `assert_url: expected "/b", got "`+ts.URL+`/c"`) {
+	if err := failSteps(t, br, env, Step{Action: ActionAssertURL, Value: "/b", Timeout: "0s"}); !strings.Contains(err.Error(), `assert_url: expected "/b", got "`+ts.URL+`/c"`) {
 		t.Errorf("assert_url of another path = %v", err)
 	}
 	// Back to the about:blank a tab opens on, and no further.
@@ -762,9 +796,13 @@ document.title = 'init=' + window.__init + ' w=' + innerWidth + ' opener=' + (wi
 		Step{Action: ActionCloseTab, Tab: "popup"},
 		Step{Action: ActionClick, Selector: "#blank"},
 		Step{Action: ActionAssertURL, Tab: "popup", Value: "/p?x=1"},
+		Step{Action: ActionAssertURL, Tab: "popup", Value: "/p?x=1", Timeout: "0s"},
 	)
 	if err := failSteps(t, br, env, Step{Action: ActionEval, Tab: "popup3", Expression: "1", Timeout: "300ms"}); !strings.Contains(err.Error(), `no page opened a popup for tab "popup3" in 300ms`) {
 		t.Errorf("unopened popup: %v", err)
+	}
+	if err := failSteps(t, br, env, Step{Action: ActionEval, Tab: "popup3", Expression: "1", Timeout: "0s"}); !strings.Contains(err.Error(), `no page has opened a popup for tab "popup3"`) {
+		t.Errorf("unopened popup, checked once: %v", err)
 	}
 	// A popup that closes itself is gone too.
 	runSteps(t, br, env, Step{Action: ActionEval, Tab: "popup2", Expression: "setTimeout(() => window.close(), 100)"})

@@ -38,7 +38,7 @@ type Step struct {
 	Frame      string  `json:"frame,omitempty"`
 	Value      string  `json:"value,omitempty"`
 	Text       string  `json:"text,omitempty"`
-	Timeout    string  `json:"timeout,omitempty"`
+	Timeout    string  `json:"timeout,omitempty"` // how long a step waits for its condition, 15s unless set; "0s" checks once
 	Expression string  `json:"expression,omitempty"`
 	Expect     *string `json:"expect,omitempty"` // set, even to "", makes eval and call assertions
 	// Save names the placeholder an eval keeps its result in, for the steps

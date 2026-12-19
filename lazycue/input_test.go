@@ -28,7 +28,9 @@ func runSteps(t *testing.T, br *Browser, env *Env, steps ...Step) []StepResult {
 	return results
 }
 
-// failSteps runs steps expecting a failure and returns its error.
+// failSteps runs steps expecting a failure and returns its error. A step
+// expected to fail on a page that has settled checks once, with timeout
+// "0s", rather than wait for what will not come.
 func failSteps(t *testing.T, br *Browser, env *Env, steps ...Step) error {
 	t.Helper()
 	_, err := br.ExecuteSteps(context.Background(), env, steps)
@@ -150,15 +152,14 @@ func TestEvalAwaitsPromisesAndRendersJSON(t *testing.T) {
 	}
 	// An empty expectation still asserts.
 	var step Step
-	if err := json.Unmarshal([]byte(`{"action": "eval", "expression": "'x'", "expect": "", "timeout": "300ms"}`), &step); err != nil {
+	if err := json.Unmarshal([]byte(`{"action": "eval", "expression": "'x'", "expect": "", "timeout": "0s"}`), &step); err != nil {
 		t.Fatal(err)
 	}
 	if err := failSteps(t, br, env, step); !strings.Contains(err.Error(), `expected "", got "x"`) {
 		t.Errorf("empty expect error = %v", err)
 	}
-	// So does an empty result, which the probes the deadline cuts short
-	// don't replace.
-	if err := failSteps(t, br, env, Step{Action: ActionEval, Expression: `''`, Expect: ptr("x"), Timeout: "300ms"}); !strings.Contains(err.Error(), `expected "x", got ""`) {
+	// So does an empty result.
+	if err := failSteps(t, br, env, Step{Action: ActionEval, Expression: `''`, Expect: ptr("x"), Timeout: "0s"}); !strings.Contains(err.Error(), `expected "x", got ""`) {
 		t.Errorf("empty result error = %v", err)
 	}
 }
@@ -192,11 +193,11 @@ func TestVisibility(t *testing.T) {
 		Step{Action: ActionAssertNotVisible, Selector: "#none"},
 		Step{Action: ActionWaitHidden, Selector: "#missing"},
 	)
-	failSteps(t, br, env, Step{Action: ActionWaitHidden, Selector: "#fixed", Timeout: "300ms"})
+	failSteps(t, br, env, Step{Action: ActionWaitHidden, Selector: "#fixed", Timeout: "0s"})
 	// A display: contents element is visible but has no box to aim at.
 	for _, step := range []Step{
-		{Action: ActionClick, Selector: "#contents", Timeout: "300ms"},
-		{Action: ActionHover, Selector: "#text", Timeout: "300ms"},
+		{Action: ActionClick, Selector: "#contents", Timeout: "0s"},
+		{Action: ActionHover, Selector: "#text", Timeout: "0s"},
 	} {
 		if err := failSteps(t, br, env, step); !strings.Contains(err.Error(), step.Selector+" is display: contents and has no box to aim at; pick an element in it") {
 			t.Errorf("%s: %v", StepSummary(step), err)
@@ -242,7 +243,7 @@ func TestHasText(t *testing.T) {
 		Step{Action: ActionClick, Selector: "button", HasText: "that"},
 		Step{Action: ActionAssertTitle, Text: "Archive that"},
 	)
-	err := failSteps(t, br, env, Step{Action: ActionClick, Selector: "button", HasText: "Delete", Timeout: "300ms"})
+	err := failSteps(t, br, env, Step{Action: ActionClick, Selector: "button", HasText: "Delete", Timeout: "0s"})
 	if err == nil || !strings.Contains(err.Error(), `no element matches button with text "Delete"`) {
 		t.Fatalf("click on a missing text: %v", err)
 	}
@@ -340,7 +341,7 @@ setTimeout(() => document.querySelector('main').insertAdjacentHTML('beforeend', 
 		{Step{Action: ActionClick, Role: "button", Timeout: "1ms"}, "timeout after 1ms: the button role lookup did not finish in time"},
 	} {
 		if c.step.Timeout == "" {
-			c.step.Timeout = "300ms"
+			c.step.Timeout = "0s"
 		}
 		if err := failSteps(t, br, env, c.step); !strings.Contains(err.Error(), c.err) {
 			t.Errorf("%s: got %v, want %q", StepSummary(c.step), err, c.err)
@@ -401,7 +402,7 @@ document.addEventListener('click', e => document.title = e.target.closest('.msg,
 		{Step{Action: ActionClick, Within: &Pick{Selector: ".msg", Name: "Bye"}, Selector: "button"}, "a name needs a role"},
 		{Step{Action: ActionClick, Within: &Pick{Role: "image"}, Selector: "button"}, `unknown role "image"`},
 	} {
-		c.step.Timeout = "300ms"
+		c.step.Timeout = "0s"
 		if err := failSteps(t, br, env, c.step); !strings.Contains(err.Error(), c.err) {
 			t.Errorf("%s: got %v, want %q", StepSummary(c.step), err, c.err)
 		}
@@ -460,7 +461,7 @@ document.addEventListener('click', e => document.title = e.target.closest('li').
 		{Step{Action: ActionClick, Has: &Pick{Selector: "span"}}, "has narrows a step's selector or role; set one"},
 		{Step{Action: ActionClick, Selector: "li", Has: &Pick{Selector: ".nope"}}, "no element matches li has .nope"},
 	} {
-		c.step.Timeout = "300ms"
+		c.step.Timeout = "0s"
 		if err := failSteps(t, br, env, c.step); !strings.Contains(err.Error(), c.err) {
 			t.Errorf("%s: got %v, want %q", StepSummary(c.step), err, c.err)
 		}
@@ -507,7 +508,7 @@ document.addEventListener('click', e => document.title = e.target.closest('li').
 		{Step{Action: ActionAssertCount, Selector: "li", Nth: ptr(0), Count: 1}, "nth picks one element"},
 		{Step{Action: ActionAssertTexts, Selector: "li", Nth: ptr(0), Texts: []string{"One Copy"}}, "nth picks one element"},
 	} {
-		c.step.Timeout = "300ms"
+		c.step.Timeout = "0s"
 		if err := failSteps(t, br, env, c.step); !strings.Contains(err.Error(), c.err) {
 			t.Errorf("%s: got %v, want %q", StepSummary(c.step), err, c.err)
 		}
@@ -635,7 +636,7 @@ func TestFrames(t *testing.T) {
 		{Step{Action: ActionClick, Frame: "#same", X: ptr(1.0), Y: ptr(1.0)}, "a frame scopes a step's selector or role"},
 		{Step{Action: ActionAssertURL, Frame: "#same", Text: "x"}, "a frame scopes a step's selector or role"},
 	} {
-		c.step.Timeout = "300ms"
+		c.step.Timeout = "0s"
 		if err := failSteps(t, br, env, c.step); !strings.Contains(err.Error(), c.err) {
 			t.Errorf("%s: got %v, want %q", StepSummary(c.step), err, c.err)
 		}
@@ -643,7 +644,7 @@ func TestFrames(t *testing.T) {
 	// Chrome does not render a cross-origin frame out of view, so its roles
 	// cannot be read.
 	runSteps(t, br, env, Step{Action: ActionEval, Expression: "scrollTo(0, 0)"})
-	if err := failSteps(t, br, env, Step{Action: ActionAssertCount, Frame: "#cross", Role: "button", Count: 1, Timeout: "300ms"}); !strings.Contains(err.Error(), "out of view") {
+	if err := failSteps(t, br, env, Step{Action: ActionAssertCount, Frame: "#cross", Role: "button", Count: 1, Timeout: "0s"}); !strings.Contains(err.Error(), "out of view") {
 		t.Errorf("role in a cross-origin frame out of view: %v", err)
 	}
 }
@@ -776,7 +777,7 @@ func TestCrossOriginFrameInView(t *testing.T) {
 		{Step{Action: ActionAssertCount, Frame: "#none", Role: "button", Count: 1}, "roles in the cross-origin frame #none cannot be found while it is hidden or out of view"},
 		{Step{Action: ActionClick, Frame: "#none", Selector: "#go"}, "frame #none is not visible"},
 	} {
-		c.step.Timeout = "1s"
+		c.step.Timeout = "0s"
 		if err := failSteps(t, br, env, c.step); !strings.Contains(err.Error(), c.err) {
 			t.Errorf("%s: got %v, want %q", StepSummary(c.step), err, c.err)
 		}
@@ -883,7 +884,7 @@ customElements.define('x-picker', class extends HTMLElement {
 		{Step{Action: ActionAssertDisabled, Selector: "#on"}, "#on is enabled"},
 		{Step{Action: ActionAssertFocused, Selector: "#name"}, "#name is not focused; button#on is"},
 	} {
-		c.step.Timeout = "300ms"
+		c.step.Timeout = "0s"
 		if err := failSteps(t, br, env, Step{Action: ActionNavigate, URL: "/"}, Step{Action: ActionFill, Selector: "#name", Value: "typed"}, Step{Action: ActionClick, Selector: "#on"}, c.step); err == nil || !strings.Contains(err.Error(), c.err) {
 			t.Errorf("%s: got %v, want %q", StepSummary(c.step), err, c.err)
 		}
@@ -942,12 +943,12 @@ func TestClick(t *testing.T) {
 		Step{Action: ActionClick, X: ptr(50.0), Y: ptr(20.0)},
 		Step{Action: ActionEval, Expression: `log.at(-1)`, Expect: ptr("click:b:0:1@50,20")},
 	)
-	if err := failSteps(t, br, env, Step{Action: ActionClick, Selector: "#off", Timeout: "300ms"}); !strings.Contains(err.Error(), "#off is disabled") {
+	if err := failSteps(t, br, env, Step{Action: ActionClick, Selector: "#off", Timeout: "0s"}); !strings.Contains(err.Error(), "#off is disabled") {
 		t.Errorf("disabled click error = %v", err)
 	}
 	err := failSteps(t, br, env,
 		Step{Action: ActionEval, Expression: `document.getElementById('cover').style.display = 'block'`},
-		Step{Action: ActionClick, Selector: "#b", Timeout: "300ms"})
+		Step{Action: ActionClick, Selector: "#b", Timeout: "0s"})
 	if !strings.Contains(err.Error(), "#b is covered by div#cover") {
 		t.Errorf("covered click error = %v", err)
 	}
@@ -955,7 +956,7 @@ func TestClick(t *testing.T) {
 	// middle of its bounding box, which is on neither.
 	runSteps(t, br, env,
 		Step{Action: ActionEval, Expression: `log = []; document.getElementById('cover').style.display = 'none'; document.body.insertAdjacentHTML('beforeend', '<p style="width: 200px; font: 16px monospace">aaaaaaaaaaaaaaaaaa <a id="wrap" href="#w">bbbbbbbbbb cccccccccccccccccc</a></p>')`},
-		Step{Action: ActionClick, Selector: "#wrap", Timeout: "1s"},
+		Step{Action: ActionClick, Selector: "#wrap", Timeout: "0s"},
 		Step{Action: ActionEval, Expression: `location.hash + ' ' + log.at(-1).split('@')[0]`, Expect: ptr("#w click:wrap:0:1")},
 	)
 	// A click waits for the element to be uncovered.
@@ -1022,7 +1023,7 @@ for (const type of ['click', 'touchstart']) {
 		Step{Action: ActionEval, Expression: `log.join(' ') + ' ' + go.style.left`, Expect: ptr("touchstart:go click:go 200px")},
 		// Anything in the button or link an element is in counts as it.
 		Step{Action: ActionEval, Expression: `log = []`},
-		Step{Action: ActionClick, Selector: "#label", Timeout: "1s"},
+		Step{Action: ActionClick, Selector: "#label", Timeout: "0s"},
 		Step{Action: ActionEval, Expression: `log.join(' ')`, Expect: ptr("click:count")},
 		// So does a click in a frame.
 		Step{Action: ActionEval, Expression: `frames[0].shift = true`},
@@ -1184,13 +1185,13 @@ document.addEventListener('change', e => log.push('change:' + e.target.id));
 		Step{Action: ActionInsertText, Value: "b ü😀"},
 		Step{Action: ActionEval, Expression: `document.getElementById('t').value + ' ' + log.join(' ')`, Expect: ptr("ab ü😀 input:insertText:b ü😀")},
 	)
-	if err := failSteps(t, br, env, Step{Action: ActionFill, Selector: "#off", Value: "x", Timeout: "300ms"}); !strings.Contains(err.Error(), "#off is disabled") {
+	if err := failSteps(t, br, env, Step{Action: ActionFill, Selector: "#off", Value: "x", Timeout: "0s"}); !strings.Contains(err.Error(), "#off is disabled") {
 		t.Errorf("disabled fill error = %v", err)
 	}
-	if err := failSteps(t, br, env, Step{Action: ActionFill, Selector: "#s", Value: "zzz", Timeout: "300ms"}); !strings.Contains(err.Error(), "no option") {
+	if err := failSteps(t, br, env, Step{Action: ActionFill, Selector: "#s", Value: "zzz", Timeout: "0s"}); !strings.Contains(err.Error(), "no option") {
 		t.Errorf("bad option fill error = %v", err)
 	}
-	if err := failSteps(t, br, env, Step{Action: ActionFill, Selector: "#gone", Value: "x", Timeout: "300ms"}); !strings.Contains(err.Error(), "#gone is not visible") {
+	if err := failSteps(t, br, env, Step{Action: ActionFill, Selector: "#gone", Value: "x", Timeout: "0s"}); !strings.Contains(err.Error(), "#gone is not visible") {
 		t.Errorf("hidden fill error = %v", err)
 	}
 }
@@ -1235,7 +1236,7 @@ func TestKeysIntoElement(t *testing.T) {
 		{Step{Action: ActionAssertNotFocused, Selector: "#email"}, "#email is focused"},
 		{Step{Action: ActionAssertNotFocused, Selector: "#missing"}, "no element matches #missing"},
 	} {
-		c.step.Timeout = "300ms"
+		c.step.Timeout = "0s"
 		if err := failSteps(t, br, env, c.step); !strings.Contains(err.Error(), c.err) {
 			t.Errorf("%s: got %v, want %q", StepSummary(c.step), err, c.err)
 		}
@@ -1373,7 +1374,7 @@ func TestSave(t *testing.T) {
 		{Step{Action: ActionEval, Expression: `1`, Save: "a-b"}, "save takes a name of letters, digits and _"},
 		{Step{Action: ActionClick, Selector: "iframe", Save: "X"}, "save keeps an eval's result"},
 	} {
-		c.step.Timeout = "300ms"
+		c.step.Timeout = "0s"
 		if err := failSteps(t, br, env, c.step); !strings.Contains(err.Error(), c.err) {
 			t.Errorf("%s: got %v, want %q", StepSummary(c.step), err, c.err)
 		}
@@ -1473,7 +1474,7 @@ func TestListAndTextAssertions(t *testing.T) {
 		{Step{Action: ActionWaitText, Selector: "#p", Text: "hello"}, "wait_text looks at the whole page; use assert_text_contains on the element"},
 		{Step{Action: ActionWaitTextGone, Role: "button", Text: "x"}, "wait_text_gone looks at the whole page; use assert_text_not_contains on the element"},
 	} {
-		c.step.Timeout = "300ms"
+		c.step.Timeout = "0s"
 		if err := failSteps(t, br, env, c.step); !strings.Contains(err.Error(), c.err) {
 			t.Errorf("%s: got %v, want %q", StepSummary(c.step), err, c.err)
 		}
@@ -1507,7 +1508,7 @@ func TestViewportAssertions(t *testing.T) {
 		{Step{Action: ActionAssertNotInViewport, Selector: "#far", Ratio: 0.5}, `assert_not_in_viewport: #far is 100% in the viewport`},
 		{Step{Action: ActionAssertNotInViewport, Selector: "#none"}, `no element matches #none`},
 	} {
-		c.step.Timeout = "300ms"
+		c.step.Timeout = "0s"
 		if err := failSteps(t, br, env, c.step); !strings.Contains(err.Error(), c.err) {
 			t.Errorf("%s: got %v, want %q", StepSummary(c.step), err, c.err)
 		}
@@ -1543,7 +1544,7 @@ func TestPoint(t *testing.T) {
 		{Step{Action: ActionClick, Point: "({x: 1})"}, `click: point is {"x":1}, not {x, y}`},
 		{Step{Action: ActionClick, Point: "({x: 1, y: 1})", Selector: "#b"}, "click: point replaces selector, role, x and y"},
 	} {
-		c.step.Timeout = "300ms"
+		c.step.Timeout = "0s"
 		if err := failSteps(t, br, env, c.step); !strings.Contains(err.Error(), c.err) {
 			t.Errorf("%s: got %v, want %q", StepSummary(c.step), err, c.err)
 		}

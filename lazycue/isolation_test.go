@@ -103,7 +103,7 @@ func TestBrowsersAreIsolated(t *testing.T) {
 	}
 	sees := func(br *Browser, want string) {
 		t.Helper()
-		runSteps(t, br, env, Step{Action: ActionEval, Expression: seenJS, Expect: ptr(want), Timeout: "1s"})
+		runSteps(t, br, env, Step{Action: ActionEval, Expression: seenJS, Expect: ptr(want), Timeout: "0s"})
 	}
 
 	a := open(nil)

@@ -109,7 +109,7 @@ func TestHarnessFailureAsksForUsefulCount(t *testing.T) {
 	t.Cleanup(ts.Close)
 	description := "The page has a heading."
 	h := New(Options{BaseURL: ts.URL, CacheDir: t.TempDir()})
-	if err := SaveCachedTest(h.opts.CacheDir, description, []byte(`[{"action":"navigate","url":"/"},{"action":"assert_visible","selector":"h1","timeout":"100ms"}]`), 1, nil); err != nil {
+	if err := SaveCachedTest(h.opts.CacheDir, description, []byte(`[{"action":"navigate","url":"/"},{"action":"assert_visible","selector":"h1","timeout":"0s"}]`), 1, nil); err != nil {
 		t.Fatal(err)
 	}
 	tb := &fatalTB{TB: t}
@@ -144,7 +144,7 @@ func TestHarnessFailedHealAsksForUsefulCount(t *testing.T) {
 	t.Cleanup(api.Close)
 	description := "The page has a heading."
 	h := New(Options{BaseURL: ts.URL, CacheDir: t.TempDir(), AnthropicBaseURL: api.URL, AnthropicAPIKey: "test"})
-	if err := SaveCachedTest(h.opts.CacheDir, description, []byte(`[{"action":"navigate","url":"/"},{"action":"assert_visible","selector":"h1","timeout":"100ms"}]`), 1, nil); err != nil {
+	if err := SaveCachedTest(h.opts.CacheDir, description, []byte(`[{"action":"navigate","url":"/"},{"action":"assert_visible","selector":"h1","timeout":"0s"}]`), 1, nil); err != nil {
 		t.Fatal(err)
 	}
 	tb := &fatalTB{TB: t}

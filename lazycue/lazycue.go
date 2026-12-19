@@ -81,7 +81,7 @@ func (e *Env) call(ctx context.Context, step Step) (string, error) {
 		return "", fmt.Errorf("call: no function %q (have: %s)", step.Value, strings.Join(slices.Sorted(maps.Keys(e.Calls)), ", "))
 	}
 	timeout := parseTimeout(step.Timeout, defaultStepTimeout)
-	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	callCtx, cancel := context.WithTimeout(ctx, roundTrip(timeout))
 	defer cancel()
 	return expectResult(ctx, step, timeout, func() (string, error) { return f(callCtx) })
 }

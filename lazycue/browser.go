@@ -541,7 +541,7 @@ func (b *Browser) tab(step Step) (context.Context, *tabState, error) {
 		return b.ctx, b.first, nil
 	}
 	timeout := parseTimeout(step.Timeout, defaultStepTimeout)
-	deadline := time.After(timeout)
+	deadline := time.After(roundTrip(timeout))
 	for {
 		b.mu.Lock()
 		t, ok := b.tabs[step.Tab]
@@ -552,14 +552,17 @@ func (b *Browser) tab(step Step) (context.Context, *tabState, error) {
 			case <-t.ready:
 				return t.ctx, t.state, t.err
 			case <-deadline:
-				return nil, nil, fmt.Errorf("tab %q is not ready after %s", step.Tab, timeout)
+				return nil, nil, fmt.Errorf("tab %q is not ready after %s", step.Tab, roundTrip(timeout))
 			}
 		}
 		if !popupName.MatchString(step.Tab) {
 			if step.Action == ActionNavigate {
-				return b.openTab(step.Tab, timeout)
+				return b.openTab(step.Tab, roundTrip(timeout))
 			}
 			return nil, nil, mistake{fmt.Errorf("tab %q is not open; open it with a navigate step", step.Tab)}
+		}
+		if timeout == 0 {
+			return nil, nil, fmt.Errorf("no page has opened a popup for tab %q", step.Tab)
 		}
 		select {
 		case <-changed:
@@ -950,7 +953,7 @@ func (b *Browser) run(ctx context.Context, env *Env, step Step) (string, error) 
 		// Bound evaluation on the tab context, which has no deadline of its
 		// own: a wedged renderer would otherwise stall here until the whole-test
 		// budget expired instead of failing this step.
-		runCtx, cancel := context.WithTimeout(tabCtx, timeout)
+		runCtx, cancel := context.WithTimeout(tabCtx, roundTrip(timeout))
 		defer cancel()
 		out, err := expectResult(ctx, step, timeout, func() (string, error) {
 			var result any
@@ -1016,6 +1019,9 @@ func (b *Browser) retry(ctx context.Context, env *Env, step Step) error {
 		if err == nil || errors.As(err, new(mistake)) {
 			return err
 		}
+		if timeout == 0 {
+			return err
+		}
 		left := time.Until(deadline)
 		if left <= 0 {
 			return fmt.Errorf("after %s, %w", timeout, err)
@@ -1035,7 +1041,7 @@ func (b *Browser) retry(ctx context.Context, env *Env, step Step) error {
 // wait_visible, poll until the expected value is observed or the timeout
 // expires, so a value that is merely SLOW to settle under CI load doesn't
 // spuriously fail the step (which would trigger a costly LLM heal). The probe
-// must therefore have no side effects.
+// must therefore have no side effects. With timeout 0 it probes once.
 func expectResult(ctx context.Context, step Step, timeout time.Duration, probe func() (string, error)) (string, error) {
 	if step.Expect == nil {
 		return probe()
@@ -1058,6 +1064,9 @@ func expectResult(ctx context.Context, step Step, timeout time.Duration, probe f
 			// Transient errors (element not present yet) are not fatal
 			// while we still have time to poll.
 			last, have = "<error: "+err.Error()+">", true
+		}
+		if timeout == 0 {
+			return last, fmt.Errorf("%s: expected %q, got %q", step.Action, want, last)
 		}
 		if time.Now().After(deadline) {
 			return last, fmt.Errorf("timeout after %s: %s: expected %q, got %q", timeout, step.Action, want, last)
@@ -1202,14 +1211,14 @@ func (b *Browser) executeStepErr(ctx, tabCtx context.Context, st *tabState, base
 	// the entire per-test budget instead of failing its own step. See
 	// TestBlockingStepsHonorTheirTimeout.
 	runBounded := func(actions ...chromedp.Action) error {
-		runCtx, cancel := context.WithTimeout(tabCtx, timeout)
+		runCtx, cancel := context.WithTimeout(tabCtx, roundTrip(timeout))
 		defer cancel()
 		err := chromedp.Run(runCtx, actions...)
 		if err != nil && runCtx.Err() != nil && ctx.Err() == nil {
 			// Report the step's own timeout rather than a bare
 			// "context deadline exceeded", which reads like an
 			// infrastructure failure and hides which step stalled.
-			return fmt.Errorf("timeout after %s: %s %s: %w", timeout, step.Action, step.Selector, err)
+			return fmt.Errorf("timeout after %s: %s %s: %w", roundTrip(timeout), step.Action, step.Selector, err)
 		}
 		return err
 	}
@@ -1230,7 +1239,7 @@ func (b *Browser) executeStepErr(ctx, tabCtx context.Context, st *tabState, base
 			// Another tab opened "on the same page": the first tab's current
 			// URL, which a script cannot spell out when the app assigned it
 			// (a conversation's /c/<slug>, say).
-			locCtx, cancel := context.WithTimeout(b.ctx, timeout)
+			locCtx, cancel := context.WithTimeout(b.ctx, roundTrip(timeout))
 			defer cancel()
 			if err := chromedp.Run(locCtx, chromedp.Location(&url)); err != nil {
 				return fmt.Errorf("navigate: read first tab's URL: %w", err)
@@ -2318,7 +2327,7 @@ func (b *Browser) atPoint(ctx, tabCtx context.Context, st *tabState, timeout tim
 	// run runs f with time of its own: the element may have become ready
 	// just as the step's timeout ran out.
 	run := func(f func(ctx context.Context) error) error {
-		runCtx, cancel := context.WithTimeout(tabCtx, timeout)
+		runCtx, cancel := context.WithTimeout(tabCtx, roundTrip(timeout))
 		defer cancel()
 		return chromedp.Run(runCtx, chromedp.ActionFunc(f))
 	}
@@ -2459,7 +2468,8 @@ func (b *Browser) point(ctx, tabCtx context.Context, timeout time.Duration, step
 // assertion is unchanged: it must still hold within the window, and a check
 // that never passes (a genuine mismatch, e.g. a forever-spinner regression)
 // still fails after the timeout. Polling only tolerates late settling; it never
-// turns a currently-passing assert into a failure.
+// turns a currently-passing assert into a failure. With timeout 0 it runs
+// check once and returns its error as it is.
 func (b *Browser) pollCheck(ctx, tabCtx context.Context, timeout time.Duration, check func(runCtx context.Context) error) error {
 	// One tab context bounded by the whole polling window, handed to each
 	// check. Several chromedp actions (TextContent, AttributeValue, Click, …)
@@ -2467,7 +2477,7 @@ func (b *Browser) pollCheck(ctx, tabCtx context.Context, timeout time.Duration, 
 	// tab context could hang forever *inside* an iteration and the deadline
 	// below would never be consulted. Bounding it here means a stuck check
 	// unblocks when the step's own timeout expires.
-	runCtx, cancel := context.WithTimeout(tabCtx, timeout)
+	runCtx, cancel := context.WithTimeout(tabCtx, roundTrip(timeout))
 	defer cancel()
 	deadline := time.Now().Add(timeout)
 	var last error
@@ -2475,6 +2485,9 @@ func (b *Browser) pollCheck(ctx, tabCtx context.Context, timeout time.Duration, 
 		err := check(runCtx)
 		if err == nil {
 			return nil
+		}
+		if timeout == 0 {
+			return err
 		}
 		// Keep the last error over that of a check cut short by the
 		// deadline, which says nothing about the page.
@@ -2495,7 +2508,7 @@ func (b *Browser) pollCheck(ctx, tabCtx context.Context, timeout time.Duration, 
 // pollJS polls a JS expression, in the document of the iframe frame matches
 // when set, until it returns true or the timeout expires.
 func (b *Browser) pollJS(ctx, tabCtx context.Context, timeout time.Duration, frame, expr string) error {
-	runCtx, cancel := context.WithTimeout(tabCtx, timeout)
+	runCtx, cancel := context.WithTimeout(tabCtx, roundTrip(timeout))
 	defer cancel()
 	deadline := time.Now().Add(timeout)
 	interval := 200 * time.Millisecond
@@ -2508,6 +2521,9 @@ func (b *Browser) pollJS(ctx, tabCtx context.Context, timeout time.Duration, fra
 			return nil
 		}
 
+		if timeout == 0 {
+			return fmt.Errorf("not true: %s%s", expr, inFrame(Step{Frame: frame}))
+		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("timeout after %s waiting for: %s%s", timeout, expr, inFrame(Step{Frame: frame}))
 		}
@@ -2531,7 +2547,7 @@ func (b *Browser) goHistory(ctx, tabCtx context.Context, timeout time.Duration, 
 		by, which = 1, "later"
 	}
 	mark := strconv.FormatInt(time.Now().UnixNano(), 36)
-	runCtx, cancel := context.WithTimeout(tabCtx, timeout)
+	runCtx, cancel := context.WithTimeout(tabCtx, roundTrip(timeout))
 	defer cancel()
 	if err := chromedp.Run(runCtx, chromedp.ActionFunc(func(ctx context.Context) error {
 		cur, entries, err := page.GetNavigationHistory().Do(ctx)
@@ -2552,7 +2568,9 @@ func (b *Browser) goHistory(ctx, tabCtx context.Context, timeout time.Duration, 
 	})); err != nil {
 		return err
 	}
-	return b.pollCheck(ctx, tabCtx, timeout, func(runCtx context.Context) error {
+	// The load is part of the step, as navigate's is, even for one that
+	// checks once.
+	return b.pollCheck(ctx, tabCtx, roundTrip(timeout), func(runCtx context.Context) error {
 		var loaded bool
 		if err := chromedp.Run(runCtx, chromedp.Evaluate(fmt.Sprintf(
 			`(window.__lazycueMark !== %[1]q || window.__lazycuePopped === %[1]q) && document.readyState === 'complete'`, mark,
@@ -2566,17 +2584,25 @@ func (b *Browser) goHistory(ctx, tabCtx context.Context, timeout time.Duration, 
 	})
 }
 
-// parseTimeout parses a duration string like "10s", "5s", etc.
-// Returns the default if the string is empty or unparseable.
+// parseTimeout parses a step's timeout, a duration such as "10s": how long
+// it waits for its condition. "0s" checks once, without waiting. Empty,
+// unparseable or negative is def.
 func parseTimeout(s string, def time.Duration) time.Duration {
-	if s == "" {
-		return def
-	}
 	d, err := time.ParseDuration(s)
-	if err != nil {
+	if err != nil || d < 0 {
 		return def
 	}
 	return d
+}
+
+// roundTrip is how long a step with timeout gives the browser to answer:
+// its timeout, or defaultStepTimeout for a step that checks once, whose one
+// check a loaded host must not cut short.
+func roundTrip(timeout time.Duration) time.Duration {
+	if timeout == 0 {
+		return defaultStepTimeout
+	}
+	return timeout
 }
 
 // keyNames maps the names a press_key step may use to chromedp key
@@ -2733,7 +2759,7 @@ func (b *Browser) touch(ctx, tabCtx context.Context, st *tabState, timeout time.
 		return fmt.Errorf("touch: value %q is not start, move, end or cancel", step.Value)
 	}
 	if typ == input.TouchEnd || typ == input.TouchCancel {
-		runCtx, cancel := context.WithTimeout(tabCtx, timeout)
+		runCtx, cancel := context.WithTimeout(tabCtx, roundTrip(timeout))
 		defer cancel()
 		st.touches = nil
 		return chromedp.Run(runCtx, input.DispatchTouchEvent(typ, []*input.TouchPoint{}))
