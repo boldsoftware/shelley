@@ -1408,6 +1408,8 @@ type NameSource string
 const (
 	// NameGenerated is the name generated from the first message.
 	NameGenerated NameSource = "generated"
+	// NameAuto is the name given after the first turn, from its reply.
+	NameAuto      NameSource = "auto"
 	NameUser      NameSource = "user"
 	NameHook      NameSource = "hook"
 	NameTitle     NameSource = "title"
@@ -1496,6 +1498,80 @@ func (db *DB) SetConversationSlugIfUnset(ctx context.Context, conversationID, sl
 		return err
 	})
 	return &conversation, updated, err
+}
+
+// RenameNotice is the user_data of a MessageTypeRename message.
+type RenameNotice struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// FirstTurnMayRename reports whether a conversation's first turn may still
+// rename it: it has no name yet, or only the one generated from its first
+// message.
+func FirstTurnMayRename(conversation *generated.Conversation, names []generated.ConversationName) bool {
+	switch len(names) {
+	case 0:
+		return conversation.Slug == nil || *conversation.Slug == ""
+	case 1:
+		return names[0].Source == string(NameGenerated)
+	}
+	return false
+}
+
+// AutoRenameConversation names a conversation after its first turn: base, or
+// the first SlugCandidate of it that no conversation has had, for reason.
+// It does so only if FirstTurnMayRename and no user message has come after
+// endSeq, where that turn ended. Replacing the first message's name appends
+// a rename notice. It returns the name given, or "" for none.
+func (db *DB) AutoRenameConversation(ctx context.Context, conversationID string, endSeq int64, base, reason string) (string, *generated.Message, error) {
+	var name string
+	var notice *generated.Message
+	err := db.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
+		q := generated.New(tx.Conn())
+		conversation, err := q.GetConversation(ctx, conversationID)
+		if err != nil {
+			return err
+		}
+		names, err := q.ListConversationNames(ctx, conversationID)
+		if err != nil || !FirstTurnMayRename(&conversation, names) {
+			return err
+		}
+		newer, err := q.HasMessageOfTypeAfter(ctx, generated.HasMessageOfTypeAfterParams{ConversationID: conversationID, Type: string(MessageTypeUser), SequenceID: endSeq})
+		if err != nil || newer != 0 {
+			return err
+		}
+		for attempt := range SlugAttempts {
+			candidate := SlugCandidate(base, attempt)
+			if len(names) > 0 && candidate == names[0].Slug {
+				return nil
+			}
+			_, err := renameTx(ctx, q, conversationID, candidate, NameAuto, reason)
+			if errors.Is(err, ErrSlugTaken) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			name = candidate
+			if len(names) == 0 {
+				return nil
+			}
+			m, err := insertMessageTx(ctx, tx, CreateMessageParams{
+				ConversationID:      conversationID,
+				Type:                MessageTypeRename,
+				UserData:            RenameNotice{From: names[0].Slug, To: candidate},
+				ExcludedFromContext: true,
+			})
+			notice = &m
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	return name, notice, nil
 }
 
 // ListConversationNames returns the names a conversation has had, oldest
@@ -1921,6 +1997,10 @@ const (
 	// It is an appended message rather than a mutable column because of the
 	// append-only invariant described on MessageType above.
 	MessageTypeSlug MessageType = "slug"
+	// MessageTypeRename notes that the conversation renamed itself after its
+	// first turn (see AutoRenameConversation). user_data holds a RenameNotice.
+	// User-visible only, never sent to the LLM.
+	MessageTypeRename MessageType = "rename"
 	// MessageTypeLiveTranscript identifies historical display-only caption
 	// records. New calls do not write them.
 	MessageTypeLiveTranscript MessageType = "livetranscript"

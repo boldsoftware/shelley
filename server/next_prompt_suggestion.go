@@ -40,6 +40,8 @@ const (
 // turnEndAsk is what a turn-end request asks for.
 type turnEndAsk struct {
 	awaitingUser, suggestion, vocabulary bool
+	// rename, if set, offers the conversation a new name.
+	rename *renameOffer
 }
 
 // purpose is the usage purpose of a request that asks for ask.
@@ -49,8 +51,10 @@ func (ask turnEndAsk) purpose() string {
 		return nextPromptSuggestionPurpose
 	case ask.awaitingUser:
 		return awaitingUserPurpose
-	default:
+	case ask.vocabulary:
 		return dictationVocabularyPurpose
+	default:
+		return autoRenamePurpose
 	}
 }
 
@@ -69,6 +73,10 @@ func turnEndPrompt(ask turnEndAsk) string {
 		fields = append(fields, `"vocabulary": [{"heard": "<text>", "meant": "<term>"}, ...]`)
 		sections = append(sections, dictationVocabularyPrompt)
 	}
+	if ask.rename != nil {
+		fields = append(fields, `"rename": null or {"name": "<slug>", "reason": "<text>"}`)
+		sections = append(sections, ask.rename.prompt())
+	}
 	return "<turn_end_request>\n" +
 		"This is not a task to work on: do not call any tools, and answer immediately, without extended thinking. Your whole reply is the one JSON object described below.\n\n" +
 		"This request was added automatically; the user didn't write it.\n\n" +
@@ -79,8 +87,9 @@ func turnEndPrompt(ask turnEndAsk) string {
 
 // requestAfterTurnLocked asks the model, in the background, about the turn
 // that ended at endSeq: whether the conversation is now waiting on the user,
-// what the user will type next, and which terms the transcription of the
-// turn's dictation got wrong, whichever are on and apply.
+// what the user will type next, which terms the transcription of the turn's
+// dictation got wrong, and whether to rename the conversation, whichever are
+// on and apply.
 // The request is the next turn's would-be prefix, the turn's last request and
 // what followed it, plus the prompt, so the provider's prompt cache covers
 // nearly all of it. Idle work cancellation stops it. It reports whether it
@@ -131,6 +140,9 @@ func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int6
 		}
 	}
 	ask.vocabulary = len(dictated) > 0
+	if ask.rename, err = s.autoRenameOffer(ctx, cm.conversationID); err != nil {
+		cm.logger.Warn("Not offering a rename", "error", err)
+	}
 	if !ask.awaitingUser {
 		// Nothing for the turn end's notifications to wait for.
 		s.turnEndJudged(cm.conversationID, endSeq, "")
@@ -187,6 +199,12 @@ func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int6
 	s.notifySubscribers(context.WithoutCancel(ctx), cm.conversationID, *marker)
 	if ask.vocabulary {
 		cm.learnDictationVocabulary(resp, dictated, req.System, history)
+	}
+	if ask.rename != nil {
+		// New activity cancels ctx, and the rename with it.
+		if err := cm.autoRename(ctx, ask.rename, endSeq, resp); err != nil && ctx.Err() == nil {
+			cm.logger.Warn("unusable rename", "error", err)
+		}
 	}
 	return reply.Awaiting, nil
 }

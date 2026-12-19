@@ -22,7 +22,8 @@ WHERE m.conversation_id = ?2
   -- never incurred. Leaving a hole in the copied sequence is fine here: this
   -- already copies a single generation while preserving source sequence_ids, so
   -- forks legitimately have gaps and clients must already tolerate them.
-  AND m.type != 'slug'
+  -- Skip rename notices too: they tell of names the fork never had.
+  AND m.type NOT IN ('slug', 'rename')
 ORDER BY m.sequence_id ASC
 `
 
@@ -275,7 +276,7 @@ func (q *Queries) GetAgentMessageBefore(ctx context.Context, arg GetAgentMessage
 
 const getGenerationAtOrBeforeSequence = `-- name: GetGenerationAtOrBeforeSequence :one
 SELECT generation FROM messages
-WHERE conversation_id = ? AND sequence_id <= ? AND type != 'slug'
+WHERE conversation_id = ? AND sequence_id <= ? AND type NOT IN ('slug', 'rename')
 ORDER BY sequence_id DESC LIMIT 1
 `
 
@@ -288,7 +289,7 @@ type GetGenerationAtOrBeforeSequenceParams struct {
 // Used by fork to copy the generation that was active at the fork point,
 // which may be older than the conversation's current_generation.
 //
-// Slug markers are excluded, matching CopyMessagesForFork. A marker is stamped
+// Slug markers and rename notices are excluded, matching CopyMessagesForFork. A marker is stamped
 // with whatever current_generation holds when the (racing, 15s-timeout) slug
 // goroutine lands, so a marker written after a compaction bumped the generation
 // would otherwise answer this question with the new generation and make the fork
@@ -319,12 +320,12 @@ func (q *Queries) GetGenerationMaxSequenceID(ctx context.Context, arg GetGenerat
 
 const getLatestActionableMessage = `-- name: GetLatestActionableMessage :one
 SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data, usage_data, created_at, display_data, excluded_from_context, generation, llm_api_url, model_name, forked_from_message_id, user_email, other_usage_data, external_message_id, turn_end FROM messages
-WHERE conversation_id = ? AND type NOT IN ('slug', 'livetranscript')
+WHERE conversation_id = ? AND type NOT IN ('slug', 'rename', 'livetranscript')
 ORDER BY sequence_id DESC
 LIMIT 1
 `
 
-// The latest actionable row. Invisible slug/call-transcript bookkeeping can
+// The latest actionable row. Slug, rename, and call-transcript bookkeeping can
 // arrive after a turn's error; it must not disable Retry/Continue affordances.
 func (q *Queries) GetLatestActionableMessage(ctx context.Context, conversationID string) (Message, error) {
 	row := q.db.QueryRowContext(ctx, getLatestActionableMessage, conversationID)
@@ -490,6 +491,23 @@ type HasExternalMessageParams struct {
 // Whether a channel message was already recorded in the conversation.
 func (q *Queries) HasExternalMessage(ctx context.Context, arg HasExternalMessageParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, hasExternalMessage, arg.ConversationID, arg.ExternalMessageID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const hasMessageOfTypeAfter = `-- name: HasMessageOfTypeAfter :one
+SELECT EXISTS (SELECT 1 FROM messages WHERE conversation_id = ? AND type = ? AND sequence_id > ?)
+`
+
+type HasMessageOfTypeAfterParams struct {
+	ConversationID string `json:"conversation_id"`
+	Type           string `json:"type"`
+	SequenceID     int64  `json:"sequence_id"`
+}
+
+func (q *Queries) HasMessageOfTypeAfter(ctx context.Context, arg HasMessageOfTypeAfterParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, hasMessageOfTypeAfter, arg.ConversationID, arg.Type, arg.SequenceID)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err

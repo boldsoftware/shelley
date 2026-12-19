@@ -1465,14 +1465,13 @@ const btwExchanges = ref<BtwExchange[]>([]);
 // retry (or any new turn) appends a message, the error is no longer at the
 // bottom and retrying it would be a server-side no-op.
 //
-// Slug markers don't count. They render as nothing, carry only the usage of the
-// LLM call that named the conversation, and land at an arbitrary point (that
-// call races the first turn), so treating one as "last" would hide the Retry
-// button on a genuinely retryable error. The server's GetLatestMessage skips
-// them for the same reason.
+// Slug markers and rename notices don't count. They land after the turn, at
+// an arbitrary point (naming races the first turn), so treating one as "last"
+// would hide the Retry button on a genuinely retryable error. The server's
+// GetLatestActionableMessage skips them for the same reason.
 const lastMessageId = computed(() => {
   for (let i = messages.value.length - 1; i >= 0; i--) {
-    if (messages.value[i].type !== "slug" && messages.value[i].type !== "livetranscript") {
+    if (!["slug", "rename", "livetranscript"].includes(messages.value[i].type)) {
       return messages.value[i].message_id;
     }
   }
@@ -1499,7 +1498,7 @@ const nextPromptSuggestion = computed(() => {
   }
   const seq = conv.next_prompt_suggestion_seq;
   for (let i = messages.value.length - 1; i >= 0 && messages.value[i].sequence_id > seq; i--) {
-    if (!["slug", "gitinfo", "modelchange"].includes(messages.value[i].type)) return null;
+    if (!["slug", "gitinfo", "modelchange", "rename"].includes(messages.value[i].type)) return null;
   }
   return conv.next_prompt_suggestion;
 });

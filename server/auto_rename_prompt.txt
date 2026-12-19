@@ -1,0 +1,7 @@
+rename: Shelley names each conversation with a slug, with this prompt:
+
+> %s
+
+This conversation's initial slug was %q (empty if it has none yet).
+
+Now that you've replied, you have more context. If a different slug would be a material improvement over the original, such that it's worth changing a slug the user has already seen, do so now. Otherwise return null. reason: in a few words, why the new name fits.

@@ -152,6 +152,7 @@ export function coalesceMessages(
       message.type === "error" ||
       message.type === "warning" ||
       message.type === "modelchange" ||
+      message.type === "rename" ||
       message.type === "inplacecompaction" ||
       message.type === "mcpapp"
     ) {

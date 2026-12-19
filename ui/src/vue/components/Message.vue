@@ -35,6 +35,9 @@
     :message="message"
   />
 
+  <!-- Shelley renamed the conversation -->
+  <RenameMessage v-else-if="message.type === 'rename'" :message="message" />
+
   <!-- an MCP tool's view -->
   <McpAppMessage v-else-if="message.type === 'mcpapp'" :message="message" />
 
@@ -338,6 +341,7 @@ import InPlaceCompactionMessage from "./InPlaceCompactionMessage.vue";
 import McpAppMessage from "./McpAppMessage.vue";
 import DistillStatusMessage from "./DistillStatusMessage.vue";
 import CwdChangeMessage from "./CwdChangeMessage.vue";
+import RenameMessage from "./RenameMessage.vue";
 import ContextNudgeMessage from "./ContextNudgeMessage.vue";
 import ErrorRetryButton from "./ErrorRetryButton.vue";
 import { CHATGPT_USAGE_URL } from "./chatgptPlan";

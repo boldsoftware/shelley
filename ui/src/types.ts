@@ -550,6 +550,21 @@ export function cwdChange(message: Message): { from: string; to: string; machine
   }
 }
 
+// The names a rename notice records (see RenameMessage.vue), or null if the
+// message isn't one.
+export function renameNotice(
+  message: Message,
+): { from: string; to: string } | null {
+  if (message.type !== "rename" || !message.user_data) return null;
+  try {
+    const n =
+      typeof message.user_data === "string" ? JSON.parse(message.user_data) : message.user_data;
+    return { from: n?.from || "", to: n?.to || "" };
+  } catch {
+    return null;
+  }
+}
+
 // compactsSomething reports whether an in-place compaction record collapses
 // or trims anything; a skip only drops context nudges and earlier calls.
 export function compactsSomething(message: Message): boolean {

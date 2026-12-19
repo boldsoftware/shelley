@@ -47,13 +47,13 @@ LIMIT ? OFFSET ?;
 -- Used by fork to copy the generation that was active at the fork point,
 -- which may be older than the conversation's current_generation.
 --
--- Slug markers are excluded, matching CopyMessagesForFork. A marker is stamped
+-- Slug markers and rename notices are excluded, matching CopyMessagesForFork. A marker is stamped
 -- with whatever current_generation holds when the (racing, 15s-timeout) slug
 -- goroutine lands, so a marker written after a compaction bumped the generation
 -- would otherwise answer this question with the new generation and make the fork
 -- copy the wrong one.
 SELECT generation FROM messages
-WHERE conversation_id = ? AND sequence_id <= ? AND type != 'slug'
+WHERE conversation_id = ? AND sequence_id <= ? AND type NOT IN ('slug', 'rename')
 ORDER BY sequence_id DESC LIMIT 1;
 
 -- name: CopyMessagesForFork :exec
@@ -73,7 +73,8 @@ WHERE m.conversation_id = sqlc.arg('source_conversation_id')
   -- never incurred. Leaving a hole in the copied sequence is fine here: this
   -- already copies a single generation while preserving source sequence_ids, so
   -- forks legitimately have gaps and clients must already tolerate them.
-  AND m.type != 'slug'
+  -- Skip rename notices too: they tell of names the fork never had.
+  AND m.type NOT IN ('slug', 'rename')
 ORDER BY m.sequence_id ASC;
 
 -- name: ListMessagesByType :many
@@ -82,10 +83,10 @@ WHERE conversation_id = ? AND type = ?
 ORDER BY sequence_id ASC;
 
 -- name: GetLatestActionableMessage :one
--- The latest actionable row. Invisible slug/call-transcript bookkeeping can
+-- The latest actionable row. Slug, rename, and call-transcript bookkeeping can
 -- arrive after a turn's error; it must not disable Retry/Continue affordances.
 SELECT * FROM messages
-WHERE conversation_id = ? AND type NOT IN ('slug', 'livetranscript')
+WHERE conversation_id = ? AND type NOT IN ('slug', 'rename', 'livetranscript')
 ORDER BY sequence_id DESC
 LIMIT 1;
 
@@ -370,3 +371,6 @@ FROM messages m, json_each(m.llm_data, '$.Content') c
 WHERE m.conversation_id = ? AND m.type = 'agent' AND m.sequence_id < ?
   AND json_extract(c.value, '$.Type') = 2 AND json_extract(c.value, '$.Text') <> ''
 ORDER BY m.sequence_id, CAST(c.key AS INTEGER);
+
+-- name: HasMessageOfTypeAfter :one
+SELECT EXISTS (SELECT 1 FROM messages WHERE conversation_id = ? AND type = ? AND sequence_id > ?);

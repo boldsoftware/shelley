@@ -67,7 +67,9 @@ export function isVisibleConversationMessage(
   if (mode === "all") return true;
   if (mode === "brief") {
     if (isTypedUserMessage(message)) return true;
-    return ["error", "warning", "modelchange", "profileturn", "mcpapp"].includes(message.type);
+    return ["error", "warning", "modelchange", "profileturn", "mcpapp", "rename"].includes(
+      message.type,
+    );
   }
   if (isHumanUserMessage(message)) return true;
   if (isDistillStatusMessage(message)) return true;
@@ -78,6 +80,7 @@ export function isVisibleConversationMessage(
     "gitinfo",
     "modelchange",
     "profileturn",
+    "rename",
     "inplacecompaction",
     "mcpapp",
   ].includes(message.type);

@@ -1600,6 +1600,9 @@ That's a variety of table widths for testing!`
 // "(still working)". It gives no verdict on a reply that says "(no verdict)",
 // and none the first time it is asked about one that says "(no verdict at
 // first)".
+//
+// It renames the conversation as the user's latest line "Rename: name | reason"
+// says, if any.
 func (s *Service) makeTurnEndResponse(req *llm.Request, prompt string, inputTokens uint64) *llm.Response {
 	var reply string
 	if n := len(req.Messages); n >= 2 {
@@ -1631,6 +1634,22 @@ func (s *Service) makeTurnEndResponse(req *llm.Request, prompt string, inputToke
 			}
 		}
 		answer["vocabulary"] = vocabulary
+	}
+	if strings.Contains(prompt, `"rename":`) {
+		answer["rename"] = nil
+		for _, m := range req.Messages[:len(req.Messages)-1] {
+			for _, c := range m.Content {
+				if m.Role != llm.MessageRoleUser || c.Type != llm.ContentTypeText {
+					continue
+				}
+				for line := range strings.Lines(c.Text) {
+					if rename, ok := strings.CutPrefix(strings.TrimSpace(line), "Rename: "); ok {
+						name, reason, _ := strings.Cut(rename, " | ")
+						answer["rename"] = map[string]string{"name": name, "reason": reason}
+					}
+				}
+			}
+		}
 	}
 	if !strings.Contains(prompt, `"suggestion":`) {
 		text, _ := json.Marshal(answer)

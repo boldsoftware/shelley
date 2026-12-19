@@ -2323,7 +2323,7 @@ func TestConversationNameHistoryRedirects(t *testing.T) {
 	if _, _, err := db.SetConversationSlugIfUnset(ctx, a.ConversationID, "first"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.UpdateConversationSlug(ctx, a.ConversationID, "second", NameHook, ""); err != nil {
+	if _, err := db.UpdateConversationSlug(ctx, a.ConversationID, "second", NameAuto, "the work moved"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.UpdateConversationSlug(ctx, a.ConversationID, "third", NameUser, ""); err != nil {
@@ -2338,7 +2338,7 @@ func TestConversationNameHistoryRedirects(t *testing.T) {
 	for _, n := range names {
 		got = append(got, n.Slug+"/"+n.Source+"/"+n.Reason)
 	}
-	if want := []string{"first/generated/", "second/hook/", "third/user/"}; !slices.Equal(got, want) {
+	if want := []string{"first/generated/", "second/auto/the work moved", "third/user/"}; !slices.Equal(got, want) {
 		t.Fatalf("names = %q, want %q", got, want)
 	}
 
@@ -2386,5 +2386,88 @@ func TestConversationNameHistoryRedirects(t *testing.T) {
 	}
 	if c, err := db.GetConversationBySlug(ctx, "before-history"); err != nil || c.ConversationID != old.ConversationID {
 		t.Fatalf("GetConversationBySlug(before-history) = %v, %v; want %s", c, err, old.ConversationID)
+	}
+}
+
+func TestAutoRenameConversation(t *testing.T) {
+	db := setupTestDB(t)
+	defer db.Close()
+	ctx := t.Context()
+	const endSeq = 0 // before every message
+	newConv := func(generatedName string) string {
+		t.Helper()
+		c, err := db.CreateConversation(ctx, nil, true, nil, nil, ConversationOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if generatedName != "" {
+			if _, _, err := db.SetConversationSlugIfUnset(ctx, c.ConversationID, generatedName); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return c.ConversationID
+	}
+	slugOf := func(id string) string {
+		t.Helper()
+		c, err := db.GetConversationByID(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return *c.Slug
+	}
+	if _, err := db.CreateConversation(ctx, stringPtr("partyline"), true, nil, nil, ConversationOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The first turn replaces the first message's name, once, with a notice.
+	a := newConv("agent-bridge")
+	name, notice, err := db.AutoRenameConversation(ctx, a, endSeq, "partyline", "the project is partyline")
+	if err != nil || name != "partyline-1" || notice == nil {
+		t.Fatalf("AutoRenameConversation = %q, %v, %v", name, notice, err)
+	}
+	var got RenameNotice
+	if err := json.Unmarshal([]byte(*notice.UserData), &got); err != nil {
+		t.Fatal(err)
+	}
+	if want := (RenameNotice{From: "agent-bridge", To: "partyline-1"}); got != want || notice.Type != string(MessageTypeRename) || !notice.ExcludedFromContext {
+		t.Fatalf("notice = %+v (%s, excluded %v), want %+v", got, notice.Type, notice.ExcludedFromContext, want)
+	}
+	if name, _, err := db.AutoRenameConversation(ctx, a, endSeq, "other", "x"); err != nil || name != "" || slugOf(a) != "partyline-1" {
+		t.Fatalf("second AutoRenameConversation = %q, %v; slug %s", name, err, slugOf(a))
+	}
+
+	// Before the first message's name arrives, the first turn names the
+	// conversation, quietly, and that name wins.
+	b := newConv("")
+	if name, notice, err := db.AutoRenameConversation(ctx, b, endSeq, "herbs", "gardening"); err != nil || name != "herbs" || notice != nil {
+		t.Fatalf("AutoRenameConversation without a name = %q, %v, %v", name, notice, err)
+	}
+	if _, updated, err := db.SetConversationSlugIfUnset(ctx, b, "basil"); err != nil || updated || slugOf(b) != "herbs" {
+		t.Fatalf("late first-message name: updated %v, %v; slug %s", updated, err, slugOf(b))
+	}
+
+	// Not once the user has spoken again.
+	c := newConv("basil")
+	if _, err := db.CreateMessage(ctx, CreateMessageParams{ConversationID: c, Type: MessageTypeUser, LLMData: llm.UserStringMessage("hi")}); err != nil {
+		t.Fatal(err)
+	}
+	if name, _, err := db.AutoRenameConversation(ctx, c, endSeq, "herbs-2", "x"); err != nil || name != "" {
+		t.Fatalf("AutoRenameConversation after a user message = %q, %v", name, err)
+	}
+
+	// Not a name anyone else gave.
+	d := newConv("basil-2")
+	if _, err := db.UpdateConversationSlug(ctx, d, "mine", NameUser, ""); err != nil {
+		t.Fatal(err)
+	}
+	if name, _, err := db.AutoRenameConversation(ctx, d, endSeq, "herbs-3", "x"); err != nil || name != "" || slugOf(d) != "mine" {
+		t.Fatalf("AutoRenameConversation of the user's name = %q, %v; slug %s", name, err, slugOf(d))
+	}
+	sub, err := db.CreateConversation(ctx, stringPtr("subagent-name"), false, nil, nil, ConversationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name, _, err := db.AutoRenameConversation(ctx, sub.ConversationID, endSeq, "herbs-4", "x"); err != nil || name != "" {
+		t.Fatalf("AutoRenameConversation of a name from before history = %q, %v", name, err)
 	}
 }

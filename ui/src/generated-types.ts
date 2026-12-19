@@ -213,6 +213,7 @@ export type MessageType =
   | "mcpapp"
   | "profileturn"
   | "slug"
+  | "rename"
   | "inplacecompaction"
   | "livetranscript";
 

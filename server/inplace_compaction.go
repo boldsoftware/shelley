@@ -30,14 +30,14 @@ type contextItem struct {
 // compactedContext converts one generation's context rows (in sequence order)
 // into raw LLM messages: the system prompt messages, and the history with
 // every in-place compaction record applied. Rows that are not part of the
-// conversation (gitinfo, modelchange, slug, error) are skipped. It is the
+// conversation (gitinfo, modelchange, rename, slug, error) are skipped. It is the
 // single place that decides what the model sees; callers layer presentation
 // (sender provenance, distillation overrides) on top via each item's source.
 func compactedContext(logger logWarner, rows []generated.Message) (history []contextItem, system []llm.Message, err error) {
 	for i := range rows {
 		row := &rows[i]
 		switch db.MessageType(row.Type) {
-		case db.MessageTypeGitInfo, db.MessageTypeModelChange, db.MessageTypeSlug, db.MessageTypeError:
+		case db.MessageTypeGitInfo, db.MessageTypeModelChange, db.MessageTypeRename, db.MessageTypeSlug, db.MessageTypeError:
 			continue
 		case db.MessageTypeInPlaceCompaction:
 			c, err := decodeInPlaceCompaction(*row)

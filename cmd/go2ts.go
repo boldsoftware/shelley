@@ -61,6 +61,7 @@ func TS() *go2ts.Go2TS {
 			db.MessageTypeMCPApp,
 			db.MessageTypeProfileTurn,
 			db.MessageTypeSlug,
+			db.MessageTypeRename,
 			db.MessageTypeInPlaceCompaction,
 			db.MessageTypeLiveTranscript,
 		},
