@@ -2137,21 +2137,41 @@ function onDirSelect(path: string) {
 }
 
 // --- Lifecycle ---
+let monacoPreloadTimer: number | null = null;
+let monacoIdleHandle: number | null = null;
 onMounted(() => {
-  const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 2000));
-  idle(() => {
-    loadMonaco()
-      .then((monaco) => {
-        monacoMod = monaco;
-        monacoLoaded.value = true;
-      })
-      .catch(() => {});
-  });
+  // Wait a few seconds after mount before idle-preloading the ~3.8MB Monaco
+  // bundle so it does not compete with initial page render/hydration or run on
+  // short-lived pages that never open the diff viewer. Opening the viewer loads
+  // Monaco immediately via the props.isOpen watcher above.
+  monacoPreloadTimer = window.setTimeout(() => {
+    monacoPreloadTimer = null;
+    if (monacoLoaded.value) return;
+    const start = () => {
+      monacoIdleHandle = null;
+      if (monacoLoaded.value) return;
+      loadMonaco()
+        .then((monaco) => {
+          monacoMod = monaco;
+          monacoLoaded.value = true;
+        })
+        .catch(() => {});
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      monacoIdleHandle = window.requestIdleCallback(start);
+    } else {
+      start();
+    }
+  }, 5000);
   window.addEventListener("resize", handleResize);
   window.visualViewport?.addEventListener("resize", syncCommentViewport);
   window.visualViewport?.addEventListener("scroll", syncCommentViewport);
 });
 onUnmounted(() => {
+  if (monacoPreloadTimer !== null) clearTimeout(monacoPreloadTimer);
+  if (monacoIdleHandle !== null && typeof window.cancelIdleCallback === "function") {
+    window.cancelIdleCallback(monacoIdleHandle);
+  }
   window.removeEventListener("resize", handleResize);
   window.visualViewport?.removeEventListener("resize", syncCommentViewport);
   window.visualViewport?.removeEventListener("scroll", syncCommentViewport);
