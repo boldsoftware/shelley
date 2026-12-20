@@ -552,9 +552,7 @@ export function cwdChange(message: Message): { from: string; to: string; machine
 
 // The names a rename notice records (see RenameMessage.vue), or null if the
 // message isn't one.
-export function renameNotice(
-  message: Message,
-): { from: string; to: string } | null {
+export function renameNotice(message: Message): { from: string; to: string } | null {
   if (message.type !== "rename" || !message.user_data) return null;
   try {
     const n =
