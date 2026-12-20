@@ -18,13 +18,10 @@ exe-scroll:
 exe-scroll-all:
 	@python3 scripts/fetch-exe-scroll.py --all --wait 900
 
-# Build templates into tarballs. gzip -n leaves the time out of them, so a
-# build that embeds them has nothing to redo when the templates are as they were.
+# Build templates into deterministic tarballs so a build that embeds them hits
+# the Go build cache across fresh checkouts.
 templates:
-	@for dir in templates/*/; do \
-		name=$$(basename "$$dir"); \
-		tar --use-compress-program='gzip -n' -cf "templates/$$name.tar.gz" -C "templates/$$name" --exclude='.DS_Store' .; \
-	done
+	@python3 scripts/pack-templates.py
 
 # Build the UI and Go binary
 build: exe-scroll ui templates
