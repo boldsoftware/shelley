@@ -1045,7 +1045,7 @@ import {
 } from "../../services/draftCache";
 import { automaticModelRediscovery, retryModelLookup } from "../../services/modelLookupRetry";
 import { setFaviconStatus } from "../../services/favicon";
-import { workingConversationIds } from "../../utils/workingConversations";
+import { useConversationActivity } from "../composables/conversationActivity";
 import {
   modelAvailabilityAction,
   modelSetupHintKeys,
@@ -1490,7 +1490,7 @@ const nextPromptSuggestion = computed(() => {
   if (
     !nextPromptSuggestionsOn.value ||
     !conv?.next_prompt_suggestion ||
-    conversationWorking.value ||
+    currentActivity.value ||
     loading.value ||
     queuedGhosts.value.length
   ) {
@@ -2030,12 +2030,18 @@ const diffDraftReviewOpen = ref(false);
 const imageCommentTarget = useImageCommentTarget();
 const markdownDoc = useMarkdownDoc();
 const agentWorking = ref(false);
+const activity = useConversationActivity(() => conversations.value);
+// Work runs in the conversation: what it allows only while idle asks this.
 const conversationWorking = computed(
   () =>
     agentWorking.value ||
-    (!!props.conversationId &&
-      workingConversationIds(conversations.value).has(props.conversationId)),
+    (!!props.conversationId && activity.workingIds.value.has(props.conversationId)),
 );
+// Why it isn't the user's move: what it shows asks this.
+const currentActivity = computed(() => {
+  if (agentWorking.value) return "turn";
+  return props.conversationId ? activity.activity(props.conversationId) : null;
+});
 // Page tabs are workspace mode's.
 const pages = workspaceMode
   ? usePageTabs(toRef(props, "conversationId"), messages, conversationWorking)
@@ -5874,7 +5880,7 @@ const statusContentProps = computed(() => {
     streamStatus: props.streamStatus,
     error: error.value,
     agentWorking: agentWorking.value,
-    working: conversationWorking.value,
+    activity: currentActivity.value,
     interrupted: conversationInterrupted.value,
     resumingInterrupted: resumingInterrupted.value,
     cancelling: cancelling.value,
@@ -6208,12 +6214,12 @@ mobileMq.addEventListener("change", onMobileChange);
 // Favicon working indicator; workspace mode's (App.vue) covers every task.
 if (!workspaceMode)
   watch(
-    conversationWorking,
-    (working) => {
+    currentActivity,
+    (busy) => {
       // The completion notification is best-effort: a sleeping/backgrounded tab
       // can miss it. The conversation's authoritative working state is also
       // restored by the stream/list-patch path, so derive both transitions here.
-      setFaviconStatus(working ? "working" : "ready");
+      setFaviconStatus(busy ? "working" : "ready");
     },
     { immediate: true },
   );

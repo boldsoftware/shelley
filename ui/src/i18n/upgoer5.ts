@@ -147,6 +147,7 @@ export const upgoer5: TranslationKeys = {
   duplicateName: "There is already a talk with that name",
   agentIsWorking: "Helper is working...",
   subagentIsWorking: "Little helper is working...",
+  agentAwaitingWork: "Still working: the helper will keep going without you",
   running: "going",
   hideSubagents: "Hide little helpers",
   terminalsPinnedHere: "type boxes stuck to this talk",

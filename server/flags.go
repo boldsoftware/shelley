@@ -58,6 +58,15 @@ var FlagAwaitingUser = featureflags.Register(featureflags.Flag{
 	Default:     true,
 })
 
+// FlagAwaitingUserUI has the web UI show whose move each conversation is by
+// what FlagAwaitingUser recorded (ui/src/utils/workingConversations.ts)
+// instead of by whether work runs in it.
+var FlagAwaitingUserUI = featureflags.Register(featureflags.Flag{
+	Name:        "awaiting-user-ui",
+	Description: "Show a conversation as yours to answer as soon as it waits on you, even while a job it started still runs, and mark one that expects to carry on by itself with an hourglass. Needs awaiting-user.",
+	Default:     false,
+})
+
 // flagOn reports whether the boolean flag f is on: its stored override, or
 // else its default.
 func (s *Server) flagOn(ctx context.Context, f featureflags.Flag) (bool, error) {

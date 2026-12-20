@@ -505,6 +505,7 @@ import {
 import type { ActionRunSummary } from "../services/workspace";
 import PerfHud from "./components/PerfHud.vue";
 import { setFaviconStatus } from "../services/favicon";
+import { useJudged } from "./composables/conversationActivity";
 import { anyTaskRunning } from "../utils/workingConversations";
 import { bookmarkletRecordRequests } from "./composables/bookmarklet";
 
@@ -660,10 +661,11 @@ const workspace = createWorkspace((run: ActionRunSummary) => {
     });
 });
 const refreshWorkspace = () => void workspace.refresh().catch(() => {});
+const judged = useJudged();
 // Workspace mode's favicon shows a dot while any task runs.
 if (workspaceMode)
   watch(
-    () => anyTaskRunning(conversations.value, workspace.data.value?.runs ?? []),
+    () => anyTaskRunning(conversations.value, workspace.data.value?.runs ?? [], judged.value),
     (running) => setFaviconStatus(running ? "working" : "ready"),
     { immediate: true },
   );

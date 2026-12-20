@@ -14948,6 +14948,34 @@ kbd {
   color: white;
 }
 
+/* The marks of a conversation whose move is judged (ActivityMark): its turn's
+   spinner, and the hourglass of an agent with work of its own. */
+.activity-spinner {
+  display: inline-block;
+  align-self: center;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  opacity: 0.75;
+  animation: spin 0.8s linear infinite;
+}
+
+.activity-hourglass {
+  display: inline-flex;
+  align-self: center;
+  flex-shrink: 0;
+  opacity: 0.6;
+}
+
+.activity-hourglass svg {
+  width: 9px;
+  height: 11px;
+}
+
 .drawer-interrupted-indicator {
   width: 8px;
   height: 8px;
@@ -18700,6 +18728,7 @@ kbd {
 
   /* Looping progress indicators keep looping. iteration-count is untouched by
      the rule above, so only the duration needs restoring. */
+  .activity-spinner,
   .bash-tool-running,
   .btw-inline-spinner,
   .command-palette-spinner,

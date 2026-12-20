@@ -147,6 +147,7 @@ export const vi: TranslationKeys = {
   duplicateName: "Bị trùng tên với hội thoại đã có",
   agentIsWorking: "Agent đang làm việc...",
   subagentIsWorking: "Subagent đang làm việc...",
+  agentAwaitingWork: "Vẫn đang làm việc: agent dự định tự tiếp tục",
   running: "đang chạy",
   hideSubagents: "Ẩn subagent",
   terminalsPinnedHere: "terminal trong cuộc trò chuyện này",

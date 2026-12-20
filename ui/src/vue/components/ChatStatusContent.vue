@@ -61,10 +61,10 @@
        the running-work counts and readout stay mounted (an open popover
        included) as the turn starts and ends; a job exiting starts one. -->
   <div
-    v-else-if="conversationId && (working || interrupted || !currentConversation?.is_draft)"
+    v-else-if="conversationId && (activity || interrupted || !currentConversation?.is_draft)"
     class="status-bar-active"
   >
-    <template v-if="working">
+    <template v-if="activity">
       <AnimatedWorkingStatus data-testid="agent-thinking" />
       <button
         v-if="agentWorking"
@@ -79,6 +79,7 @@
         </svg>
         <span class="status-stop-label">{{ cancelling ? "Cancelling..." : "Stop" }}</span>
       </button>
+      <ActivityMark v-else-if="activity === 'work'" mark="hourglass" />
       <span v-else class="working-indicator" title="Background work running" aria-hidden="true" />
     </template>
     <div
@@ -173,12 +174,14 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { Conversation, Message, Model } from "../../types";
+import type { Activity } from "../../utils/workingConversations";
 import type { OtherUsageRow, UsageEntry } from "../../utils/tokenCostGraph";
 import { tildifyPath } from "../../utils/tildify";
 import { useI18n } from "../composables/i18n";
 import { wording } from "../../utils/workspaceMode";
 import type { ThinkingLevel } from "./thinkingLevel";
 import type { SettingsKnob } from "../composables/profiles";
+import ActivityMark from "./ActivityMark.vue";
 import AnimatedWorkingStatus from "./AnimatedWorkingStatus.vue";
 import ModelPicker from "./ModelPicker.vue";
 import Select from "primevue/select";
@@ -193,7 +196,7 @@ const props = defineProps<{
   streamStatus: "connected" | "reconnecting" | "disconnected";
   error: string | null;
   agentWorking: boolean;
-  working: boolean;
+  activity: Activity | null;
   interrupted: boolean;
   resumingInterrupted: boolean;
   cancelling: boolean;

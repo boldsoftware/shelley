@@ -146,6 +146,7 @@ export interface TranslationKeys {
   duplicateName: string;
   agentIsWorking: string;
   subagentIsWorking: string;
+  agentAwaitingWork: string;
   running: string;
   hideSubagents: string;
   terminalsPinnedHere: string;

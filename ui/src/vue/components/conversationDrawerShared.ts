@@ -7,6 +7,7 @@ import type { Conversation, ConversationWithState } from "../../types";
 import type { TranslationKeys } from "../../i18n/types";
 import type { OfferedTag } from "../../utils/tagFilter";
 import type { Chapter } from "../../utils/chapterSearch";
+import type { Activity, ActivityMark } from "../../utils/workingConversations";
 
 export type GroupBy = "none" | "project" | "daily" | "cwd" | "git_repo" | "tag" | "participants";
 
@@ -84,7 +85,10 @@ export interface DrawerCtx {
   // when a conversation has more than one.
   terminalCounts: ComputedRef<Record<string, number>>;
   subagentsByParent: ComputedRef<Record<string, ConversationWithState[]>>;
+  // utils/workingConversations: where work runs, and what a row shows of it.
   workingIds: ComputedRef<Set<string>>;
+  activity: (id: string) => Activity | null;
+  activityMark: (id: string) => ActivityMark | null;
   expandedSubagents: Ref<Set<string>>;
   seenIds: Ref<Set<string> | null>;
   copiedConvId: Ref<string | null>;

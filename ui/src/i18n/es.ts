@@ -148,6 +148,7 @@ export const es: TranslationKeys = {
   duplicateName: "Ya existe una conversación con este nombre",
   agentIsWorking: "El agente está trabajando...",
   subagentIsWorking: "El subagente está trabajando...",
+  agentAwaitingWork: "Sigue trabajando: el agente espera continuar por su cuenta",
   running: "en ejecución",
   hideSubagents: "Ocultar subagentes",
   terminalsPinnedHere: "terminales en esta conversación",

@@ -148,6 +148,7 @@ export const ru: TranslationKeys = {
   duplicateName: "Диалог с таким именем уже существует",
   agentIsWorking: "Агент работает...",
   subagentIsWorking: "Субагент работает...",
+  agentAwaitingWork: "Ещё работает: агент рассчитывает продолжить сам",
   running: "работает",
   hideSubagents: "Скрыть субагентов",
   terminalsPinnedHere: "терминалов в этом разговоре",

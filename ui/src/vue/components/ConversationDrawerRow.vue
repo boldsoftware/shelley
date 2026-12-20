@@ -74,7 +74,7 @@
           </div>
         </div>
         <span
-          v-if="!isWorking && convState.turn_interrupted && !conversation.parent_conversation_id"
+          v-if="!busy && convState.turn_interrupted && !conversation.parent_conversation_id"
           class="drawer-interrupted-indicator"
           title="Interrupted — open to continue"
           aria-label="Conversation interrupted"
@@ -85,13 +85,14 @@
         <div v-if="!full && deletable" class="conversation-actions drawer-actions-row">
           <DeleteButton :conversation-id="conversation.conversation_id" />
         </div>
-        <!-- When it last changed, or a working row's dot ("now") in its
+        <!-- When it last changed, or a working row's mark ("now") in its
              place, right-aligned beside the row's actions, whose place every
              row keeps so the times line up. -->
         <div class="drawer-row-end" :class="{ 'drawer-row-end-chapters': chapterSlot }">
-          <span
-            v-if="isWorking"
-            class="working-indicator drawer-working-indicator"
+          <ActivityMark
+            v-if="mark"
+            :mark="mark"
+            class="drawer-working-indicator"
             data-testid="drawer-working-indicator"
             :title="ctx.t('agentIsWorking')"
           />
@@ -486,14 +487,13 @@
                 <template v-else>{{ sub.slug }}</template>
               </div>
             </div>
-            <span
-              v-if="ctx.workingIds.value.has(sub.conversation_id)"
-              class="working-indicator"
+            <ActivityMark
+              :mark="ctx.activityMark(sub.conversation_id)"
               :title="ctx.t('subagentIsWorking')"
             />
             <div class="drawer-row-end">
               <CompactTime
-                v-if="!ctx.workingIds.value.has(sub.conversation_id)"
+                v-if="!ctx.activityMark(sub.conversation_id)"
                 :timestamp="sub.updated_at"
               />
               <div class="drawer-actions-top" />
@@ -549,6 +549,7 @@ import { isTagSelected } from "../../utils/tagFilter";
 import { perfCount } from "../../utils/perf";
 import { COMPOSER_ROW_ID, ComposerPreviewKey } from "../../utils/composerRow";
 import { workspaceMode } from "../../utils/workspaceMode";
+import ActivityMark from "./ActivityMark.vue";
 import GearIcon from "./GearIcon.vue";
 import CompactTime from "./CompactTime.vue";
 import ConversationThemes from "./ConversationThemes.vue";
@@ -566,7 +567,8 @@ const full = computed(() => ctx.rowSize.value === "full");
 const renameInput = ref<HTMLInputElement | null>(null);
 const tagInput = ref<HTMLInputElement | null>(null);
 const actionsMenuRef = ref<InstanceType<typeof NavActionsMenu> | null>(null);
-const isWorking = computed(() => ctx.workingIds.value.has(props.conversation.conversation_id));
+const busy = computed(() => ctx.activity(props.conversation.conversation_id) !== null);
+const mark = computed(() => ctx.activityMark(props.conversation.conversation_id));
 const actionsMenuItems = computed(() => ctx.conversationActions(props.conversation));
 
 const workingDirectory = computed(() => ctx.workingDirectory(props.conversation));
@@ -674,12 +676,12 @@ const deletable = computed(
 const isActive = computed(
   () => props.conversation.conversation_id === ctx.currentConversationId.value,
 );
-// An unread row's title is bold once its agent stops working. The open one's
-// is too while the user's "Mark as unread" holds it.
+// An unread row's title is bold once it's the user's move. The open one's is
+// too while the user's "Mark as unread" holds it.
 const unread = computed(
   () =>
     (!isActive.value || !!convState.value.unread_at) &&
-    !isWorking.value &&
+    !busy.value &&
     convState.value.unread &&
     !itemArchived.value &&
     !(convState.value.turn_interrupted && !props.conversation.parent_conversation_id),

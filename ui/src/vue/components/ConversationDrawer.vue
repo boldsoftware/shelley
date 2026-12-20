@@ -238,12 +238,7 @@
           <div class="conversation-title drawer-conversation-item-flex-container">
             <i class="pi pi-sparkles workspace-assistant-icon" aria-hidden="true" />Assistant
           </div>
-          <span
-            v-if="assistantWorking"
-            class="working-indicator"
-            role="status"
-            aria-label="Assistant is working"
-          />
+          <ActivityMark :mark="assistantMark" role="status" aria-label="Assistant is working" />
         </div>
         <div v-if="rowSize !== 'short'" class="conversation-preview">
           Your permanent workspace companion
@@ -753,15 +748,14 @@
             >
               <span class="conversation-group-label">{{ group.label }}</span>
               <span class="conversation-group-count">{{ group.conversations.length }}</span>
-              <span
-                v-if="
-                  foldedProjectWorking(
+              <ActivityMark
+                :mark="
+                  foldedProjectMark(
                     projectGroupCollapsed(group),
                     group.conversations,
-                    workingIds,
+                    activity.mark,
                   )
                 "
-                class="working-indicator"
                 :title="t('agentIsWorking')"
                 data-testid="project-working-indicator"
               />
@@ -974,6 +968,7 @@ import {
   omitStructuredQueryEdit,
   type ActiveStructuredQueryEdit,
 } from "../../utils/conversationQuery";
+import ActivityMark from "./ActivityMark.vue";
 import { handleModifiedNavClick } from "../utils/openInNewTab";
 import ExeBrand from "./ExeBrand.vue";
 import { COMPOSER_ROW_ID } from "../../utils/composerRow";
@@ -1009,7 +1004,8 @@ import {
   type RowSize,
 } from "./conversationDrawerShared";
 import { workspaceMode } from "../../utils/workspaceMode";
-import { foldedProjectWorking, workingConversationIds } from "../../utils/workingConversations";
+import { foldedProjectMark } from "../../utils/workingConversations";
+import { useConversationActivity } from "../composables/conversationActivity";
 import type { EphemeralTerminal } from "./terminalTypes";
 import {
   UNTAGGED_TERM,
@@ -1090,11 +1086,13 @@ const rowError = ref("");
 const assistantActive = computed(
   () => !props.currentVm && workspace.isAssistant(props.currentConversationId),
 );
-const assistantWorking = computed(() =>
-  props.conversations.some(
-    (conversation) => workspace.isAssistant(conversation.conversation_id) && conversation.working,
-  ),
-);
+// Its dot is for its own turn alone.
+const assistantMark = computed(() => {
+  const assistant = props.conversations.find((c) => workspace.isAssistant(c.conversation_id));
+  if (!assistant) return null;
+  if (activity.judged.value) return activity.mark(assistant.conversation_id);
+  return assistant.working ? "dot" : null;
+});
 async function selectAssistant(event: MouseEvent) {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
@@ -1972,7 +1970,8 @@ function conversationActions(conversation: Conversation): MenuItem[] {
   }
   return items;
 }
-const workingIds = computed(() => workingConversationIds(props.conversations));
+const activity = useConversationActivity(() => props.conversations);
+const workingIds = activity.workingIds;
 async function moveConversation(id: string, project: string) {
   try {
     await workspaceApi.moveConversation(id, project);
@@ -2225,7 +2224,7 @@ function filterUnread<T extends Conversation>(conversations: T[]): T[] {
     ? conversations.filter(
         (c) =>
           unreadConversationIds.value.has(c.conversation_id) ||
-          workingIds.value.has(c.conversation_id),
+          activity.activity(c.conversation_id) !== null,
       )
     : conversations;
 }
@@ -3037,6 +3036,8 @@ provide(DrawerCtxKey, {
   copiedConvId,
   pendingDeleteId,
   pendingDeleteRef,
+  activity: activity.activity,
+  activityMark: activity.mark,
   editingId,
   editingSlug,
   renameInputRef,

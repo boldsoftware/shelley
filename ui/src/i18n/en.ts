@@ -147,6 +147,7 @@ export const en: TranslationKeys = {
   duplicateName: "A conversation with this name already exists",
   agentIsWorking: "Agent is working...",
   subagentIsWorking: "Subagent is working...",
+  agentAwaitingWork: "Still working: the agent expects to continue on its own",
   running: "running",
   hideSubagents: "Hide subagents",
   terminalsPinnedHere: "terminals in this conversation",

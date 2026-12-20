@@ -146,6 +146,7 @@ export const zhCN: TranslationKeys = {
   duplicateName: "已存在同名对话",
   agentIsWorking: "代理正在工作...",
   subagentIsWorking: "子代理正在工作...",
+  agentAwaitingWork: "仍在工作：代理预计会自行继续",
   running: "运行中",
   hideSubagents: "隐藏子代理",
   terminalsPinnedHere: "个终端在此对话中",

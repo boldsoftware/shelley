@@ -146,6 +146,7 @@ export const ja: TranslationKeys = {
   duplicateName: "同じ名前の会話がすでに存在します",
   agentIsWorking: "エージェントが作業中...",
   subagentIsWorking: "サブエージェントが作業中...",
+  agentAwaitingWork: "作業継続中: エージェントは自力で続行する見込みです",
   running: "実行中",
   hideSubagents: "サブエージェントを非表示",
   terminalsPinnedHere: "この会話のターミナル",
