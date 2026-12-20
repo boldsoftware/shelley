@@ -20,10 +20,18 @@ export function updatedBucket(updatedAt: string): number {
   return Math.floor(time("updated_at", updatedAt) / BUCKET_MS);
 }
 
-// Sort newest-bucket first, then newest-created first, then by
-// conversation_id descending. Returns a new array; does not mutate the input.
+// Sort pinned conversations first (most recently pinned first), then
+// newest-bucket first, then newest-created first, then by conversation_id
+// descending. Returns a new array; does not mutate the input.
 export function sortConversationsByBucket<T extends Conversation>(convs: readonly T[]): T[] {
   return [...convs].sort((a, b) => {
+    const aPinned = !!a.pinned_at;
+    const bPinned = !!b.pinned_at;
+    if (aPinned !== bPinned) return aPinned ? -1 : 1;
+    if (aPinned && bPinned && a.pinned_at && b.pinned_at) {
+      const pinnedDiff = time("pinned_at", b.pinned_at) - time("pinned_at", a.pinned_at);
+      if (pinnedDiff !== 0) return pinnedDiff;
+    }
     const ab = updatedBucket(a.updated_at);
     const bb = updatedBucket(b.updated_at);
     if (ab !== bb) return bb - ab;

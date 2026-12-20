@@ -10,7 +10,7 @@ import (
 )
 
 const getConversationByFormerSlug = `-- name: GetConversationByFormerSlug :one
-SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, c.cwd, c.archived, c.parent_conversation_id, c.model, c.conversation_options, c.current_generation, c.agent_working, c.tags, c.is_draft, c.draft, c.queued_messages, c.turn_interrupted, c.external_conversation_id, c.external_endpoint, c.next_prompt_suggestion, c.next_prompt_suggestion_seq, c.draft_updated_at, c.next_prompt_quick_replies, c.moved_to FROM conversation_names n
+SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, c.cwd, c.archived, c.parent_conversation_id, c.model, c.conversation_options, c.current_generation, c.agent_working, c.tags, c.is_draft, c.draft, c.queued_messages, c.turn_interrupted, c.external_conversation_id, c.external_endpoint, c.next_prompt_suggestion, c.next_prompt_suggestion_seq, c.draft_updated_at, c.next_prompt_quick_replies, c.moved_to, c.pinned_at FROM conversation_names n
 JOIN conversations c ON c.conversation_id = n.conversation_id
 WHERE n.slug = ?
 ORDER BY n.id DESC
@@ -46,6 +46,7 @@ func (q *Queries) GetConversationByFormerSlug(ctx context.Context, slug string) 
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }

@@ -129,6 +129,7 @@ function placeholder(
     next_prompt_suggestion_seq: 0,
     next_prompt_quick_replies: "[]",
     moved_to: null,
+    pinned_at: null,
     working: row.sent !== null,
     git_repo_root: sibling?.git_repo_root,
     git_worktree_root: sibling?.git_worktree_root,

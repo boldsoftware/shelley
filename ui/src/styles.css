@@ -20494,3 +20494,15 @@ kbd {
   justify-content: space-between;
   font-size: var(--font-size-12);
 }
+.drawer-pin-indicator {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  opacity: 0.85;
+}
+
+.drawer-pin-indicator svg {
+  width: 11px;
+  height: 11px;
+}

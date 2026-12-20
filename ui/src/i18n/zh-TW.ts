@@ -135,6 +135,8 @@ export const zhTW: TranslationKeys = {
   rename: "重新命名",
   editTags: "編輯標籤",
   markUnread: "標示為未讀",
+  pin: "釘選",
+  unpin: "取消釘選",
   addTagPlaceholder: "新增標籤…",
   removeTag: "刪除標籤",
   addTag: "新增",

@@ -1735,6 +1735,16 @@ async function markConversationUnread(id: string) {
   }
 }
 
+async function setPinned(id: string, pinned: boolean) {
+  try {
+    rowError.value = "";
+    const updated = pinned ? await api.pinConversation(id) : await api.unpinConversation(id);
+    await refreshConversationSnapshots(updated);
+  } catch (err) {
+    rowError.value = errorMessage(err);
+  }
+}
+
 async function loadArchivedConversations() {
   loadingArchived.value = true;
   try {
@@ -1927,7 +1937,18 @@ function conversationActions(conversation: Conversation): MenuItem[] {
       ];
   if (workspace.isPinnedAssistant(id)) return [rename, ...markUnread];
   const note = workspace.archiveNote(id);
+  const pinItem: MenuItem[] =
+    conversation.archived || conversation.is_draft || conversation.parent_conversation_id
+      ? []
+      : [
+          {
+            label: t(conversation.pinned_at ? "unpin" : "pin"),
+            icon: "pi pi-thumbtack",
+            command: () => void setPinned(id, !conversation.pinned_at),
+          },
+        ];
   const items: MenuItem[] = [
+    ...pinItem,
     {
       label: note ? `${t("archive")}…` : t("archive"),
       icon: "pi pi-inbox",
@@ -2245,14 +2266,14 @@ const stableTopLevelConversations = computed(() => {
   perfCount("drawer.topLevel");
   resetOrderRefsForResort();
   void resortKey.value;
-  const sorted = sortConversationsByBucket(
-    props.conversations.filter(
-      (c) => !c.parent_conversation_id && !workspace.isPinnedAssistant(c.conversation_id),
-    ),
+  const visible = props.conversations.filter(
+    (c) => !c.parent_conversation_id && !workspace.isPinnedAssistant(c.conversation_id),
   );
-  const { items, order } = applyStableOrder(sorted, topOrder);
+  const pinned = sortConversationsByBucket(visible.filter((c) => !!c.pinned_at));
+  const unpinnedSorted = sortConversationsByBucket(visible.filter((c) => !c.pinned_at));
+  const { items: unpinned, order } = applyStableOrder(unpinnedSorted, topOrder);
   topOrder = order;
-  return items;
+  return [...pinned, ...unpinned];
 });
 const topLevelConversations = computed(() =>
   filterDrawerQuery(

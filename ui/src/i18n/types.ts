@@ -135,6 +135,8 @@ export interface TranslationKeys {
   rename: string;
   editTags: string;
   markUnread: string;
+  pin: string;
+  unpin: string;
   addTagPlaceholder: string;
   removeTag: string;
   addTag: string;

@@ -34,6 +34,7 @@ function conv(id: string, updatedAt: string): ConversationWithState {
     draft: "",
     draft_updated_at: null,
     queued_messages: "[]",
+    pinned_at: null,
     working: false,
     subagent_count: 0,
     running_background_jobs: 0,
@@ -156,6 +157,14 @@ run("neighborAfterRemoval picks the item below, else above", () => {
   assert(neighborAfterRemoval([a], "A") === null, "only item -> null");
   // Not present -> null.
   assert(neighborAfterRemoval(order, "Z") === null, "absent -> null");
+});
+
+run("pinned conversations sort above unpinned, newest pin first", () => {
+  const a = { ...conv("A", "2026-05-10T10:00:00Z"), pinned_at: "2026-05-10T11:00:00Z" };
+  const b = { ...conv("B", "2026-05-10T11:00:00Z"), pinned_at: "2026-05-10T12:00:00Z" };
+  const c = conv("C", "2026-05-10T13:00:00Z");
+  const sorted = sortConversationsByBucket([c, a, b]).map((x) => x.conversation_id);
+  assert(sorted.join(",") === "B,A,C", `expected B,A,C got ${sorted.join(",")}`);
 });
 
 console.log("\nconversationSort tests passed");

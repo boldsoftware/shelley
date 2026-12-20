@@ -135,6 +135,8 @@ export const ja: TranslationKeys = {
   rename: "名前を変更",
   editTags: "タグを編集",
   markUnread: "未読にする",
+  pin: "ピン留め",
+  unpin: "ピン留めを解除",
   addTagPlaceholder: "タグを追加…",
   removeTag: "タグを削除",
   addTag: "追加",

@@ -1015,6 +1015,12 @@ func (s *Server) registerConversationRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/conversation/{id}/unarchive", func(w http.ResponseWriter, r *http.Request) {
 		s.handleUnarchiveConversation(w, r, r.PathValue("id"))
 	})
+	mux.HandleFunc("POST /api/conversation/{id}/pin", func(w http.ResponseWriter, r *http.Request) {
+		s.handlePinConversation(w, r, r.PathValue("id"))
+	})
+	mux.HandleFunc("POST /api/conversation/{id}/unpin", func(w http.ResponseWriter, r *http.Request) {
+		s.handleUnpinConversation(w, r, r.PathValue("id"))
+	})
 	mux.HandleFunc("POST /api/conversation/{id}/delete", func(w http.ResponseWriter, r *http.Request) {
 		s.handleDeleteConversation(w, r, r.PathValue("id"))
 	})
@@ -3826,6 +3832,40 @@ func (s *Server) handleUnarchiveConversation(w http.ResponseWriter, r *http.Requ
 		s.notifyWorkspaceChanged() // and stop deleting the conversation's VM, if it has one
 	}
 
+	writeJSON(w, http.StatusOK, conversation)
+}
+
+// handlePinConversation handles POST /api/conversation/<id>/pin
+func (s *Server) handlePinConversation(w http.ResponseWriter, r *http.Request, conversationID string) {
+	ctx := r.Context()
+	conversation, err := s.db.PinConversation(ctx, conversationID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Conversation not found", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, db.ErrConversationArchived) {
+			http.Error(w, "Cannot pin an archived conversation", http.StatusConflict)
+			return
+		}
+		s.internalError(w, "Failed to pin conversation", err, "conversationID", conversationID)
+		return
+	}
+	writeJSON(w, http.StatusOK, conversation)
+}
+
+// handleUnpinConversation handles POST /api/conversation/<id>/unpin
+func (s *Server) handleUnpinConversation(w http.ResponseWriter, r *http.Request, conversationID string) {
+	ctx := r.Context()
+	conversation, err := s.db.UnpinConversation(ctx, conversationID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Conversation not found", http.StatusNotFound)
+			return
+		}
+		s.internalError(w, "Failed to unpin conversation", err, "conversationID", conversationID)
+		return
+	}
 	writeJSON(w, http.StatusOK, conversation)
 }
 

@@ -137,6 +137,8 @@ export const ru: TranslationKeys = {
   rename: "Переименовать",
   editTags: "Редактировать теги",
   markUnread: "Отметить как непрочитанное",
+  pin: "Закрепить",
+  unpin: "Открепить",
   addTagPlaceholder: "Добавить тег…",
   removeTag: "Удалить тег",
   addTag: "Добавить",

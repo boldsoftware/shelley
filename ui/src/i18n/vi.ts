@@ -136,6 +136,8 @@ export const vi: TranslationKeys = {
   rename: "Đổi tên",
   editTags: "Sửa thẻ",
   markUnread: "Đánh dấu là chưa đọc",
+  pin: "Ghim",
+  unpin: "Bỏ ghim",
   addTagPlaceholder: "Thêm thẻ…",
   removeTag: "Xóa thẻ",
   addTag: "Thêm",
