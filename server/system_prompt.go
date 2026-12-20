@@ -49,6 +49,8 @@ type SystemPromptData struct {
 	MCPServers       []MCPServerInfo // Registered MCP servers, for the mcp skill
 	// ExeDevIntegrations are the attached exe-dev integrations.
 	ExeDevIntegrations []ExeDevIntegrationInfo
+	// Integrations says what the attached integrations let the agent do.
+	Integrations IntegrationCapabilities
 
 	template string // the template to render, "" for the built-in one
 	profile  string // the conversation's profile, for skills pinned to profiles
@@ -79,6 +81,7 @@ var systemPromptVariables = []SystemPromptVariable{
 	{".Skills", "The available skills: .Name, .Description, .Activate, …"},
 	{".MCPServersXML", "The registered MCP servers, as an XML block."},
 	{".ExeDevIntegrationsXML", "On exe.dev, the attached exe-dev integrations, which use the user's exe.dev account, as an XML block."},
+	{".Integrations.BugReportURL", "On exe.dev, where to POST exe.dev and Shelley bug reports and feature requests; empty if no bug integration is attached."},
 }
 
 // validateSystemPromptTemplate reports why tmpl can't be rendered, by
@@ -105,6 +108,7 @@ func validateSystemPromptTemplate(tmpl string) *TemplateProblem {
 		UserEmail:          "user@example.com",
 		MCPServers:         []MCPServerInfo{{Name: "server", Description: "An MCP server."}},
 		ExeDevIntegrations: []ExeDevIntegrationInfo{{Name: "exe-dev", URL: "https://exe-dev.int.exe.xyz"}},
+		Integrations:       IntegrationCapabilities{BugReportURL: "https://bug.int.exe.xyz"},
 		template:           tmpl,
 	}} {
 		if _, err := renderSystemPrompt(data); err != nil {
@@ -311,6 +315,24 @@ func WithTemplate(tmpl string) SystemPromptOption {
 func WithMCPServers(servers []MCPServerInfo) SystemPromptOption {
 	return func(d *SystemPromptData) {
 		d.MCPServers = servers
+	}
+}
+
+// IntegrationCapabilities are what a VM's attached integrations let an
+// agent do, for system prompt templates. Each field is one capability, so
+// that a template asks for what it needs, never for an integration's type
+// or name. integrationCapabilitiesOf derives them.
+type IntegrationCapabilities struct {
+	// BugReportURL is where to POST exe.dev and Shelley bug reports and
+	// feature requests, or "" if no bug integration is attached.
+	BugReportURL string
+}
+
+// WithIntegrationCapabilities tells the system prompt what the attached
+// integrations let the agent do.
+func WithIntegrationCapabilities(c IntegrationCapabilities) SystemPromptOption {
+	return func(d *SystemPromptData) {
+		d.Integrations = c
 	}
 }
 

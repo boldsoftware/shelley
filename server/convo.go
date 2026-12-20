@@ -2135,9 +2135,10 @@ func (cm *ConversationManager) recreateBtwReaderSystemPrompt(ctx context.Context
 }
 
 // promptIntegrations lists, for the system prompt, the registered MCP servers
-// with the attached MCP integrations, and the attached exe-dev integrations.
+// with the attached MCP integrations, the attached exe-dev integrations, and
+// what the attached integrations let the agent do.
 // Failures are logged: the prompt goes on without what failed.
-func (cm *ConversationManager) promptIntegrations(ctx context.Context) ([]MCPServerInfo, []ExeDevIntegrationInfo) {
+func (cm *ConversationManager) promptIntegrations(ctx context.Context) ([]MCPServerInfo, []ExeDevIntegrationInfo, IntegrationCapabilities) {
 	env, integrations, err := cm.listIntegrations(ctx)
 	if err != nil {
 		cm.logger.Warn("failed to list integrations for system prompt", "error", err)
@@ -2146,7 +2147,7 @@ func (cm *ConversationManager) promptIntegrations(ctx context.Context) ([]MCPSer
 	if err != nil {
 		cm.logger.Warn("failed to list MCP servers for system prompt", "error", err)
 	}
-	return servers, exeDevIntegrationsOf(env, integrations)
+	return servers, exeDevIntegrationsOf(env, integrations), integrationCapabilitiesOf(env, integrations)
 }
 
 // mcpServerInfos lists the registered MCP servers and the attached MCP
@@ -2236,8 +2237,8 @@ func (cm *ConversationManager) renderSystemPrompt(ctx context.Context, opts db.C
 	if cm.userEmail != "" {
 		promptOpts = append(promptOpts, WithUserEmail(cm.userEmail))
 	}
-	servers, exeDev := cm.promptIntegrations(ctx)
-	promptOpts = append(promptOpts, WithMCPServers(servers), WithExeDevIntegrations(exeDev), WithTemplate(opts.SystemPrompt), WithProfile(opts.Profile))
+	servers, exeDev, capabilities := cm.promptIntegrations(ctx)
+	promptOpts = append(promptOpts, WithMCPServers(servers), WithExeDevIntegrations(exeDev), WithIntegrationCapabilities(capabilities), WithTemplate(opts.SystemPrompt), WithProfile(opts.Profile))
 	text, promptSkills, err := generateSystemPromptWithIntegrationSkills(discoveryDir, cm.integrationSkills.Skills(ctx), promptOpts...)
 	if err != nil {
 		return renderedSystemPrompt{}, fmt.Errorf("failed to generate system prompt: %w", err)
@@ -2446,7 +2447,7 @@ func (cm *ConversationManager) renderSubagentSystemPrompt(ctx context.Context, o
 	var mcpServers []MCPServerInfo
 	var exeDev []ExeDevIntegrationInfo
 	if cm.role == roleSubagent {
-		mcpServers, exeDev = cm.promptIntegrations(ctx)
+		mcpServers, exeDev, _ = cm.promptIntegrations(ctx)
 	}
 	text, promptSkills, err := generateSubagentSystemPromptWithIntegrationSkills(discoveryDir, cm.role == roleSubagent, cm.integrationSkills.Skills(ctx), mcpServers, exeDev, cmp.Or(opts.SubagentProfile, opts.Profile), &initialDir)
 	if err != nil {

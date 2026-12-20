@@ -324,6 +324,18 @@ func exeDevIntegrationsOf(env exeenv.Environment, integrations []reflectionInteg
 	return out
 }
 
+// integrationCapabilitiesOf says what integrations let an agent do. It is
+// the one place that knows which integration types give which capability.
+func integrationCapabilitiesOf(env exeenv.Environment, integrations []reflectionIntegration) IntegrationCapabilities {
+	var c IntegrationCapabilities
+	for _, ig := range integrations {
+		if ig.Type == "bug" && c.BugReportURL == "" {
+			c.BugReportURL = env.IntegrationURL(ig.Name, ig.Team)
+		}
+	}
+	return c
+}
+
 // handleIntegrations exposes attached integration metadata from reflection.
 // Creating, attaching, and configuring integrations stays with exe.dev.
 func handleIntegrations(w http.ResponseWriter, r *http.Request) {

@@ -1463,8 +1463,14 @@ func TestSystemPromptListsExeDevIntegrations(t *testing.T) {
 		attached,
 		reflectionIntegration{Name: "exe-dev", Type: "exe-dev"},
 		reflectionIntegration{Name: "ops", Type: "exe-dev", Comment: "ops VMs only"},
+		reflectionIntegration{Name: "bug", Type: "bug"},
 	)
 	for name, prompt := range prompts() {
+		// The bug report line is in the <exe_dev> block, for top-level
+		// conversations.
+		if got, want := strings.Contains(prompt, "https://bug.int.example.test/"), name != "subagent" && isExeDev(); got != want {
+			t.Errorf("%s: says where to report bugs: %v, want %v", name, got, want)
+		}
 		start, end := strings.Index(prompt, "<exe_dev_integrations>\n"), strings.Index(prompt, "</exe_dev_integrations>")
 		if start < 0 || end < start {
 			t.Fatalf("%s: no exe_dev_integrations block:\n%s", name, prompt)
@@ -1601,5 +1607,53 @@ func TestSystemPromptAsksSudo(t *testing.T) {
 				t.Errorf("asks sudo: %v, want %v:\n%s", !tt.want, tt.want, got)
 			}
 		})
+	}
+}
+
+// TestSystemPromptBugReport: with a bug integration attached, the
+// built-in and Assistant prompts on exe.dev say where to report bugs, in
+// one line and nothing else; without one, they say nothing about it.
+func TestSystemPromptBugReport(t *testing.T) {
+	t.Parallel()
+	assistant, err := newProfileEnv(t).srv.getProfile(t.Context(), db.AssistantProfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const line = "To report an exe.dev or Shelley bug or feature request (e.g. something that blocked you or forced a workaround), POST it as plain text, at most 1KB, to https://bugs.int.exe.xyz/. Never include secrets or private information.\n"
+	for name, tmpl := range map[string]string{"built-in": "", "Assistant": assistant.SystemPrompt} {
+		t.Run(name, func(t *testing.T) {
+			render := func(c IntegrationCapabilities) string {
+				got, err := renderSystemPrompt(&SystemPromptData{IsExeDev: true, Hostname: "blue-fox.exe.xyz", Integrations: c, template: tmpl})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return got
+			}
+			without := render(IntegrationCapabilities{})
+			if strings.Contains(without, "bug") {
+				t.Errorf("mentions bugs with no bug integration:\n%s", without)
+			}
+			with := render(IntegrationCapabilities{BugReportURL: "https://bugs.int.exe.xyz"})
+			i := strings.Index(with, line)
+			if i < 0 || with[:i]+with[i+len(line):] != without {
+				t.Errorf("want the prompt without a bug integration plus %q; got:\n%s", line, with)
+			}
+		})
+	}
+}
+
+func TestIntegrationCapabilitiesOf(t *testing.T) {
+	t.Parallel()
+	env, err := exeenv.New("https", "example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	none := []reflectionIntegration{{Name: "bug", Type: "http-proxy"}, {Name: "exe-dev", Type: "exe-dev"}}
+	if got := integrationCapabilitiesOf(env, none); got != (IntegrationCapabilities{}) {
+		t.Errorf("no bug integration: %+v", got)
+	}
+	some := append(none, reflectionIntegration{Name: "report", Type: "bug"}, reflectionIntegration{Name: "report2", Type: "bug"})
+	if got := integrationCapabilitiesOf(env, some).BugReportURL; got != "https://report.int.example.test" {
+		t.Errorf("BugReportURL = %q", got)
 	}
 }

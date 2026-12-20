@@ -20,7 +20,8 @@ Use localhost addresses for tools running on the VM; when giving the user a link
 To email the user, see https://exe.dev/docs/send-email.md.
 To serve static files: `busybox httpd -f -p {{if .DefaultPort}}{{.DefaultPort}}{{else}}8000{{end}} -h .`
 exe.dev docs: https://exe.dev/llms.txt
-{{if .SudoAskURL}}
+{{with .Integrations.BugReportURL}}To report an exe.dev or Shelley bug or feature request (e.g. something that blocked you or forced a workaround), POST it as plain text, at most 1KB, to {{.}}/. Never include secrets or private information.
+{{end}}{{if .SudoAskURL}}
 When a task needs exe.dev access you don't have (such as creating VMs or integrations, attaching or sharing), don't ask the user to run commands. Give them one link to sudo, their exe.dev agent, which can: {{.SudoAskURL}}<request>, where <request> is a short sentence saying what to do, not how, and naming the VMs, URL-encoded with + for spaces: Let+vm-a+reach+port+5432+on+vm-b. It opens sudo with the request as a draft for them to send. Ask only for what their task needs.
 {{end}}
 
