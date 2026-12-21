@@ -11,8 +11,6 @@ import (
 // such as "UPDATE OF exited ON background_jobs", fail at COMMIT rather than
 // in its statement: the trigger breaks a deferred foreign key. It returns a
 // func that lifts the fault.
-//
-//rawsql:exempt fault injection: no product write fails a commit on demand
 func failCommitAfter(t *testing.T, database *db.DB, on string) (lift func()) {
 	t.Helper()
 	if err := database.Pool().Exec(t.Context(), fmt.Sprintf(`
@@ -33,8 +31,6 @@ func failCommitAfter(t *testing.T, database *db.DB, on string) (lift func()) {
 // growOnUpdate makes every update of table write a page's worth of data
 // too, so that on a full database (see fillTestDB) it fails with
 // SQLITE_FULL; an in-place update needs no new page.
-//
-//rawsql:exempt fault injection: no product write makes an in-place update need a page
 func growOnUpdate(t *testing.T, database *db.DB, table string) {
 	t.Helper()
 	if err := database.Pool().Exec(t.Context(), fmt.Sprintf(`CREATE TRIGGER grow_on_update AFTER UPDATE ON %s BEGIN

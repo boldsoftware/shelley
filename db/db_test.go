@@ -898,8 +898,6 @@ func TestDB_Migrate_MarksExistingConversationsEdited(t *testing.T) {
 // oldSchemaConversation and oldSchemaMessage write rows to a database
 // migrated only partway, where the current queries, which name every column
 // of the current schema, can't run.
-//
-//rawsql:exempt historical schema: the generated insert names columns a partly migrated database lacks
 func oldSchemaConversation(t *testing.T, database *DB, id string, opts ConversationOptions) *generated.Conversation {
 	t.Helper()
 	optsJSON, err := json.Marshal(opts)
@@ -913,8 +911,6 @@ func oldSchemaConversation(t *testing.T, database *DB, id string, opts Conversat
 }
 
 // oldSchemaMessage is oldSchemaConversation's counterpart for messages.
-//
-//rawsql:exempt historical schema: the generated insert names columns a partly migrated database lacks
 func oldSchemaMessage(t *testing.T, database *DB, conversationID string, sequenceID int64, kind MessageType, message llm.Message) {
 	t.Helper()
 	data, err := json.Marshal(message)
