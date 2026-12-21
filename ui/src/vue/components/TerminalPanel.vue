@@ -226,7 +226,7 @@
         v-for="t in terminals"
         :key="t.id"
         :term="t"
-        :is-visible="t.id === activeTabId"
+        :is-visible="!minimized && t.id === activeTabId"
         :is-dark="isDark"
         :renderer="terminalRenderer"
         :model="model ?? null"

@@ -190,6 +190,7 @@ async function connect(size?: { cols: number; rows: number }, focus = false) {
     registered = true;
     emit("register", props.term.id, handle, fitAndNotifyServer);
   }
+  v.setActive(props.isVisible);
   v.fit();
   if (focus) v.focus();
 
@@ -305,6 +306,7 @@ watch(terminalFontSize, (size) => {
 watch(
   () => props.isVisible,
   (visible) => {
+    view?.setActive(visible);
     if (visible) fitAndNotifyServer();
   },
   { flush: "post" },

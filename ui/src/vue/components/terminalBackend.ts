@@ -41,6 +41,8 @@ export interface TerminalView {
   lines(which: "screen" | "all"): string[];
   /** Switch color scheme. False if the renderer can't in place. */
   setTheme(isDark: boolean): boolean;
+  /** Pause drawing while the terminal is not shown. Output is still kept. */
+  setActive(active: boolean): void;
   dispose(): void;
 }
 
@@ -236,6 +238,8 @@ function openXTerm(host: HTMLElement, opts: TerminalViewOptions): RendererView {
       term.options.theme = getTerminalTheme(isDark);
       return true;
     },
+    // xterm.js draws only on change.
+    setActive: () => {},
     setFontFamily: (fontFamily) => (term.options.fontFamily = fontFamily),
     dispose: () => {
       cancelAnimationFrame(scrollFrame);
@@ -301,6 +305,12 @@ async function openGhostty(host: HTMLElement, opts: TerminalViewOptions): Promis
     // that output and input don't update, so it would scroll away again.
     smoothScrollDuration: 0,
   });
+  // ghostty-web redraws every animation frame, even when hidden, and only
+  // these private methods stop and restart that loop. resize() restarts it.
+  const loop = term as unknown as { startRenderLoop(): void; cancelRenderLoop(): void };
+  if (typeof loop.startRenderLoop !== "function" || typeof loop.cancelRenderLoop !== "function") {
+    throw new Error("ghostty-web has no render loop methods");
+  }
 
   // ghostty-web's handler returns true for keys it should leave alone, and
   // then also cancels the browser's default action. Cmd+V, Ctrl+Shift+V and
@@ -376,6 +386,11 @@ async function openGhostty(host: HTMLElement, opts: TerminalViewOptions): Promis
     opts.onFontSizeChange,
   );
 
+  let active = true;
+  const pauseIfInactive = () => {
+    if (!active) loop.cancelRenderLoop();
+  };
+
   return {
     get cols() {
       return term.cols;
@@ -401,6 +416,7 @@ async function openGhostty(host: HTMLElement, opts: TerminalViewOptions): Promis
       const size = fit.proposeDimensions();
       if (size && (size.cols !== term.cols || size.rows !== term.rows)) {
         term.resize(size.cols, size.rows);
+        pauseIfInactive();
       }
     },
     lines: (which) => {
@@ -413,6 +429,11 @@ async function openGhostty(host: HTMLElement, opts: TerminalViewOptions): Promis
     },
     // ghostty-web builds its palette into the emulator at open().
     setTheme: () => false,
+    setActive: (next) => {
+      active = next;
+      if (active) loop.startRenderLoop();
+      else loop.cancelRenderLoop();
+    },
     setFontFamily: (fontFamily) => (term.options.fontFamily = fontFamily),
     dispose: () => {
       detachTouch();
