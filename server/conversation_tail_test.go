@@ -188,6 +188,47 @@ func TestGetConversationTail(t *testing.T) {
 	}
 }
 
+func TestGetConversationOutlineLabels(t *testing.T) {
+	notice := `{"routing":"private routing details","text":"private text"}`
+	got := outlineUserData(&notice)
+	if got == nil || !strings.Contains(*got, `"routing"`) || strings.Contains(*got, "private") {
+		t.Fatalf("expected notice keys without values: %v", got)
+	}
+	user := `{"Content":[{"Type":2,"Text":"hello"},{"Type":2,"Text":"hidden","Display":{"type":"app_context"}},{"Type":6,"Text":"hidden"}]}`
+	label := outlineLLMData(&user, false)
+	if label == nil || *label != `{"Content":[{"Type":2,"Text":"hello"},{"Type":6}]}` {
+		t.Errorf("expected user text and a tool result stub: %v", label)
+	}
+	agent := `{"Content":[{"Type":2,"Text":"answer\ue200cite\ue202turn0search1\ue201"}]}`
+	label = outlineLLMData(&agent, true)
+	if label == nil || *label != `{"Content":[{"Type":2,"Text":"answer"}]}` {
+		t.Errorf("expected citation-free label: %v", label)
+	}
+}
+
+func TestGetConversationOutline(t *testing.T) {
+	t.Parallel()
+	database, cleanup := setupTestDB(t)
+	t.Cleanup(cleanup)
+	id := seedTailConversation(t, database).convID
+	mux, _ := newTestStreamServer(t, database)
+	for _, tc := range []struct {
+		id, before string
+		status     int
+		seqs       []int64
+	}{
+		{id, "7", 200, []int64{1, 2, 4}},
+		{id, "1", 200, nil},
+		{id, "-1", 400, nil},
+		{"missing", "7", 404, nil},
+	} {
+		code, resp, body := getConversation(t, mux, tc.id+"/outline", "before_sequence_id="+tc.before)
+		if code != tc.status || !slices.Equal(sequenceIDs(resp.Messages), tc.seqs) {
+			t.Errorf("outline for %s before %s: %d %s", tc.id, tc.before, code, body)
+		}
+	}
+}
+
 // TestGetConversationTailBadRequests: out-of-range or malformed paging
 // parameters, and paging combined with last_sequence_id, are client bugs.
 func TestGetConversationTailBadRequests(t *testing.T) {

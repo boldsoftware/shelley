@@ -651,18 +651,24 @@ func (s *Server) serveIndexWithInit(w http.ResponseWriter, r *http.Request, fs h
 		s.internalError(w, "Failed to read feature flags", err)
 		return
 	}
+	progressiveHistoryLoading, err := s.flagOn(r.Context(), FlagProgressiveHistoryLoading)
+	if err != nil {
+		s.internalError(w, "Failed to read feature flags", err)
+		return
+	}
 	initData := map[string]interface{}{
 		// workspace mode: see FlagWorkspace.
-		"workspace":                  s.workspaceMode(),
-		"dev_prod_tabs":              devProdTabs,
-		"models":                     modelList,
-		"model_discovery_incomplete": discoveryIncomplete,
-		"default_model":              defaultModel,
-		"hostname":                   hostname,
-		"default_cwd":                defaultCwd,
-		"home_dir":                   homeDir,
-		"user_agents_md_path":        userAgentsMdPath,
-		"user_email":                 strings.TrimSpace(r.Header.Get("X-ExeDev-Email")),
+		"workspace":                   s.workspaceMode(),
+		"dev_prod_tabs":               devProdTabs,
+		"progressive_history_loading": progressiveHistoryLoading,
+		"models":                      modelList,
+		"model_discovery_incomplete":  discoveryIncomplete,
+		"default_model":               defaultModel,
+		"hostname":                    hostname,
+		"default_cwd":                 defaultCwd,
+		"home_dir":                    homeDir,
+		"user_agents_md_path":         userAgentsMdPath,
+		"user_email":                  strings.TrimSpace(r.Header.Get("X-ExeDev-Email")),
 		// is_exe_dev lets the UI pick exe.dev-specific setup advice even when
 		// model_setup_hint is absent (the catalog can empty AFTER page load, via
 		// a detached integration plus Refresh).
@@ -933,6 +939,9 @@ func (s *Server) decorateConversations(conversations []db.ConversationListItem, 
 func (s *Server) registerConversationRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/conversations/themes", s.handleConversationThemesIndex)
 	mux.HandleFunc("GET /api/conversation/{id}/themes", s.handleConversationThemes)
+	mux.Handle("GET /api/conversation/{id}/outline", compressionHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.handleConversationOutline(w, r, r.PathValue("id"))
+	})))
 	// GET /api/conversation/<id> - returns all messages (can be large, compress)
 	mux.Handle("GET /api/conversation/{id}", compressionHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.handleGetConversation(w, r, r.PathValue("id"))
@@ -1063,6 +1072,44 @@ func (s *Server) registerConversationRoutes(mux *http.ServeMux) {
 
 // maxConversationTail bounds GET /api/conversation/<id>?tail=N.
 const maxConversationTail = 2000
+
+// handleConversationOutline returns compact TOC source rows strictly before
+// before_sequence_id, in chronological order.
+func (s *Server) handleConversationOutline(w http.ResponseWriter, r *http.Request, conversationID string) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		http.Error(w, "invalid query: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	rawBefore := query.Get("before_sequence_id")
+	before, err := strconv.ParseInt(rawBefore, 10, 64)
+	if rawBefore == "" || err != nil || before < 0 {
+		http.Error(w, "before_sequence_id must be a non-negative sequence_id", http.StatusBadRequest)
+		return
+	}
+	var messages []generated.ListConversationOutlineMessagesRow
+	err = s.db.Queries(r.Context(), func(q *generated.Queries) error {
+		if _, err := q.GetConversation(r.Context(), conversationID); err != nil {
+			return err
+		}
+		messages, err = q.ListConversationOutlineMessages(r.Context(), generated.ListConversationOutlineMessagesParams{
+			ConversationID:   conversationID,
+			BeforeSequenceID: before,
+		})
+		return err
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, "Conversation not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		s.internalError(w, "Failed to get conversation outline", err, "conversationID", conversationID)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Messages []outlineMessage `json:"messages"`
+	}{Messages: outlineMessages(messages)})
+}
 
 // handleGetConversation handles GET /conversation/<id>
 func (s *Server) handleGetConversation(w http.ResponseWriter, r *http.Request, conversationID string) {

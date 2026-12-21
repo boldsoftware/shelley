@@ -85,6 +85,147 @@ type APIMessage struct {
 	TurnEnd *db.TurnEnd `json:"turn_end,omitempty"`
 }
 
+const outlineLabelTextLimit = 1024
+
+type outlineMessage struct {
+	MessageID         string      `json:"message_id"`
+	ConversationID    string      `json:"conversation_id"`
+	SequenceID        int64       `json:"sequence_id"`
+	Type              string      `json:"type"`
+	LlmData           *string     `json:"llm_data,omitempty"`
+	UserData          *string     `json:"user_data,omitempty"`
+	Generation        int64       `json:"generation"`
+	EndOfTurn         *bool       `json:"end_of_turn,omitempty"`
+	ExternalMessageID *string     `json:"external_message_id,omitempty"`
+	TurnEnd           *db.TurnEnd `json:"turn_end,omitempty"`
+}
+
+// outlineMessages reduces message rows to what the conversation outline needs:
+// text blocks for labels, and a small allowlist of user metadata for source
+// categorization. Tool inputs, results, thinking, and usage payloads stay out.
+func outlineMessages(messages []generated.ListConversationOutlineMessagesRow) []outlineMessage {
+	result := make([]outlineMessage, 0, len(messages))
+	for _, msg := range messages {
+		llmData := outlineLLMData(msg.LlmData, msg.Type == string(db.MessageTypeAgent))
+		api := outlineMessage{
+			MessageID:         msg.MessageID,
+			ConversationID:    msg.ConversationID,
+			SequenceID:        msg.SequenceID,
+			Type:              msg.Type,
+			LlmData:           llmData,
+			UserData:          outlineUserData(msg.UserData),
+			Generation:        msg.Generation,
+			ExternalMessageID: msg.ExternalMessageID,
+		}
+		if msg.Type == string(db.MessageTypeAgent) && msg.LlmData != nil {
+			var parsed struct {
+				EndOfTurn bool `json:"EndOfTurn"`
+			}
+			if json.Unmarshal([]byte(*msg.LlmData), &parsed) == nil {
+				api.EndOfTurn = &parsed.EndOfTurn
+			}
+		}
+		if msg.TurnEnd != nil {
+			var turnEnd db.TurnEnd
+			if json.Unmarshal([]byte(*msg.TurnEnd), &turnEnd) == nil {
+				api.TurnEnd = &turnEnd
+			}
+		}
+		result = append(result, api)
+	}
+	return result
+}
+
+func outlineLLMData(raw *string, agent bool) *string {
+	if raw == nil {
+		return nil
+	}
+	var message struct {
+		Content []struct {
+			Type    llm.ContentType
+			Text    string
+			Display any
+		} `json:"Content"`
+	}
+	if json.Unmarshal([]byte(*raw), &message) != nil {
+		return nil
+	}
+	type textContent struct {
+		Type llm.ContentType
+		Text string `json:"Text,omitempty"`
+	}
+	content := make([]textContent, 0, len(message.Content))
+	for _, item := range message.Content {
+		// The web client uses the presence of a result to classify user rows.
+		if item.Type == llm.ContentTypeToolResult {
+			content = append(content, textContent{Type: item.Type})
+			continue
+		}
+		if item.Type != llm.ContentTypeText || item.Text == "" || isAppContext(llm.Content{Display: item.Display}) {
+			continue
+		}
+		text := item.Text
+		if agent {
+			text = llm.StripInlineCitationMarkers(text)
+		}
+		if len([]rune(text)) > outlineLabelTextLimit {
+			text = string([]rune(text)[:outlineLabelTextLimit]) + "…"
+		}
+		content = append(content, textContent{Type: item.Type, Text: text})
+	}
+	data, err := json.Marshal(struct {
+		Content []textContent `json:"Content"`
+	}{content})
+	if err != nil {
+		return nil
+	}
+	encoded := string(data)
+	return &encoded
+}
+
+func outlineUserData(raw *string) *string {
+	if raw == nil || *raw == "" {
+		return nil
+	}
+	var data map[string]any
+	if json.Unmarshal([]byte(*raw), &data) != nil {
+		return nil
+	}
+	keep := map[string]any{}
+	// Brief view distinguishes typed messages from notices by key presence.
+	for key := range data {
+		keep[key] = nil
+	}
+	for _, key := range []string{
+		"background_job_id", "background_job_check_in", "command", "exit_code",
+		"duration", "log_path", "tail", "stopped_by_user",
+		"sender_conversation_id", "sender_slug", "sender_relationship", "sender_via",
+		"automated_source", "automated_conversation_id",
+		"mcp_server_change", "server_name",
+		"compaction_carried", "carried_from_sequence_id", "live_delivery_id",
+		"distilled", "distill_status", "distill_method", "context_nudge",
+	} {
+		if value, ok := data[key]; ok {
+			keep[key] = value
+		}
+	}
+	if squishes, ok := data["squishes"].([]any); ok && len(squishes) > 0 {
+		keep["squishes"] = make([]struct{}, len(squishes))
+	}
+	if trims, ok := data["trims"].([]any); ok && len(trims) > 0 {
+		keep["trims"] = make([]struct{}, len(trims))
+	}
+	if len(keep) == 0 {
+		return nil
+	}
+	encoded, err := json.Marshal(keep)
+	if err != nil {
+		return nil
+	}
+	result := string(encoded)
+	return &result
+}
+
 // ConversationState represents the current state of a conversation.
 // This is broadcast to all subscribers whenever the state changes.
 type ConversationState struct {

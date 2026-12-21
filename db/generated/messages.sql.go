@@ -735,6 +735,89 @@ func (q *Queries) ListConversationMessageSizes(ctx context.Context) ([]ListConve
 	return items, nil
 }
 
+const listConversationOutlineMessages = `-- name: ListConversationOutlineMessages :many
+SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data,
+       generation, external_message_id, turn_end
+FROM messages m
+WHERE m.conversation_id = ?1
+  AND m.sequence_id < ?2
+  AND (
+   sequence_id IN (
+     SELECT MIN(first.sequence_id) FROM messages first
+     WHERE first.conversation_id = ?1
+       AND first.sequence_id < ?2
+     GROUP BY first.generation
+   )
+   OR type = 'inplacecompaction'
+   OR (
+     type IN ('user', 'agent') AND json_valid(llm_data)
+     AND (type = 'user' OR json_extract(llm_data, '$.EndOfTurn') = 1)
+     AND EXISTS (
+       SELECT 1 FROM json_each(m.llm_data, '$.Content') c
+       WHERE json_extract(c.value, '$.Type') = 2
+         AND json_type(c.value, '$.Text') = 'text'
+         AND json_extract(c.value, '$.Text') <> ''
+     )
+   )
+  )
+ORDER BY sequence_id ASC
+`
+
+type ListConversationOutlineMessagesParams struct {
+	ConversationID   string `json:"conversation_id"`
+	BeforeSequenceID int64  `json:"before_sequence_id"`
+}
+
+type ListConversationOutlineMessagesRow struct {
+	MessageID         string  `json:"message_id"`
+	ConversationID    string  `json:"conversation_id"`
+	SequenceID        int64   `json:"sequence_id"`
+	Type              string  `json:"type"`
+	LlmData           *string `json:"llm_data"`
+	UserData          *string `json:"user_data"`
+	Generation        int64   `json:"generation"`
+	ExternalMessageID *string `json:"external_message_id"`
+	TurnEnd           *string `json:"turn_end"`
+}
+
+// Return only rows that can contribute a conversation outline. The first row
+// of every generation is retained so the client can mark generation changes;
+// ordinary rows are limited to typed users, completed agent turns, and
+// in-place compaction records. The handler reduces the JSON payloads before
+// returning them to clients.
+func (q *Queries) ListConversationOutlineMessages(ctx context.Context, arg ListConversationOutlineMessagesParams) ([]ListConversationOutlineMessagesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listConversationOutlineMessages, arg.ConversationID, arg.BeforeSequenceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListConversationOutlineMessagesRow{}
+	for rows.Next() {
+		var i ListConversationOutlineMessagesRow
+		if err := rows.Scan(
+			&i.MessageID,
+			&i.ConversationID,
+			&i.SequenceID,
+			&i.Type,
+			&i.LlmData,
+			&i.UserData,
+			&i.Generation,
+			&i.ExternalMessageID,
+			&i.TurnEnd,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConversationParticipants = `-- name: ListConversationParticipants :many
 SELECT conversation_id, CAST(user_email AS TEXT) AS user_email, COUNT(*) AS message_count
 FROM messages

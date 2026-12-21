@@ -287,6 +287,13 @@
               </p>
             </div>
           </div>
+          <div
+            v-if="hasOlder && !loading"
+            ref="topSentinelRef"
+            data-testid="older-messages-sentinel"
+            style="height: 1px; overflow-anchor: none"
+            aria-hidden="true"
+          />
           <!-- generations -->
           <template v-for="block in renderModel" :key="`gen-${block.generation}`">
             <div v-if="block.divider" class="generation-divider">
@@ -664,9 +671,12 @@
       <ConversationTOC
         ref="conversationToc"
         :messages="visibleMessages"
+        :outline-before="hasOlder ? messages[0]?.sequence_id : undefined"
+        :view-mode="conversationViewMode"
         :container-ref="messagesContainerRef"
         :near-bottom="!showScrollToBottom"
         :conversation-id="conversationId"
+        :ensure-history="pagingEnabled ? ensureNavigationHistory : undefined"
         @scroll-bottom="scrollToBottom"
         @scroll-away="markUserScrolledUp"
       >
@@ -1067,7 +1077,7 @@ import {
   type SettingsKnob,
 } from "../composables/profiles";
 import { useDraftAutosave } from "../composables/draftAutosave";
-import { useFeatureFlag } from "../composables/featureFlags";
+import { localOverride, useFeatureFlag } from "../composables/featureFlags";
 import { useVersionChecker } from "../composables/versionChecker";
 import { provideToolProgress } from "../composables/toolProgress";
 import { closeImageComment, useImageCommentTarget } from "../composables/imageComment";
@@ -1419,9 +1429,14 @@ defineExpose({
 // proxies made every computed walking a large conversation track each field
 // it read, which dominated opening one.
 const messages = shallowRef<Message[]>([]);
+// Keep one mode for the page lifetime: a partial window still needs its paging controls.
+const pagingEnabled =
+  localOverride("progressive-history-loading") ??
+  (window.__SHELLEY_INIT__?.progressive_history_loading === true);
+const hasOlder = ref(false);
 const chatGitWorkspace = shallowRef<{ path: string; machine: string } | null>(null);
 provide(chatGitWorkspaceKey, chatGitWorkspace);
-const hasGitInfo = computed(() => messages.value.some((message) => message.type === "gitinfo"));
+const hasGitInfo = computed(() => hasOlder.value || messages.value.some((message) => message.type === "gitinfo"));
 watch(
   [
     () => props.conversationId,
@@ -2085,6 +2100,7 @@ const messagesContainerRef = ref<HTMLDivElement | null>(null);
 const conversationToc = ref<InstanceType<typeof ConversationTOC> | null>(null);
 const messagesListRef = ref<HTMLDivElement | null>(null);
 const bottomSentinelRef = ref<HTMLDivElement | null>(null);
+const topSentinelRef = ref<HTMLDivElement | null>(null);
 
 // ---- non-reactive refs (mutable closures) ----
 let userScrolled = false;
@@ -2766,9 +2782,50 @@ function loadMsgCount(): number | null {
 function scrollKey(): string | null {
   return props.conversationId ? `shelley_scroll_${props.conversationId}` : null;
 }
-function saveScroll(scrollTop: number) {
+type ReadingAnchor = { messageId?: string; toolUseId?: string; offset: number };
+function readingAnchor(container: HTMLElement, quick = false): ReadingAnchor | null {
+  const { top, bottom, left, width } = container.getBoundingClientRect();
+  const step = quick ? Math.max(24, (bottom - top) / 4) : 24;
+  for (let y = top + 4; y < bottom; y += step) {
+    let el = document.elementFromPoint(left + width / 2, y);
+    while (el instanceof HTMLElement && el !== container && container.contains(el)) {
+      const anchor = el.dataset.messageId || el.dataset.toolUseId ? el : el.previousElementSibling;
+      if (anchor instanceof HTMLElement && (anchor.dataset.messageId || anchor.dataset.toolUseId)) {
+        return { messageId: anchor.dataset.messageId, toolUseId: anchor.dataset.toolUseId, offset: anchor.getBoundingClientRect().top - top };
+      }
+      el = el.parentElement;
+    }
+  }
+  if (quick) return null;
+  for (const el of container.querySelectorAll<HTMLElement>("[data-message-id],[data-tool-use-id]")) {
+    const rect = el.getBoundingClientRect();
+    if (rect.bottom <= top || rect.top >= bottom || !rect.width) continue;
+    return { messageId: el.dataset.messageId, toolUseId: el.dataset.toolUseId, offset: rect.top - top };
+  }
+  return null;
+}
+async function restoreAnchor(container: HTMLElement, anchor: ReadingAnchor) {
+  if (revealChunkTarget(anchor)) await nextTick();
+  if (container !== messagesContainerRef.value) return;
+  const selector = anchor.messageId ? `[data-message-id="${CSS.escape(anchor.messageId)}"]` :
+    `[data-tool-use-id="${CSS.escape(anchor.toolUseId!)}"]`;
+  const el = container.querySelector(selector);
+  if (el) {
+    const delta = el.getBoundingClientRect().top - container.getBoundingClientRect().top - anchor.offset;
+    if (Math.abs(delta) > 1) container.scrollTop += delta;
+  }
+}
+function saveScroll(scrollTop: number, quick = false) {
   const key = scrollKey();
   if (!key) return;
+  if (pagingEnabled && !atBottom && !savedBottomRestoration && messagesContainerRef.value) {
+    const anchor = readingAnchor(messagesContainerRef.value, quick);
+    if (anchor) {
+      localStorage.setItem(key, JSON.stringify(anchor));
+      return;
+    }
+    if (quick) return;
+  }
   // When we're at the bottom, persist a sentinel rather than the numeric
   // offset. content-visibility:auto chunks report estimated heights for
   // off-screen content, so a saved offset can no longer sit at the bottom
@@ -2789,6 +2846,25 @@ function loadScroll(): number | null {
   clearPendingRestorationScroll();
   // null (no value) and the "bottom" sentinel both mean "restore to bottom".
   if (v == null || v === "bottom") return null;
+  if (v.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(v);
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        (typeof parsed.messageId === "string" || typeof parsed.toolUseId === "string") &&
+        typeof parsed.offset === "number" &&
+        Number.isFinite(parsed.offset)
+      ) {
+        pendingReadingAnchor = parsed;
+        return 0;
+      }
+    } catch {
+      // Malformed saved anchor; fall back to bottom.
+    }
+    savedBottomRestoration = "seeking";
+    return null;
+  }
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 }
@@ -2822,7 +2898,7 @@ const usageWanted = ref(false);
 
 // Per-LLM-call usage entries for the token cost graph (see utils/usageData).
 const usageData = computed<UsageData>(() => {
-  if (!usageWanted.value) return { entries: [], otherRows: [] };
+  if (!usageWanted.value || hasOlder.value) return { entries: [], otherRows: [] };
   perfCount("chat.usageEntries");
   return buildUsageData(messages.value);
 });
@@ -3342,11 +3418,13 @@ function buildRenderModel(): GenerationBlock[] {
           item,
         });
         appendBtws(sink, item);
-        const tokNode = maybeTokenMarker(
-          item,
-          item.message.message_id || `g${generation}-i${index}`,
-        );
-        if (tokNode) sink.push(tokNode);
+        if (!(hasOlder.value && generationIndex === 0)) {
+          const tokNode = maybeTokenMarker(
+            item,
+            item.message.message_id || `g${generation}-i${index}`,
+          );
+          if (tokNode) sink.push(tokNode);
+        }
       } else if (item.type === "tool") {
         sink.push({
           kind: "tool-call",
@@ -3399,7 +3477,7 @@ function buildRenderModel(): GenerationBlock[] {
         key: `system-prompt-${m.message_id}`,
         message: m,
       })),
-      chunks: chunkRenderNodes(sectionNodes),
+      chunks: chunkRenderNodes(sectionNodes, generation),
     });
   });
 
@@ -3450,12 +3528,33 @@ const LIVE_TAIL_CHUNKS = 5;
 // Read once per component: the override is set by an init script before the
 // app boots, and re-reading localStorage on every model rebuild is waste.
 const renderChunkSize = tailFirstTestOverrides().chunkSize ?? RENDER_CHUNK_SIZE;
-function chunkRenderNodes(nodes: RenderNode[]): RenderChunk[] {
+const generationChunkAnchors = new Map<number, string>();
+function chunkRenderNodes(nodes: RenderNode[], generation: number): RenderChunk[] {
   const chunks: RenderChunk[] = [];
-  for (let i = 0; i < nodes.length; i += renderChunkSize) {
+  if (nodes.length === 0) return chunks;
+  const anchorKey = generationChunkAnchors.get(generation);
+  let anchorIdx = !pagingEnabled ? 0 : anchorKey ? nodes.findIndex((n) => n.key === anchorKey) : -1;
+  if (anchorIdx < 0) {
+    let stableIdx = -1;
+    for (let j = nodes.length - 1; j >= 0; j--) {
+      if (nodes[j].kind === "message") {
+        stableIdx = j;
+        break;
+      }
+    }
+    anchorIdx = stableIdx >= 0 ? stableIdx : nodes.length - 1;
+    generationChunkAnchors.set(generation, nodes[anchorIdx].key);
+  }
+  const headChunks: RenderChunk[] = [];
+  for (let end = anchorIdx; end > 0; end -= renderChunkSize) {
+    const start = Math.max(0, end - renderChunkSize);
+    const slice = nodes.slice(start, end);
+    headChunks.push({ key: `chunk-head-${slice[slice.length - 1].key}`, nodes: slice, globalIndex: 0 });
+  }
+  headChunks.reverse();
+  chunks.push(...headChunks);
+  for (let i = anchorIdx; i < nodes.length; i += renderChunkSize) {
     const slice = nodes.slice(i, i + renderChunkSize);
-    // globalIndex is assigned conversation-wide in buildRenderModel once all
-    // blocks exist.
     chunks.push({ key: `chunk-${slice[0].key}`, nodes: slice, globalIndex: 0 });
   }
   return chunks;
@@ -3761,6 +3860,7 @@ function syncFromStore(focusedId: string) {
   if (!rec) return;
   perfCount("chat.syncFromStore");
   messages.value = rec.messages;
+  hasOlder.value = pagingEnabled && messageStore.hasOlderMessages(focusedId);
   if (rec.messages.length > 0 || rec.hasFullHistory) {
     lastKnownMessageCount.value = rec.messages.length;
     saveMsgCount(rec.messages.length);
@@ -3846,8 +3946,137 @@ function waitForConversationPaint(): Promise<void> {
 
 type CachedConversationRecord = NonNullable<ReturnType<typeof messageStore.peek>>;
 
+
+const loadingOlder = ref(false);
+let olderPageFailed = false;
+const olderPageError = ref<string | null>(null);
+let pendingReadingAnchor: ReadingAnchor | null = null;
+let navigationLoad: { id: string; promise: Promise<boolean>; preserveAnchor: boolean } | null = null;
+
+function hasAnchorInMessages(list: Message[], anchor: ReadingAnchor): boolean {
+  if (anchor.messageId) return list.some((m) => m.message_id === anchor.messageId);
+  if (anchor.toolUseId) return list.some((m) => !!m.llm_data?.includes(anchor.toolUseId!));
+  return false;
+}
+
+function ensureNavigationHistory(preserveAnchor = true): Promise<boolean> {
+  const id = currentConversationId;
+  if (!pagingEnabled || !id || !messageStore.hasOlderMessages(id)) return Promise.resolve(true);
+  if (navigationLoad?.id === id) {
+    if (!preserveAnchor) navigationLoad.preserveAnchor = false;
+    return navigationLoad.promise;
+  }
+  const entry = { id, promise: null as unknown as Promise<boolean>, preserveAnchor };
+  const promise = api.getConversationWithProgress(id).then(async (response) => {
+    if (navigationLoad !== entry || id !== currentConversationId) return false;
+    olderPageFailed = false;
+    olderPageError.value = null;
+    const container = messagesContainerRef.value;
+    if (!entry.preserveAnchor) markUserScrolledUp();
+    const anchor = entry.preserveAnchor && container && !atBottom ? readingAnchor(container) : null;
+    messageStore.applyFullHistory(id, response);
+    syncFromStore(id);
+    primeTailFirstMount();
+    await nextTick();
+    if (
+      entry.preserveAnchor &&
+      anchor &&
+      container &&
+      container === messagesContainerRef.value &&
+      id === currentConversationId
+    ) {
+      await restoreAnchor(container, anchor);
+      lastObservedScrollTop = container.scrollTop;
+    }
+    return id === currentConversationId;
+  }).catch((err) => {
+    if (navigationLoad === entry && id === currentConversationId) olderPageError.value = String(err);
+    return false;
+  }).finally(() => {
+    if (navigationLoad === entry) {
+      navigationLoad = null;
+    }
+  });
+  entry.promise = promise;
+  navigationLoad = entry;
+  return promise;
+}
+
+function loadOlderIfNearTop() {
+  if (
+    topSentinelNear &&
+    hasOlder.value &&
+    !loadingOlder.value &&
+    !loading.value &&
+    !olderPageFailed &&
+    navigationLoad?.id !== currentConversationId
+  ) {
+    void loadOlder();
+  }
+}
+
+async function loadOlder() {
+  const id = currentConversationId;
+  const container = messagesContainerRef.value;
+  if (!id || !container || loadingOlder.value || navigationLoad?.id === id) return;
+  olderPageFailed = false;
+  loadingOlder.value = true;
+  try {
+    await messageStore.loadOlderMessages(id);
+    if (id === currentConversationId) olderPageError.value = null;
+    if (
+      container !== messagesContainerRef.value ||
+      id !== currentConversationId ||
+      navigationLoad?.id === id
+    ) return;
+    if (atBottom || bottomPinActive) {
+      syncFromStore(id);
+      await nextTick();
+      if (container === messagesContainerRef.value && id === currentConversationId && (atBottom || bottomPinActive)) {
+        scrollToBottom();
+      }
+      return;
+    }
+    const anchor = readingAnchor(container);
+    markUserScrolledUp();
+    syncFromStore(id);
+    await nextTick();
+    if (anchor && !atBottom && !bottomPinActive) await restoreAnchor(container, anchor);
+    lastObservedScrollTop = container.scrollTop;
+    const prefetchMargin = Math.max(2400, container.clientHeight * 3);
+    if (
+      !olderPageFailed &&
+      hasOlder.value &&
+      container === messagesContainerRef.value &&
+      id === currentConversationId &&
+      navigationLoad?.id !== id &&
+      container.scrollTop < prefetchMargin
+    ) {
+      queueMicrotask(() => {
+        if (
+          id === currentConversationId &&
+          !loadingOlder.value &&
+          navigationLoad?.id !== id &&
+          hasOlder.value
+        ) {
+          void loadOlder();
+        }
+      });
+    }
+  } catch (err) {
+    if (id === currentConversationId) {
+      olderPageFailed = true;
+      olderPageError.value = String(err);
+    }
+  } finally {
+    if (id === currentConversationId) loadingOlder.value = false;
+  }
+  if (id === currentConversationId) loadOlderIfNearTop();
+}
+
 function applyConversationRecord(cached: CachedConversationRecord): void {
   messages.value = cached.messages;
+  hasOlder.value = pagingEnabled && !!currentConversationId && messageStore.hasOlderMessages(currentConversationId);
   lastKnownMessageCount.value = cached.messages.length;
   saveMsgCount(cached.messages.length);
   contextWindowSize.value = cached.contextWindowSize;
@@ -3964,6 +4193,54 @@ async function loadMessages(focusedId: string) {
     props.currentConversation.conversation_id === focusedId
   ) {
     clearConversationLoading();
+    return;
+  }
+
+  if (pagingEnabled) {
+    const legacyNumericRestore = pendingScroll != null && !pendingReadingAnchor && !messageStore.peek(focusedId)?.hasFullHistory;
+    let didFullFetch = legacyNumericRestore;
+    try {
+      const started = performance.now();
+      const hot = messageStore.peek(focusedId);
+      const wasReady = !isArchived && hot && !hot.needsRefresh && hot.maxSequenceId >= hot.maxSequenceIdKnown &&
+        (hot.hasFullHistory || messageStore.hasOlderMessages(focusedId));
+      if (hot?.messages.length) {
+        applyConversationRecord(hot);
+        primeTailFirstMount();
+      } else {
+        messages.value = [];
+        hasOlder.value = false;
+      }
+      let cached: CachedConversationRecord;
+      if (legacyNumericRestore) {
+        const response = await api.getConversationWithProgress(focusedId);
+        if (!isCurrent()) return;
+        messageStore.applyFullHistory(focusedId, response);
+        cached = messageStore.peek(focusedId)!;
+      } else {
+        cached = await messageStore.loadConversationWindow(focusedId, isArchived);
+        if (!isCurrent()) return;
+        if (
+          pendingReadingAnchor &&
+          messageStore.hasOlderMessages(focusedId) &&
+          !hasAnchorInMessages(cached.messages, pendingReadingAnchor)
+        ) {
+          didFullFetch = true;
+          const response = await api.getConversationWithProgress(focusedId);
+          if (!isCurrent()) return;
+          messageStore.applyFullHistory(focusedId, response);
+          cached = messageStore.peek(focusedId)!;
+        }
+      }
+      if (!isCurrent()) return;
+      timing.fetchMs = performance.now() - started;
+      olderPageError.value = null;
+      await finishConversationLoad(focusedId, loadEpoch, !didFullFetch && wasReady ? "memory" : "network", timing, cached, 0);
+    } catch (err) {
+      if (!isCurrent()) return;
+      olderPageError.value = err instanceof Error ? err.message : "Failed to load messages";
+      clearConversationLoading();
+    }
     return;
   }
 
@@ -5878,7 +6155,7 @@ const statusContentProps = computed(() => {
     currentConversation: props.currentConversation,
     conversationId: props.conversationId,
     streamStatus: props.streamStatus,
-    error: error.value,
+    error: error.value ?? olderPageError.value,
     agentWorking: agentWorking.value,
     activity: currentActivity.value,
     interrupted: conversationInterrupted.value,
@@ -5890,6 +6167,7 @@ const statusContentProps = computed(() => {
     onSelectProject: (name: string) => props.onSelectComposerProject?.(name),
     contextWindowSize: contextWindowSize.value,
     maxContextTokens: maxContextTokens.value,
+    usageIncomplete: hasOlder.value,
     usageEntries: usageEntries.value,
     otherUsageRows: otherUsageRows.value,
     messages: messages.value,
@@ -5905,7 +6183,10 @@ const statusContentProps = computed(() => {
     cwdError: cwdError.value,
     isAssistant: props.isAssistant,
     onUnarchive: handleUnarchive,
-    onClearError: () => (error.value = null),
+    onClearError: () => {
+      if (error.value) error.value = null;
+      else olderPageError.value = null;
+    },
     onCancel: handleCancel,
     onResumeInterrupted: handleResumeInterrupted,
     onCompactInPlace: () => handleCompactInPlace(undefined, false, false),
@@ -5924,7 +6205,10 @@ const statusContentProps = computed(() => {
     onRefreshModels: handleRefreshModels,
     onThinkingChange: setThinkingLevel,
     onOpenDirectoryPicker: () => (showDirectoryPicker.value = true),
-    onUsageNeeded: () => (usageWanted.value = true),
+    onUsageNeeded: () => {
+      usageWanted.value = true;
+      if (hasOlder.value) void ensureNavigationHistory();
+    },
   };
 });
 
@@ -6277,6 +6561,13 @@ watch(
     }
 
     currentConversationId = id;
+    generationChunkAnchors.clear();
+    hasOlder.value = false;
+    loadingOlder.value = false;
+    navigationLoad = null;
+    olderPageFailed = false;
+    olderPageError.value = null;
+    pendingReadingAnchor = null;
     resumingInterrupted.value = false;
     followExplicitSelectionToBottom = explicitlySelected;
     suppressExplicitSelectionClamp = explicitlySelected;
@@ -6385,7 +6676,9 @@ watch(
     // them synchronously and tail-first mounting bounds the rows); otherwise
     // show the spinner until loadMessages resolves, so the empty-state only
     // appears for genuinely empty conversations.
-    loading.value = !messageStore.peek(focusedId)?.messages.length;
+    const hot = messageStore.peek(focusedId);
+    loading.value = !hot?.messages.length || (pagingEnabled && pendingScroll != null &&
+      (pendingReadingAnchor ? !hasAnchorInMessages(hot.messages, pendingReadingAnchor) : !hot.hasFullHistory));
     void loadMessages(focusedId);
   },
   { immediate: true },
@@ -6578,6 +6871,7 @@ watch(
   (nonce) => {
     if (nonce === 0) return;
     if (!props.conversationId) return;
+    olderPageFailed = false;
     void loadMessages(props.conversationId);
     void btwStore.hydrate(props.conversationId).catch((err) => {
       console.error("Failed to refresh BTW exchanges:", err);
@@ -6688,6 +6982,11 @@ function highlightMessage(targetEl: HTMLElement) {
 // Scroll to and highlight a message, mounting its chunk and expanding its
 // carried band first if need be.
 async function jumpToMessage(messageId: string) {
+  if (!messages.value.some((msg) => msg.message_id === messageId)) {
+    const id = currentConversationId;
+    if (!(await ensureNavigationHistory(false))) return false;
+    if (id !== currentConversationId) return false;
+  }
   let pending = revealChunkTarget({ messageId });
   const band = chunkTargetIndex().bandByMessage.get(messageId);
   if (band && !expandedCarriedBands.has(band)) {
@@ -6752,7 +7051,7 @@ watch(
       window.location.hash ||
       loading.value ||
       key === appliedMessageLink ||
-      !messages.value.some((m) => m.message_id === id)
+      (!hasOlder.value && !messages.value.some((m) => m.message_id === id))
     )
       return;
     appliedMessageLink = key;
@@ -6780,6 +7079,13 @@ watch(
         if (pending != null) {
           const container = messagesContainerRef.value;
           if (container) {
+            if (pendingReadingAnchor) {
+              const anchor = pendingReadingAnchor;
+              pendingReadingAnchor = null;
+              markUserScrolledUp();
+              void restoreAnchor(container, anchor);
+              return;
+            }
             container.scrollTop = pending;
             // Only treat a restored position as "user scrolled away" when it's
             // not already near the bottom. Restoring a saved position that sits
@@ -6812,6 +7118,12 @@ watch(
 let scrollSaveTimer: number | null = null;
 let ro: ResizeObserver | null = null;
 let bottomObserver: IntersectionObserver | null = null;
+// Older history loads whenever the top of the loaded list comes within this
+// distance of the viewport, scrolling or not, so reaching the top never
+// strands the reader.
+const OLDER_PREFETCH_PX = 2400;
+let topObserver: IntersectionObserver | null = null;
+let topSentinelNear = false;
 let lastObservedScrollTop = 0;
 // Last observed heights of the message list and container, read for free from
 // the ResizeObserver entries' contentRect (no forced layout). When the list
@@ -6830,6 +7142,7 @@ let lastObservedScrollTop = 0;
 // there would throw during setup and strand the composer disabled.)
 
 function handleScroll() {
+  loadOlderIfNearTop();
   const container = messagesContainerRef.value;
   if (!container) return;
   perfCount("chat.handleScroll");
@@ -6875,6 +7188,19 @@ function handleScroll() {
   // (measured: scrollTop 0 -> 1607). The wheel/touch handlers only cover this
   // while the bottom pin is active, so they are not a substitute.
   const definitelyGesture = userScrollGestureActive() || upwardDelta > BOTTOM_SENTINEL_MARGIN_PX;
+  const prefetchMargin = Math.max(2400, container.clientHeight * 3);
+  if (
+    hasOlder.value &&
+    !loadingOlder.value &&
+    !olderPageFailed &&
+    !loading.value &&
+    !bottomPinActive &&
+    upwardDelta > 0 &&
+    container.scrollTop < prefetchMargin &&
+    (definitelyGesture || userScrolled)
+  ) {
+    void loadOlder();
+  }
   if (!bottomPinActive && upwardDelta > 0 && (!sentinelAtBottom || definitelyGesture)) {
     // Below the gesture threshold, only act when the bottom sentinel has
     // actually left the near-bottom zone. While it still intersects we are
@@ -6910,8 +7236,8 @@ function handleScroll() {
   lastObservedScrollTop = container.scrollTop;
   if (scrollSaveTimer) clearTimeout(scrollSaveTimer);
   scrollSaveTimer = window.setTimeout(() => {
-    if (!loadingFlag) saveScroll(container.scrollTop);
-  }, 100);
+    if (!loadingFlag) saveScroll(container.scrollTop, true);
+  }, pagingEnabled && hasOlder.value ? 350 : 100);
 }
 
 function setupScrollObservers() {
@@ -6926,6 +7252,22 @@ function setupScrollObservers() {
   container.addEventListener("pointerdown", handleScrollPointerDown, { passive: true });
   window.addEventListener("pointerup", handleScrollPointerUp, { passive: true });
   window.addEventListener("pointercancel", handleScrollPointerCancel, { passive: true });
+  topObserver = new IntersectionObserver(
+    (entries) => {
+      topSentinelNear = entries[entries.length - 1]?.isIntersecting ?? false;
+      loadOlderIfNearTop();
+    },
+    { root: container, rootMargin: `${OLDER_PREFETCH_PX}px 0px 0px 0px` },
+  );
+  watch(
+    topSentinelRef,
+    (sentinel) => {
+      topObserver?.disconnect();
+      topSentinelNear = false;
+      if (sentinel) topObserver?.observe(sentinel);
+    },
+    { immediate: true, flush: "post" },
+  );
   bottomObserver = new IntersectionObserver(
     (entries) => {
       // Reports that pile up while delivery lags arrive together, oldest
@@ -7368,6 +7710,7 @@ onUnmounted(() => {
   clearPendingRestorationScroll();
   ro?.disconnect();
   bottomObserver?.disconnect();
+  topObserver?.disconnect();
   document.removeEventListener("visibilitychange", onVisChangeSave);
   window.removeEventListener("beforeunload", saveScrollNow);
   document.removeEventListener("visibilitychange", handleVisibilityChange);

@@ -464,6 +464,17 @@ class ApiService {
     );
   }
 
+  getConversationTail(id: string, limit: number): Promise<StreamResponse> {
+    return apiJSON(`/api/conversation/${id}?tail=${limit}`, "Failed to get recent messages");
+  }
+
+  getConversationBefore(id: string, before: number, limit: number): Promise<StreamResponse> {
+    return apiJSON(
+      `/api/conversation/${id}?before_sequence_id=${before}&tail=${limit}`,
+      "Failed to get older messages",
+    );
+  }
+
   async getConversationWithProgress(
     conversationId: string,
     onProgress?: (progress: {

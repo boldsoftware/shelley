@@ -48,7 +48,7 @@ export async function refreshFeatureFlags(): Promise<void> {
 // here mainly for E2E tests: the global DB-backed override reaches every
 // page of the server, but a localStorage value set by an init script is
 // private to that page.
-function localOverride(name: string): boolean | undefined {
+export function localOverride(name: string): boolean | undefined {
   if (typeof window === "undefined") return undefined;
   let raw: string | null = null;
   try {

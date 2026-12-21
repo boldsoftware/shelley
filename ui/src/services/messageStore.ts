@@ -95,6 +95,7 @@ import {
 } from "./cryptoKey";
 import { perfCount } from "../utils/perf";
 import { cacheDiag } from "./cacheDiag";
+import { api } from "./api";
 import { withDeadline, isDeadlineExceeded, isAbortError } from "./deadline";
 
 // Cross-tab notification channel for key rotation. When one tab runs
@@ -107,6 +108,7 @@ type RotateMsg = { type: "rotated" };
 
 const DEFAULT_DB_NAME = "shelley-messages";
 const DB_VERSION = 4;
+const HISTORY_PAGE = 100;
 
 /**
  * How long to wait for indexedDB.open() before giving up on the cache for
@@ -517,6 +519,17 @@ export class MessageStore {
    */
   private openTimedOutAt = 0;
   private hot = new Map<string, ConversationCacheRecord>();
+  // Only REST responses establish coverage. IDB stores page rows through the
+  // usual write-behind path, but a cold open never decrypts an unbounded history.
+  private windows = new WeakMap<
+    ConversationCacheRecord,
+    { before: number | null; through: number }
+  >();
+  private prefetched = new WeakMap<
+    ConversationCacheRecord,
+    { before: number; promise: Promise<Awaited<ReturnType<typeof api.getConversationBefore>>> }
+  >();
+  private windowLoads = new Map<string, Promise<ConversationCacheRecord>>();
   private transient = new Map<string, TransientState>();
   /**
    * Conversations whose IDB row has been read (or proven absent) — i.e.
@@ -1195,7 +1208,176 @@ export class MessageStore {
     );
   }
 
-  // ── upsertMessages ─────────────────────────────────────────────────────────
+  // ── Paged history ──────────────────────────────────────────────────────────
+
+  hasOlderMessages(id: string): boolean {
+    const rec = this.hot.get(id);
+    return !!rec && this.windows.get(rec)?.before != null;
+  }
+
+  loadConversationWindow(id: string, revalidate: boolean): Promise<ConversationCacheRecord> {
+    const pending = this.windowLoads.get(id);
+    if (pending) return pending;
+    const load = this.fetchWindow(id, revalidate).finally(() => this.windowLoads.delete(id));
+    this.windowLoads.set(id, load);
+    return load;
+  }
+
+  private async fetchWindow(id: string, revalidate = false): Promise<ConversationCacheRecord> {
+    const cached = this.hot.get(id);
+    const window = cached && this.windows.get(cached);
+    if (cached && (window || cached.hasFullHistory)) {
+      const through = window?.through ?? cached.maxSequenceId;
+      if (
+        !revalidate &&
+        !cached.needsRefresh &&
+        through >= Math.max(cached.maxSequenceId, cached.maxSequenceIdKnown)
+      ) {
+        if (this.hasOlderMessages(id)) this.schedulePrefetchOlder(id);
+        return cached;
+      }
+      if (through >= 0) {
+        const tail = await api.getConversationSince(id, through);
+        if (this.hot.get(id) !== cached) return this.fetchWindow(id, revalidate);
+        if (window) {
+          window.through = Math.max(through, tail.max_sequence_id ?? 0);
+        }
+        this.applyIncrementalTail(id, tail, through);
+        const done = this.finishWindow(id, cached);
+        if (this.hasOlderMessages(id)) this.schedulePrefetchOlder(id);
+        return done;
+      }
+    }
+    const page = await api.getConversationTail(id, HISTORY_PAGE);
+    const rec = this.hot.get(id) ?? emptyRecord(id);
+    if (rec !== cached && rec.hasFullHistory) return rec;
+    const rows = page.messages ?? [];
+    const through = page.max_sequence_id ?? 0;
+    if (page.has_older && !rows.length) throw new Error("Empty history page has older messages");
+    // Retain stream arrivals beyond the REST snapshot (including re-keyed
+    // messages), but not unrelated older rows from an unverified cache.
+    rec.messages = rec.messages.filter((m) => m.sequence_id > through);
+    rec.minSequenceId = rec.messages[0]?.sequence_id ?? 0;
+    rec.maxSequenceId = rec.messages.at(-1)?.sequence_id ?? -1;
+    rec.conversation = page.conversation ?? rec.conversation;
+    rec.contextWindowSize = page.context_window_size ?? 0;
+    rec.maxSequenceIdKnown = Math.max(rec.maxSequenceIdKnown, through);
+    rec.hasFullHistory = false;
+    rec.needsRefresh = false;
+    this.windows.set(rec, { through, before: page.has_older ? rows[0].sequence_id : null });
+    this.hot.set(id, rec);
+    const done = this.mergeHistoryPage(id, rec, rows);
+    if (done.maxSequenceId > through) return this.fetchWindow(id);
+    if (this.hasOlderMessages(id)) this.schedulePrefetchOlder(id);
+    return done;
+  }
+
+  private schedulePrefetchOlder(id: string): void {
+    const run = () => this.prefetchOlderMessages(id);
+    if (typeof window !== "undefined" && "requestIdleCallback" in window) {
+      (
+        window as unknown as {
+          requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => void;
+        }
+      ).requestIdleCallback(run, { timeout: 600 });
+    } else {
+      setTimeout(run, 300);
+    }
+  }
+
+  prefetchOlderMessages(id: string): void {
+    const rec = this.hot.get(id);
+    if (!rec) return;
+    const win = this.windows.get(rec);
+    if (!win || win.before === null) return;
+    const before = win.before;
+    const existing = this.prefetched.get(rec);
+    if (existing && existing.before === before) return;
+    const promise = api.getConversationBefore(id, before, HISTORY_PAGE);
+    promise.catch(() => {
+      if (this.prefetched.get(rec)?.promise === promise) {
+        this.prefetched.delete(rec);
+      }
+    });
+    this.prefetched.set(rec, { before, promise });
+  }
+
+  async loadOlderMessages(id: string): Promise<ConversationCacheRecord> {
+    const rec = this.hot.get(id);
+    if (!rec) throw new Error("Conversation window not loaded");
+    const window = this.windows.get(rec);
+    if (!window || window.before === null) return rec;
+    const before = window.before;
+    const cached = this.prefetched.get(rec);
+    let page: Awaited<ReturnType<typeof api.getConversationBefore>>;
+    if (cached && cached.before === before) {
+      this.prefetched.delete(rec);
+      page = await cached.promise;
+    } else {
+      page = await api.getConversationBefore(id, before, HISTORY_PAGE);
+    }
+    const current = this.hot.get(id);
+    if (!current) throw new Error("Conversation window disappeared");
+    if (current !== rec || window.before !== before) return current;
+    const rows = page.messages ?? [];
+    if (page.has_older && (!rows.length || rows[0].sequence_id >= before)) {
+      throw new Error("Older history page did not advance");
+    }
+    window.before = page.has_older ? rows[0].sequence_id : null;
+    const done = this.mergeHistoryPage(id, rec, rows);
+    if (this.hasOlderMessages(id)) this.prefetchOlderMessages(id);
+    return done;
+  }
+
+  private mergeHistoryPage(
+    id: string,
+    rec: ConversationCacheRecord,
+    rows: Message[],
+  ): ConversationCacheRecord {
+    const known = new Set(rec.messages.map((m) => m.message_id));
+    const incoming = rows.filter((m) => !known.has(m.message_id));
+    const window = this.windows.get(rec);
+    const maxRowSeq = rows.reduce((max, m) => Math.max(max, m.sequence_id), -1);
+    if (
+      window &&
+      window.before === null &&
+      !rec.hasFullHistory &&
+      !rec.needsRefresh &&
+      window.through >= Math.max(rec.maxSequenceId, maxRowSeq)
+    ) {
+      const merged = incoming.length ? [...rec.messages, ...incoming] : rec.messages;
+      this.applyFullHistory(id, {
+        messages: merged,
+        conversation: rec.conversation ?? undefined,
+        context_window_size: rec.contextWindowSize,
+        max_sequence_id: window.through,
+      });
+      return this.hot.get(id)!;
+    }
+    if (incoming.length) this.upsertMessages(id, incoming);
+    else this.notify(id);
+    return rec;
+  }
+
+  private finishWindow(id: string, rec: ConversationCacheRecord): ConversationCacheRecord {
+    const window = this.windows.get(rec);
+    if (
+      window &&
+      window.before === null &&
+      window.through >= rec.maxSequenceId &&
+      !rec.hasFullHistory &&
+      !rec.needsRefresh
+    ) {
+      this.applyFullHistory(id, {
+        messages: rec.messages,
+        conversation: rec.conversation ?? undefined,
+        context_window_size: rec.contextWindowSize,
+        max_sequence_id: window.through,
+      });
+      return this.hot.get(id)!;
+    }
+    return rec;
+  }
 
   /** Merge a batch of messages into the per-conv cache (streaming upsert). */
   upsertMessages(id: string, incoming: Message[]): void {

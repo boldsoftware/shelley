@@ -46,6 +46,7 @@
       :context-window-size="contextWindowSize"
       :max-context-tokens="maxContextTokens"
       :conversation-id="conversationId"
+      :usage-incomplete="usageIncomplete"
       :usage-entries="usageEntries"
       :models="models"
       :other-usage-rows="otherUsageRows"
@@ -113,6 +114,7 @@ const props = defineProps<{
   conversationId?: string | null;
   contextWindowSize: number;
   maxContextTokens: number;
+  usageIncomplete?: boolean;
   usageEntries?: UsageEntry[];
   otherUsageRows?: OtherUsageRow[];
   messages?: Message[];

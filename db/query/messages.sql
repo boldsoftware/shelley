@@ -28,6 +28,38 @@ SELECT * FROM messages
 WHERE conversation_id = ?
 ORDER BY sequence_id ASC;
 
+-- name: ListConversationOutlineMessages :many
+-- Return only rows that can contribute a conversation outline. The first row
+-- of every generation is retained so the client can mark generation changes;
+-- ordinary rows are limited to typed users, completed agent turns, and
+-- in-place compaction records. The handler reduces the JSON payloads before
+-- returning them to clients.
+SELECT message_id, conversation_id, sequence_id, type, llm_data, user_data,
+       generation, external_message_id, turn_end
+FROM messages m
+WHERE m.conversation_id = sqlc.arg('conversation_id')
+  AND m.sequence_id < sqlc.arg('before_sequence_id')
+  AND (
+   sequence_id IN (
+     SELECT MIN(first.sequence_id) FROM messages first
+     WHERE first.conversation_id = sqlc.arg('conversation_id')
+       AND first.sequence_id < sqlc.arg('before_sequence_id')
+     GROUP BY first.generation
+   )
+   OR type = 'inplacecompaction'
+   OR (
+     type IN ('user', 'agent') AND json_valid(llm_data)
+     AND (type = 'user' OR json_extract(llm_data, '$.EndOfTurn') = 1)
+     AND EXISTS (
+       SELECT 1 FROM json_each(m.llm_data, '$.Content') c
+       WHERE json_extract(c.value, '$.Type') = 2
+         AND json_type(c.value, '$.Text') = 'text'
+         AND json_extract(c.value, '$.Text') <> ''
+     )
+   )
+  )
+ORDER BY sequence_id ASC;
+
 -- name: ListMessagesForContext :many
 SELECT m.* FROM messages m
 INNER JOIN conversations c ON m.conversation_id = c.conversation_id

@@ -208,6 +208,7 @@ const props = defineProps<{
   onSelectProject: (name: string) => void;
   contextWindowSize: number;
   maxContextTokens: number;
+  usageIncomplete: boolean;
   usageEntries: UsageEntry[];
   otherUsageRows: OtherUsageRow[];
   messages: Message[];
@@ -275,6 +276,7 @@ const cwd = computed(() => props.currentConversation?.cwd || props.selectedCwd);
 const readoutProps = computed(() => ({
   contextWindowSize: props.contextWindowSize,
   maxContextTokens: props.maxContextTokens,
+  usageIncomplete: props.usageIncomplete,
   usageEntries: props.usageEntries,
   otherUsageRows: props.otherUsageRows,
   messages: props.messages,

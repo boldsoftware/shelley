@@ -58,6 +58,15 @@ var FlagAwaitingUser = featureflags.Register(featureflags.Flag{
 	Default:     true,
 })
 
+// FlagProgressiveHistoryLoading gates paged conversation history loading in
+// the web UI: load the most recent 100 messages first and fetch older pages
+// on demand as the user scrolls up or navigates via TOC/search/permalinks.
+var FlagProgressiveHistoryLoading = featureflags.Register(featureflags.Flag{
+	Name:        "progressive-history-loading",
+	Description: "Load the most recent 100 messages first in the web UI and fetch older pages when scrolling up. Reload the page to apply changes.",
+	Default:     false,
+})
+
 // FlagAwaitingUserUI has the web UI show whose move each conversation is by
 // what FlagAwaitingUser recorded (ui/src/utils/workingConversations.ts)
 // instead of by whether work runs in it.

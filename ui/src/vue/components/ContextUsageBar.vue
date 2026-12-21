@@ -35,8 +35,9 @@
           /></a>
         </div>
       </div>
+      <p v-if="usageIncomplete">Usage totals require the full conversation history.</p>
       <TokenCostGraph
-        v-if="popupOpen"
+        v-else-if="popupOpen"
         :entries="usageEntries || []"
         :messages="messages || []"
         :models="models"
@@ -73,8 +74,8 @@
       :aria-expanded="popupOpen"
       :aria-controls="popupOpen ? popupId : undefined"
       v-tooltip.top="usageTooltip"
-      @pointerenter="props.onUsageNeeded?.()"
-      @focus="props.onUsageNeeded?.()"
+      @pointerenter="!usageIncomplete && props.onUsageNeeded?.()"
+      @focus="!usageIncomplete && props.onUsageNeeded?.()"
       @click="openPopup($event)"
     >
       <span :class="['context-usage-label-tokens', 'status-readout-affordance', usageLevelClass]">{{
@@ -105,6 +106,7 @@ const props = defineProps<{
    *  Never displayed — only floors the warning color as the window fills. */
   maxContextTokens: number;
   conversationId?: string | null;
+  usageIncomplete?: boolean;
   usageEntries?: UsageEntry[];
   models: Model[];
   otherUsageRows?: OtherUsageRow[];

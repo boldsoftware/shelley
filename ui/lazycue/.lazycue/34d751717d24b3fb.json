@@ -1,0 +1,65 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "Navigate to /c/{{SLUG}}. Wait for [data-testid=\"older-messages-sentinel\"] to exist.\nOpen \"Conversation table of contents\". Wait for the .toc-entry-user containing \"Turn 1:\".\nBefore clicking that entry, call \"outlines\" and assert 1, then call \"transcripts\" and assert 0.\nClick that entry.\nThe TOC should close, the URL should become /c/{{SLUG}}#{{FRAGMENT}}, and the top of\n[data-message-id=\"{{FIRST}}\"] should be inside the .messages-container viewport.",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/c/{{SLUG}}"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='older-messages-sentinel']",
+      "timeout": "30s"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Conversation table of contents"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".toc-entry-user",
+      "has_text": "Turn 1:",
+      "timeout": "15s"
+    },
+    {
+      "action": "call",
+      "value": "outlines",
+      "expect": "1"
+    },
+    {
+      "action": "call",
+      "value": "transcripts",
+      "expect": "0"
+    },
+    {
+      "action": "click",
+      "selector": ".toc-entry-user",
+      "has_text": "Turn 1:"
+    },
+    {
+      "action": "wait_hidden",
+      "selector": ".toc-entry-user",
+      "timeout": "10s"
+    },
+    {
+      "action": "assert_url",
+      "text": "/c/{{SLUG}}#{{FRAGMENT}}"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const msg = document.querySelector('[data-message-id=\"{{FIRST}}\"]'); const container = document.querySelector('.messages-container'); if (!msg || !container) return 'missing'; const msgRect = msg.getBoundingClientRect(); const contRect = container.getBoundingClientRect(); const topInView = msgRect.top \u003e= contRect.top - 5 \u0026\u0026 msgRect.top \u003c= contRect.bottom; return topInView ? 'top-visible' : 'top-not-visible'; })()",
+      "expect": "top-visible"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-21T07:09:06.955332719Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 120005,
+    "output_tokens": 2902,
+    "estimated_cost_usd": 0.1258518,
+    "mode": "generated"
+  }
+}

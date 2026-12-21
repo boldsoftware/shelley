@@ -104,8 +104,10 @@
     </button>
     <div ref="listRef" class="toc-popover-list">
       <p v-if="!phraseMode && chaptersError" role="alert">{{ chaptersError }}</p>
-
-
+      <p v-if="!phraseMode && outlineError" role="alert">{{ outlineError }}</p>
+      <p v-else-if="!phraseMode && outlineBefore != null && !outline" class="toc-entry">
+        Loading outline…
+      </p>
       <template v-if="phraseMode">
         <a
           v-for="entry in phraseMatches"
@@ -232,7 +234,9 @@
 <script setup lang="ts">
 import { useRightTocSwipe } from "../composables/rightTocSwipe";
 import { llmData } from "../../utils/llmData";
-import { computed, inject, nextTick, onUnmounted, ref, watch } from "vue";
+import { computed, inject, nextTick, onUnmounted, ref, shallowRef, watch } from "vue";
+import type { ConversationViewMode } from "../../services/settings";
+import { isVisibleConversationMessage } from "../../utils/conversationView";
 import { slackEventNames, slackEventOf, slackEventSummary } from "../../utils/slack";
 import { excerpt } from "../../utils/slackMrkdwn";
 import Popover from "primevue/popover";
@@ -274,6 +278,9 @@ const props = defineProps<{
   containerRef: HTMLElement | null;
   nearBottom: boolean;
   conversationId: string;
+  ensureHistory?: (preserveAnchor?: boolean) => Promise<boolean>;
+  outlineBefore?: number;
+  viewMode: ConversationViewMode;
 }>();
 const emit = defineEmits<{
   (e: "scroll-bottom"): void;
@@ -398,6 +405,44 @@ const chapters = ref<{ title: string; message_id: string }[]>([]);
 const chaptersError = ref("");
 const chaptersOnly = ref(false);
 
+// Keep excerpts out of the transcript and its cache. As pages arrive, the
+// real rows replace any overlapping excerpts, even during the request.
+const outline = shallowRef<{ before: number; messages: Message[] }>();
+const outlineError = ref("");
+const outlineMessages = computed(() => {
+  const before = props.outlineBefore;
+  if (before == null || !outline.value) return props.messages;
+  return outline.value.messages
+    .filter(m => m.sequence_id < before && isVisibleConversationMessage(m, props.viewMode))
+    .concat(props.messages);
+});
+
+watch(
+  [() => props.conversationId, () => open.value && !phraseMode.value, () => props.outlineBefore],
+  async ([id, enabled, before], [previousId], cleanup) => {
+    if (id !== previousId || before == null || (outline.value && before > outline.value.before)) {
+      outline.value = undefined;
+    }
+    outlineError.value = "";
+    if (!enabled || before == null || outline.value) return;
+    const controller = new AbortController();
+    cleanup(() => controller.abort());
+    try {
+      const response = await apiFetch(
+        `/api/conversation/${encodeURIComponent(id)}/outline?before_sequence_id=${before}`,
+        "Failed to load outline",
+        { signal: controller.signal },
+      );
+      const data = await response.json();
+      if (controller.signal.aborted) return;
+      outline.value = { before, messages: data.messages };
+      await nextTick();
+      if (!controller.signal.aborted) positionOpenList();
+    } catch (error) {
+      if (!controller.signal.aborted) outlineError.value = String(error);
+    }
+  },
+);
 
 async function loadChapters() {
   const id = props.conversationId;
@@ -751,11 +796,40 @@ function findElementByFragment(container: HTMLElement, fragment: string): HTMLEl
   return null;
 }
 
-function highlight(el: HTMLElement) {
+function flash(el: HTMLElement) {
+  clearTimeout(Number(el.dataset.highlightTimer));
   el.classList.remove("message-highlight");
   void el.offsetWidth;
   el.classList.add("message-highlight");
-  window.setTimeout(() => el.classList.remove("message-highlight"), 2200);
+  el.dataset.highlightTimer = String(window.setTimeout(() => el.classList.remove("message-highlight"), 2200));
+}
+
+let pendingFlash = 0;
+onUnmounted(() => cancelAnimationFrame(pendingFlash));
+
+function highlight(el: HTMLElement) {
+  cancelAnimationFrame(pendingFlash);
+  const container = props.containerRef;
+  if (!props.ensureHistory || !container) return flash(el);
+  const id = el.dataset.messageId;
+  const start = performance.now();
+  let stableSince = start;
+  let lastTop: number | undefined;
+  // A jump can mount a placeholder first. Wait until the destination is
+  // visible and stationary so the flash isn't spent during the scroll.
+  function frame(now: number) {
+    if (now - start > 4000 || !container || container !== props.containerRef) return;
+    if (!el.isConnected && id) el = findMessageElement(container, id) ?? el;
+    const rect = el.getBoundingClientRect();
+    const viewport = container.getBoundingClientRect();
+    if (!rect.height || rect.bottom <= viewport.top || rect.top >= viewport.bottom || rect.top !== lastTop) {
+      stableSince = now;
+    }
+    lastTop = rect.top;
+    if (now - stableSince >= 120) flash(el);
+    else pendingFlash = requestAnimationFrame(frame);
+  }
+  pendingFlash = requestAnimationFrame(frame);
 }
 
 function toolUseIdForElement(el: HTMLElement): string | null {
@@ -808,7 +882,7 @@ function scrollToFragment(container: HTMLElement, fragment: string): boolean {
 
 const allEntries = computed(
   perfWrap("toc.buildEntries", () =>
-    buildEntries(props.messages, renderedThumbnails.value, chapters.value),
+    buildEntries(outlineMessages.value, renderedThumbnails.value, chapters.value),
   ),
 );
 const hasChapterTitles = computed(() => allEntries.value.some(entry => entry.kind === "chapter"));
@@ -863,12 +937,14 @@ function positionOpenList() {
 }
 
 async function handleShow() {
+
   instantClose.value = false;
   open.value = true;
   if (phraseMode.value) {
     watchPhrasePopover();
     return;
   }
+
   refreshRenderedThumbnails();
   const chaptersLoaded = loadChapters();
   await nextTick();
@@ -968,66 +1044,85 @@ async function ensureTargetMounted(target: {
   if (chunkMount?.revealTarget(target)) await nextTick();
 }
 
-function handleGoto(entry: TOCEntry) {
+async function handleGoto(entry: TOCEntry) {
   const container = props.containerRef;
   if (!container) return;
   cancelFragmentNavigation();
   const navigation = syncFragmentNavigation();
+  navigation.resolved = true;
   popoverRef.value?.hide();
   if (entry.kind === "bottom") {
     if (!props.nearBottom) emit("scroll-bottom");
     replaceFragment("");
     return;
   }
+  const neededHistory = props.outlineBefore != null && (
+    entry.kind === "top" ||
+    (entry.kind === "gen" && !props.messages.some(m => m.generation < entry.generation!)) ||
+    (entry.messageId && !props.messages.some(m => m.message_id === entry.messageId))
+  );
+  if (neededHistory) {
+    if (!(await props.ensureHistory?.(false)) || !isCurrentNavigation(navigation)) return;
+  }
   emit("scroll-away");
+  // Smooth scroll across far off-screen content-visibility/PendingChunk regions
+  // gets cancelled by layout height clamps; smooth-scroll only nearby cached jumps.
+  const canSmooth =
+    !neededHistory &&
+    !(!!chunkMount && chunkMount.floor.value > 0 && chunkMount.sweptTop.value < chunkMount.floor.value);
+  const smoothRange = props.ensureHistory ? container.clientHeight : 0;
+  const behaviorFor = (el: HTMLElement): ScrollBehavior =>
+    !props.ensureHistory || (canSmooth && Math.abs(el.getBoundingClientRect().top - container.getBoundingClientRect().top) <= smoothRange)
+      ? "smooth"
+      : "instant";
   if (entry.kind === "top") {
-    container.scrollTo({ top: 0, behavior: "smooth" });
+    container.scrollTo({
+      top: 0,
+      behavior: !props.ensureHistory || (canSmooth && container.scrollTop <= smoothRange) ? "smooth" : "instant",
+    });
     replaceFragment("");
     return;
   }
   if (entry.kind === "gen") {
     const target = props.messages.find((m) => m.generation === entry.generation);
     if (target) {
-      void ensureTargetMounted({ messageId: target.message_id }).then(() => {
-        if (!isCurrentNavigation(navigation)) return;
-        const el = findMessageElement(container, target.message_id);
-        if (el) {
-          el.scrollIntoView({ behavior: "smooth", block: "start" });
-          highlight(el);
-          navigation.resolved = true;
-        }
-      });
+      await ensureTargetMounted({ messageId: target.message_id });
+      if (!isCurrentNavigation(navigation)) return;
+      const el = findMessageElement(container, target.message_id);
+      if (el) {
+        el.scrollIntoView({ behavior: behaviorFor(el), block: "start" });
+        highlight(el);
+
+      }
     }
     return;
   }
   if (entry.toolUseId) {
     const toolUseId = entry.toolUseId;
-    void ensureTargetMounted({ toolUseId }).then(() => {
-      if (!isCurrentNavigation(navigation)) return;
-      const el = findToolElement(container, toolUseId);
-      if (!el) return;
-      el.scrollIntoView({
-        behavior: el.classList.contains("tool-card-mount-placeholder") ? "auto" : "smooth",
-        block: "start",
-      });
-      highlightTool(container, toolUseId, el);
-      replaceFragment(entry.id);
+    await ensureTargetMounted({ toolUseId });
+    if (!isCurrentNavigation(navigation)) return;
+    const el = findToolElement(container, toolUseId);
+    if (!el) return;
+    el.scrollIntoView({
+      behavior: el.classList.contains("tool-card-mount-placeholder") ? "auto" : behaviorFor(el),
+      block: "start",
     });
+    highlightTool(container, toolUseId, el);
+    replaceFragment(entry.id);
     return;
   }
   if (!entry.messageId) return;
   const messageId = entry.messageId;
-  void ensureTargetMounted({ messageId }).then(() => {
-    if (!isCurrentNavigation(navigation)) return;
-    const el = findMessageElement(container, messageId);
-    if (!el) return;
-    el.scrollIntoView({
-      behavior: entry.kind === "chapter" ? "instant" : "smooth",
-      block: "start",
-    });
-    highlight(el);
-    replaceFragment(fragmentForMessage(messageId));
+  await ensureTargetMounted({ messageId });
+  if (!isCurrentNavigation(navigation)) return;
+  const el = findMessageElement(container, messageId);
+  if (!el) return;
+  el.scrollIntoView({
+    behavior: entry.kind === "chapter" ? "instant" : behaviorFor(el),
+    block: "start",
   });
+  highlight(el);
+  replaceFragment(fragmentForMessage(messageId));
 }
 
 // A navigation owns at most one retry chain. Message arrivals can restart an
@@ -1037,6 +1132,7 @@ interface FragmentNavigation {
   fragment: string;
   container: HTMLElement | null;
   resolved: boolean;
+  requestedHistory?: boolean;
 }
 let fragmentNavigation: FragmentNavigation | null = null;
 let fragmentRetry: number | null = null;
@@ -1094,6 +1190,11 @@ function resolveFragmentWithRetry() {
     if (scrollToFragment(container, fragment)) {
       navigation.resolved = true;
       return;
+    }
+    // Allow a mounted chunk to render before escalating to one full fetch.
+    if (tries > 0 && props.outlineBefore != null && !navigation.requestedHistory) {
+      navigation.requestedHistory = true;
+      void props.ensureHistory?.(false);
     }
     if (++tries < 10) fragmentRetry = window.setTimeout(tryScroll, 100);
   };

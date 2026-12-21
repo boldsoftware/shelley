@@ -281,6 +281,7 @@ export interface StreamDelta {
 // StreamResponse represents the streaming response format
 export interface StreamResponse extends Omit<StreamResponseForTS, "messages"> {
   messages?: Message[];
+  has_older?: boolean;
   context_window_size?: number;
   conversation_list_patch?: ConversationListPatchEvent;
   heartbeat?: boolean;
@@ -335,6 +336,7 @@ export interface InitData {
   workspace?: boolean;
   // workspace mode's sidebar dev/prod tabs: see services/exeVms.ts.
   dev_prod_tabs?: boolean;
+  progressive_history_loading?: boolean;
 
   banner?: string; // If set, shown as a top-of-page banner (e.g. to mark demo instances)
 }
