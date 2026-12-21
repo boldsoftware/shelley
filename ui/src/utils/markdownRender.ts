@@ -44,16 +44,27 @@ export function classifyImageSrc(src: string): ImageKind {
   return "local";
 }
 
+// destinationFile returns the file that a local path in a link or image
+// destination names: the path decoded once, or as written when it doesn't
+// decode. Mirrors messageFiles in server/message_file.go, which serves only
+// the files a message names.
+function destinationFile(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
 // linkedFilePath returns the file a link destination names: the path of a
 // sandbox: link, or the destination itself when it is a local path, absolute
 // or relative, rather than a URL, a fragment, or one of Shelley's own pages.
-// Models link files they made either way. Mirrors linkedFilePath in
-// server/message_file.go, which authorizes the download.
+// Models link files they made either way.
 export function linkedFilePath(href: string): string | undefined {
-  if (href.startsWith(SANDBOX_SCHEME)) return href.slice(SANDBOX_SCHEME.length);
+  if (href.startsWith(SANDBOX_SCHEME)) return destinationFile(href.slice(SANDBOX_SCHEME.length));
   if (["#", "?", "//", "/c/", "/api/"].some((prefix) => href.startsWith(prefix))) return undefined;
   if (href === "" || /^[a-z][a-z0-9+.-]*:/i.test(href)) return undefined;
-  return href;
+  return destinationFile(href);
 }
 
 // Links to these open in the image view rather than downloading.
@@ -88,7 +99,7 @@ function buildMarked(messageId?: string, localhostLinks?: LocalhostLinkOptions):
         const kind = classifyImageSrc(token.href ?? "");
         if (kind === "local") {
           // Only rewrite (and thus render) when we know the owning message.
-          token.href = messageId ? fileEndpointURL(messageId, token.href) : "";
+          token.href = messageId ? fileEndpointURL(messageId, destinationFile(token.href)) : "";
         }
         // data: kept as-is; remote/invalid left untouched and dropped by sanitize.
         return;

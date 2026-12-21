@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -456,10 +457,9 @@ func TestHandleMessageDownload_Success(t *testing.T) {
 		"- [titled](sandbox:"+dir+"/titled.txt \"Title\")\n")
 
 	tests := []struct{ path, name, body string }{
-		// path is the destination as marked hands it to the UI: backslash
-		// escapes resolved, percent-encoding intact.
+		// path is the file the destination names: backslash escapes
+		// resolved, percent-decoded.
 		{dir + "/a b.mp4", "a b.mp4", "spaced"},
-		{dir + "/a%20b.mp4", "a b.mp4", "spaced"},
 		{dir + "/a(1).txt", "a(1).txt", "parens"},
 		{dir + "/auto.txt", "auto.txt", "auto"},
 		{dir + "/titled.txt", "titled.txt", "titled"},
@@ -483,9 +483,65 @@ func TestHandleMessageDownload_Success(t *testing.T) {
 	}
 }
 
+// A link or an embed names its file by a URI, so by its path decoded once.
+// That is the one name the endpoints take: a link's file downloads, an
+// embedded image shows, and neither the destination as written nor an embed's
+// file downloads.
+func TestMessageFileDestinationNames(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	tests := []struct{ dest, file string }{ // {d} is dir
+		{"{d}/Open%20Ended%20Agreement.docx", "Open Ended Agreement.docx"},
+		{"<{d}/sp ace.txt>", "sp ace.txt"},
+		{"{d}/a+b%2Cc%23d.txt", "a+b,c#d.txt"},
+		{"{d}/caf%C3%A9.txt", "café.txt"},
+		{"{d}/pct%2525.txt", "pct%25.txt"},
+	}
+	for _, tt := range tests {
+		if err := os.WriteFile(filepath.Join(dir, tt.file), append(slices.Clone(pngBytes), tt.file...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range tests {
+		dest := strings.ReplaceAll(tt.dest, "{d}", dir)
+		written := strings.Trim(dest, "<>")
+		for _, form := range []struct{ markdown, endpoint string }{
+			{"[f](" + dest + ")", "download"},
+			{"[f](" + strings.Replace(dest, dir, "sandbox:"+dir, 1) + ")", "download"},
+			{"![f](" + dest + ")", "file"},
+		} {
+			srv, msgID := setupFileServer(t, "", form.markdown)
+			get := func(endpoint, path string) (int, string) {
+				resp, err := http.Get(srv.URL + "/api/message/" + msgID + "/" + endpoint + "?path=" + url.QueryEscape(path))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer resp.Body.Close()
+				body, _ := io.ReadAll(resp.Body)
+				return resp.StatusCode, strings.TrimPrefix(string(body), string(pngBytes))
+			}
+			if code, body := get(form.endpoint, dir+"/"+tt.file); code != http.StatusOK || body != tt.file {
+				t.Errorf("%s: %s = %d %q, want its file", form.markdown, form.endpoint, code, body)
+			}
+			// Refused by the message, not merely missing on disk.
+			const refused = "path not linked by message\n"
+			if written != dir+"/"+tt.file {
+				if code, body := get("download", written); body != refused {
+					t.Errorf("%s: download of the destination as written = %d %q, want it refused", form.markdown, code, body)
+				}
+			}
+			if form.endpoint == "file" {
+				if code, body := get("download", dir+"/"+tt.file); body != refused {
+					t.Errorf("%s: download of an embed's file = %d %q, want it refused", form.markdown, code, body)
+				}
+			}
+		}
+	}
+}
+
 // The UI shows a linked image, sandbox: or plain, through the file endpoint,
-// so a link names its image as it names a download: as the UI parses it, and
-// percent-decoded. An embedded image's path stays literal.
+// so a link to an image names its file as any destination does, across the
+// text blocks the UI joins.
 func TestHandleMessageFile_LinkedImage(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -502,7 +558,7 @@ func TestHandleMessageFile_LinkedImage(t *testing.T) {
 		text("it.png)"),
 	)
 
-	for _, p := range []string{"a%20b.png", "a(1).png", "plain.png", "100%.png", "split.png"} {
+	for _, p := range []string{"a b.png", "a(1).png", "plain.png", "100%.png", "split.png"} {
 		resp, err := http.Get(srv.URL + "/api/message/" + msgID + "/file?path=" + url.QueryEscape(dir+"/"+p))
 		if err != nil {
 			t.Fatal(err)

@@ -65,17 +65,16 @@ func (s *Server) handleMessageFile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// Capability check: the message must actually reference this path. The UI
-	// shows a linked image here too, which names its file as a download link
-	// does (see handleMessageDownload); an embedded image's path is literal.
-	path := reqPath
-	if p, err := url.PathUnescape(reqPath); err == nil && slices.Contains(linkedFilePaths(msg), reqPath) {
-		path = p
-	} else if !messageReferencesPath(messageTextContent(msg), reqPath) {
+	// Capability check: the message must actually reference this path, as
+	// the file of an image or link (the UI shows a linked image here too), or
+	// as a plain mention.
+	links, images := messageFiles(msg)
+	if !slices.Contains(images, reqPath) && !slices.Contains(links, reqPath) &&
+		!messageReferencesPath(messageTextContent(msg), reqPath) {
 		http.Error(w, "path not referenced by message", http.StatusNotFound)
 		return
 	}
-	f, ok := s.openMessageFile(w, r, convID, path)
+	f, ok := s.openMessageFile(w, r, convID, reqPath)
 	if !ok {
 		return
 	}
@@ -140,28 +139,21 @@ func linkedFilePath(dest string) (string, bool) {
 // as [name](sandbox:<path>) or [name](<path>), as an attachment of any type.
 // Route: GET /api/message/{message_id}/download?path=<path>
 //
-// path is the link's file path (see linkedFilePath), exactly as a markdown
-// parser yields it. Unlike handleMessageFile there is no content check, so the
-// capability is stricter: path must be the file of a link in the message. A
-// path the message merely mentions, shows as an image, or that is a prefix of
-// a link is not an offer to download it. The destination is a URI, so it is
-// percent-decoded to name the file. Serving as an attachment keeps the bytes
-// from ever rendering on Shelley's origin.
+// path is the file of a link in the message (see messageFiles). Unlike
+// handleMessageFile there is no content check, so the capability is stricter:
+// a path the message merely mentions, shows as an image, or that is a prefix
+// of a link is not an offer to download it. Serving as an attachment keeps the
+// bytes from ever rendering on Shelley's origin.
 func (s *Server) handleMessageDownload(w http.ResponseWriter, r *http.Request) {
 	reqPath, msg, convID, ok := s.messageFileRequest(w, r)
 	if !ok {
 		return
 	}
-	if !slices.Contains(linkedFilePaths(msg), reqPath) {
+	if links, _ := messageFiles(msg); !slices.Contains(links, reqPath) {
 		http.Error(w, "path not linked by message", http.StatusNotFound)
 		return
 	}
-	path, err := url.PathUnescape(reqPath)
-	if err != nil {
-		http.Error(w, "bad path encoding", http.StatusBadRequest)
-		return
-	}
-	f, ok := s.openMessageFile(w, r, convID, path)
+	f, ok := s.openMessageFile(w, r, convID, reqPath)
 	if !ok {
 		return
 	}
@@ -182,36 +174,36 @@ func serveAttachment(w http.ResponseWriter, f *messageFile) {
 	io.Copy(w, f)
 }
 
-// linkedFilePaths returns the file paths (see linkedFilePath) of the links
-// and autolinks in m, read as the UI renders it: each run of adjacent text
-// blocks is one GFM document, and an image's alt text holds no links.
-// Backslash escapes are resolved, as the UI's markdown parser does;
-// percent-encoding is kept.
-func linkedFilePaths(m *llm.Message) []string {
+// messageFiles returns the files that the links and autolinks in m name, and
+// those its images show, read as the UI renders it: each run of adjacent text
+// blocks is one GFM document, and an image's alt text holds no links. A
+// destination is a URI, so it names its path (see linkedFilePath) decoded once.
+func messageFiles(m *llm.Message) (links, images []string) {
 	md := goldmark.New(goldmark.WithExtensions(extension.GFM)).Parser()
-	var paths []string
 	for _, run := range textRuns(m) {
 		src := []byte(run)
 		ast.Walk(md.Parse(gmtext.NewReader(src)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 			if !entering {
 				return ast.WalkContinue, nil
 			}
-			var dest string
+			files, dest, next := &links, "", ast.WalkContinue
 			switch n := n.(type) {
 			case *ast.Image:
-				return ast.WalkSkipChildren, nil
+				files, dest, next = &images, string(util.UnescapePunctuations(n.Destination)), ast.WalkSkipChildren
 			case *ast.Link:
 				dest = string(util.UnescapePunctuations(n.Destination))
 			case *ast.AutoLink:
 				dest = string(n.URL(src))
 			}
 			if p, ok := linkedFilePath(dest); ok {
-				paths = append(paths, p)
+				if file, err := url.PathUnescape(p); err == nil {
+					*files = append(*files, file)
+				}
 			}
-			return ast.WalkContinue, nil
+			return next, nil
 		})
 	}
-	return paths
+	return links, images
 }
 
 // textRuns joins each run of adjacent text blocks in m, as the UI does

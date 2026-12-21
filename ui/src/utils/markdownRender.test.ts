@@ -577,6 +577,32 @@ assert(
   assert(calls === 0, "both owners' entries are independently cached and both hit");
 }
 
+// A link or an embed asks for its file by name: the destination decoded once,
+// as the server reads it.
+{
+  const rows: [dest: string, file: string][] = [
+    ["{s}/t/Open%20Ended%20Agreement.docx", "/t/Open Ended Agreement.docx"],
+    ["<{s}/t/sp ace.txt>", "/t/sp ace.txt"],
+    ["{s}/t/a+b%2Cc%23d.txt", "/t/a+b,c#d.txt"],
+    ["{s}/t/caf%C3%A9.txt", "/t/café.txt"],
+    ["{s}/t/pct%2525.txt", "/t/pct%25.txt"],
+  ];
+  const root = document.createElement("div");
+  for (const [dest, file] of rows) {
+    const path = encodeURIComponent(file);
+    for (const scheme of ["sandbox:", ""]) {
+      const link = `[f](${dest.replace("{s}", scheme)})`;
+      root.innerHTML = renderMarkdownToSafeHTML(link, "msg-1");
+      const href = root.querySelector("a")?.getAttribute("href");
+      assert(href === `/api/message/msg-1/download?path=${path}`, `${link}: ${href}`);
+    }
+    const embed = `![f](${dest.replace("{s}", "")})`;
+    root.innerHTML = renderMarkdownToSafeHTML(embed, "msg-1");
+    const src = root.querySelector("img")?.getAttribute("src");
+    assert(src === `/api/message/msg-1/file?path=${path}`, `${embed}: ${src}`);
+  }
+}
+
 // ---- No owner: never cached, by design. The streaming preview and
 // distillation preview call without a cacheKey, so identical text across
 // calls must still re-render (it may not be immutable). ----
