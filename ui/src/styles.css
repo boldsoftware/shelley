@@ -13424,6 +13424,49 @@ kbd {
   line-height: 1.4;
 }
 
+.msg-prompt-refresh {
+  text-align: center;
+  white-space: normal;
+  font-size: var(--font-size-13);
+  color: var(--text-secondary);
+}
+
+.msg-prompt-refresh .msg-modelchange-chip {
+  display: flex;
+  width: fit-content;
+  margin-inline: auto;
+  gap: 5px;
+  padding: 2px 9px;
+  font-size: var(--font-size-12);
+}
+
+.msg-prompt-refresh summary {
+  cursor: pointer;
+}
+
+.msg-prompt-refresh summary::-webkit-details-marker {
+  display: none;
+}
+
+.msg-prompt-refresh summary::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+  margin: -3px 1px 0 3px;
+}
+
+.msg-prompt-refresh details[open] summary {
+  margin-bottom: 5px;
+}
+
+.msg-prompt-refresh details[open] summary::after {
+  transform: rotate(225deg);
+  margin-top: 3px;
+}
+
 .msg-modelchange-from {
   color: var(--text-secondary);
   background: transparent;

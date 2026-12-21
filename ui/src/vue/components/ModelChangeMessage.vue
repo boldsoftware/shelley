@@ -53,11 +53,23 @@
   <div
     v-else
     class="message message-gitinfo msg-modelchange-container"
+    :class="{ 'msg-prompt-refresh': data.prompt_refresh }"
     data-testid="message-modelchange"
     role="status"
   >
-    <span class="msg-modelchange-icon">🤖</span>
-    <span class="msg-modelchange-text">{{ text }}</span>
+    <details v-if="data.prompt_refresh && refreshReason">
+      <summary class="msg-modelchange-chip">
+        <span aria-hidden="true">🤖</span> {{ refreshLabel }}
+      </summary>
+      {{ refreshReason }}
+    </details>
+    <span v-else-if="data.prompt_refresh" class="msg-modelchange-chip">
+      <span aria-hidden="true">🤖</span> {{ refreshLabel }}
+    </span>
+    <template v-else>
+      <span class="msg-modelchange-icon">🤖</span>
+      <span class="msg-modelchange-text">{{ text }}</span>
+    </template>
   </div>
 </template>
 
@@ -96,6 +108,11 @@ const data = computed<ModelChangeData>(() => {
 });
 
 const text = computed(() => data.value.text || "Model changed");
+const refreshLabel = "System prompt updated";
+const refreshReason = computed(() => {
+  const reason = (data.value.text || "").replace(/^System prompt updated:?\s*/, "");
+  return reason.charAt(0).toUpperCase() + reason.slice(1);
+});
 const profileMentionPhase = computed(() => data.value.profile_mention_phase || "");
 const profileLabel = computed(() =>
   profileMentionPhase.value === "start"
