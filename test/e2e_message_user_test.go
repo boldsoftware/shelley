@@ -1,7 +1,6 @@
 package test
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -10,7 +9,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	_ "modernc.org/sqlite"
 )
 
 // Ported from ui/e2e/message-user.spec.ts. The message_user tool:
@@ -87,85 +85,82 @@ func (s *shelley) messageUserFork(id string) convo {
 	return convo{ID: fork.ID, Slug: fork.Slug}
 }
 
-// messageUserSeedCompaction writes a finished legacy compaction of a
-// conversation straight into the server's database, as an old Shelley left
-// it: a new generation that carries copies of every message.
-//
-//rawsql:exempt historical fixture: the compaction Shelley wrote before 1b89d5cd36 removed it
-func (s *shelley) messageUserSeedCompaction(id string) {
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(s.dir, "test.db"))
-	s.check(err)
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	_, err = db.Exec("PRAGMA busy_timeout = 10000")
-	s.check(err)
-	type row struct {
-		id, typ                                 string
-		seq                                     int
-		llm, user, display, usage, model, email sql.NullString
+// messageUserCompacted returns a copy of conversation id as an old Shelley
+// left one it had compacted: a second generation that carries copies of
+// every message. Shelley no longer compacts this way, so the copy arrives
+// as such conversations still can: in an imported bundle.
+func (s *shelley) messageUserCompacted(id string) convo {
+	var bundle struct {
+		Conversation map[string]any   `json:"conversation"`
+		Messages     []map[string]any `json:"messages"`
 	}
-	rs, err := db.Query(`SELECT message_id, sequence_id, type, llm_data, user_data, display_data, usage_data, model_name, user_email
-		FROM messages WHERE conversation_id = ? AND generation = 1 ORDER BY sequence_id`, id)
-	s.check(err)
-	var rows []row
-	for rs.Next() {
-		var r row
-		s.check(rs.Scan(&r.id, &r.seq, &r.typ, &r.llm, &r.user, &r.display, &r.usage, &r.model, &r.email))
-		rows = append(rows, r)
-	}
-	s.check(rs.Err())
-	rs.Close()
-	if len(rows) == 0 {
+	// The turn's last message is stored a moment before the conversation
+	// is idle, and only an idle conversation can be exported.
+	s.poll(30*time.Second, func() error {
+		return s.try(func() { s.api("GET", "/api/conversation/"+id+"/export", nil, &bundle) })
+	})
+	if len(bundle.Messages) == 0 {
 		s.fail("conversation %s has no messages", id)
 	}
-	seq := rows[len(rows)-1].seq
-	tx, err := db.Begin()
-	s.check(err)
-	defer tx.Rollback()
-	add := func(r row, userData any, excluded int) {
-		seq++
-		var ud sql.NullString
-		if userData != nil {
-			ud = sql.NullString{String: mustJSON(userData), Valid: true}
-		}
-		_, err := tx.Exec(`INSERT INTO messages (message_id, conversation_id, sequence_id, type, llm_data, user_data,
-			display_data, usage_data, excluded_from_context, generation, model_name, user_email)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 2, ?, ?)`,
-			uuid.NewString(), id, seq, r.typ, r.llm, ud, r.display, r.usage, excluded, r.model, r.email)
-		s.check(err)
+	copyID := uuid.NewString()
+	bundle.Conversation["conversation_id"] = copyID
+	bundle.Conversation["current_generation"] = 2
+	first := bundle.Messages
+	for _, m := range first {
+		m["message_id"] = uuid.NewString()
+		m["conversation_id"] = copyID
 	}
-	text := func(s string) sql.NullString { return sql.NullString{String: s, Valid: true} }
-	agentText := func(t string) row {
-		return row{typ: "agent", llm: text(mustJSON(map[string]any{"Role": 1, "Content": []any{map[string]any{"Type": 2, "Text": t}}}))}
+	seq := first[len(first)-1]["sequence_id"].(float64)
+	add := func(m map[string]any, userData any, excluded bool) {
+		seq++
+		carried := map[string]any{
+			"message_id": uuid.NewString(), "conversation_id": copyID, "sequence_id": seq, "generation": 2,
+			"excluded_from_context": excluded, "created_at": time.Now().UTC(),
+		}
+		for _, k := range []string{"type", "llm_data", "display_data", "usage_data", "model_name", "user_email"} {
+			carried[k] = m[k]
+		}
+		if userData != nil {
+			carried["user_data"] = mustJSON(userData)
+		}
+		bundle.Messages = append(bundle.Messages, carried)
+	}
+	said := func(typ string, role int, text string) map[string]any {
+		return map[string]any{
+			"type":     typ,
+			"llm_data": mustJSON(map[string]any{"Role": role, "Content": []any{map[string]any{"Type": 2, "Text": text}}}),
+		}
 	}
 	status := func(st string) map[string]string {
 		return map[string]string{"distill_method": "compact", "distill_status": st, "new_generation": "true"}
 	}
 	const summary = "Earlier, the user asked for a build check."
-	add(agentText("Distilling conversation…"), status("in_progress"), 1)
-	for _, r := range rows {
-		if r.typ == "system" {
-			add(r, nil, 0)
+	add(said("agent", 1, "Distilling conversation…"), status("in_progress"), true)
+	for _, m := range first {
+		if m["type"] == "system" {
+			add(m, nil, false)
 		}
 	}
-	add(row{typ: "user", llm: text(mustJSON(map[string]any{"Role": 0, "Content": []any{map[string]any{"Type": 2, "Text": summary}}}))},
-		map[string]string{"distilled": "true", "distill_method": "compact", "distillation_content": summary}, 0)
-	for _, r := range rows {
-		if r.typ == "system" {
+	add(said("user", 0, summary), map[string]string{"distilled": "true", "distill_method": "compact", "distillation_content": summary}, false)
+	for _, m := range first {
+		if m["type"] == "system" {
 			continue
 		}
 		ud := map[string]any{}
-		if r.user.Valid && r.user.String != "" {
-			s.check(json.Unmarshal([]byte(r.user.String), &ud))
+		if data, _ := m["user_data"].(string); data != "" {
+			s.check(json.Unmarshal([]byte(data), &ud))
 		}
-		ud["carried_from_sequence_id"] = strconv.Itoa(r.seq)
+		ud["carried_from_sequence_id"] = strconv.Itoa(int(m["sequence_id"].(float64)))
 		ud["compaction_carried"] = "true"
-		add(r, ud, 0)
+		add(m, ud, false)
 	}
-	add(agentText("Distillation complete"), status("complete"), 1)
-	_, err = tx.Exec("UPDATE conversations SET current_generation = 2 WHERE conversation_id = ?", id)
-	s.check(err)
-	s.check(tx.Commit())
+	add(said("agent", 1, "Distillation complete"), status("complete"), true)
+	var imported struct {
+		ID   string `json:"conversation_id"`
+		Slug string `json:"slug"`
+	}
+	s.api("POST", "/api/conversations/import-bundle", bundle, &imported)
+	return convo{ID: imported.ID, Slug: imported.Slug}
 }
 
 // messageUserView names the conversation view options the tests check.
@@ -200,9 +195,9 @@ func TestE2EMessageUserTargetsSurviveCompaction(t *testing.T) {
 		s.viewport(1280, 800)
 		c, first := s.messageUserConversation(s.cwd)
 		s.messageUserChat(c.ID, messageUserCall(map[string]any{"text": "Looking now.", "reply_to": first, "reaction": "👀"}))
-		s.messageUserSeedCompaction(c.ID)
-		fork := s.messageUserFork(c.ID)
-		other := s.messageUserFork(c.ID)
+		compacted := s.messageUserCompacted(c.ID)
+		fork := s.messageUserFork(compacted.ID)
+		other := s.messageUserFork(compacted.ID)
 		s.messageUserChat(fork.ID, messageUserCall(map[string]any{"text": "Still on it.", "reply_to": first}))
 		s.v("FORK", fork.Slug)
 		s.v("OTHER", other.ID)
