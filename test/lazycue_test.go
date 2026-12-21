@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	lazycue "github.com/boldsoftware/shelley/lazycue"
 
@@ -41,7 +42,7 @@ import (
 //	LAZYCUE_ARTIFACT_DIR  write per-step screenshots + an HTML report here
 //	LAZYCUE_VIDEO_DIR     render an MP4 per test (prompt + captioned screenshots) here
 //	LAZYCUE_SUMMARY       write a machine-readable JSON cache-stats summary here,
-//	                      rewritten as each test ends
+//	                      updated periodically during the run and at exit
 
 // app is the shared harness. Its BaseURL is filled in by TestMain once the
 // server is listening. appOpts keeps the options so lazyTestIsolated can build
@@ -175,20 +176,110 @@ func allResults() []*lazycue.TestResult {
 	return append(results, e2eResults()...)
 }
 
-// summaryMu serializes writing the LAZYCUE_SUMMARY file.
-var summaryMu sync.Mutex
+var (
+	summaryMu        sync.Mutex // guards LAZYCUE_SUMMARY writes and lastSummaryWrite
+	lastSummaryWrite time.Time
+)
 
 // writeSummary writes the LAZYCUE_SUMMARY file, if asked for, from the
-// results so far. Each test rewrites it as it ends, so a run that go test
-// -timeout kills, skipping the end of TestMain, still leaves what its
-// finished tests cost.
+// results so far.
 func writeSummary() {
+	writeSummaryImpl(true)
+}
+
+// writeSummaryFor writes the LAZYCUE_SUMMARY file after t ends, so a run
+// that go test -timeout kills, skipping the end of TestMain, still leaves
+// what its finished tests cost. Clean cached passes are throttled to at most
+// one write every 5s (so a killed run may miss up to 5s of them); a test that
+// failed, was retried, healed, or generated is written immediately.
+func writeSummaryFor(t *testing.T, h *lazycue.Harness) {
+	if os.Getenv("LAZYCUE_SUMMARY") == "" {
+		return
+	}
+	writeSummaryImpl(shouldForceSummary(t.Name(), t.Failed(), h.Results()))
+}
+
+func shouldForceSummary(name string, failed bool, results []*lazycue.TestResult) bool {
+	if failed {
+		return true
+	}
+	for _, r := range results {
+		if r.Name == name && (!r.Pass || r.Retries > 0 || r.Mode != lazycue.RunModeCached) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestShouldForceSummary(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		failed  bool
+		results []*lazycue.TestResult
+		want    bool
+	}{
+		{
+			name:    "clean cached pass",
+			results: []*lazycue.TestResult{{Name: "TestA", Pass: true, Mode: lazycue.RunModeCached}},
+			want:    false,
+		},
+		{
+			name:   "test failed",
+			failed: true,
+			want:   true,
+		},
+		{
+			name:    "result not pass",
+			results: []*lazycue.TestResult{{Name: "TestA", Pass: false, Mode: lazycue.RunModeCached}},
+			want:    true,
+		},
+		{
+			name:    "retried",
+			results: []*lazycue.TestResult{{Name: "TestA", Pass: true, Retries: 1, Mode: lazycue.RunModeCached}},
+			want:    true,
+		},
+		{
+			name:    "healed",
+			results: []*lazycue.TestResult{{Name: "TestA", Pass: true, Mode: lazycue.RunModeHealed}},
+			want:    true,
+		},
+		{
+			name:    "generated",
+			results: []*lazycue.TestResult{{Name: "TestA", Pass: true, Mode: lazycue.RunModeGenerated}},
+			want:    true,
+		},
+		{
+			name:    "error mode",
+			results: []*lazycue.TestResult{{Name: "TestA", Pass: false, Mode: lazycue.RunModeError}},
+			want:    true,
+		},
+		{
+			name: "other test failed in shared harness",
+			results: []*lazycue.TestResult{
+				{Name: "TestOther", Pass: false, Mode: lazycue.RunModeHealed},
+				{Name: "TestA", Pass: true, Mode: lazycue.RunModeCached},
+			},
+			want: false,
+		},
+	}
+	for _, tc := range cases {
+		if got := shouldForceSummary("TestA", tc.failed, tc.results); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func writeSummaryImpl(force bool) {
 	path := os.Getenv("LAZYCUE_SUMMARY")
 	if path == "" {
 		return
 	}
 	summaryMu.Lock()
 	defer summaryMu.Unlock()
+	if !force && time.Since(lastSummaryWrite) < 5*time.Second {
+		return
+	}
 	results := allResults()
 	if len(results) == 0 {
 		return
@@ -200,7 +291,9 @@ func writeSummary() {
 	}
 	if err := os.Rename(path+".tmp", path); err != nil {
 		slog.Warn("lazycue: write summary", "error", err)
+		return
 	}
+	lastSummaryWrite = time.Now()
 }
 
 // useful is how many times a LazyCue test has been useful: how many of its
@@ -224,7 +317,7 @@ func lazyTest(t *testing.T, useful lazycue.Useful, description string) {
 	// each). Tests that depend on the conversation list (its order, or where
 	// its rows sit) must use lazyTestIsolated.
 	t.Parallel()
-	t.Cleanup(writeSummary)
+	t.Cleanup(func() { writeSummaryFor(t, app) })
 	app.Test(t, useful, description)
 }
 
@@ -234,7 +327,7 @@ func lazyRecordingTest(t *testing.T, useful lazycue.Useful, description string) 
 		t.Skip("set LAZYCUE_INTEGRATION=1 to run the LazyCue browser integration tests")
 	}
 	t.Parallel()
-	t.Cleanup(writeSummary)
+	t.Cleanup(func() { writeSummaryFor(t, recordingApp) })
 	recordingApp.Test(t, useful, description)
 }
 
@@ -258,7 +351,7 @@ func lazyTestIsolated(t *testing.T, useful lazycue.Useful, description string) {
 	isolatedMu.Lock()
 	isolatedApps = append(isolatedApps, h)
 	isolatedMu.Unlock()
-	t.Cleanup(writeSummary)
+	t.Cleanup(func() { writeSummaryFor(t, h) })
 	h.Test(t, useful, description)
 }
 

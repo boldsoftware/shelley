@@ -44,8 +44,8 @@ import (
 // e2eModuleDir is the shelley module, set by TestMain; initE2E fills in
 // the rest when the first e2e test runs: e2eBin is the shelley binary the
 // tests run, e2eRoot the directory their servers live in, e2eLive the fake
-// live-session provider and e2eDB a migrated database each server starts
-// from.
+// live-session provider, e2eDB a migrated database and e2eRepo a template git
+// fixture each server starts from.
 var (
 	e2eModuleDir string
 
@@ -55,6 +55,7 @@ var (
 	e2eRoot string
 	e2eLive string
 	e2eDB   string
+	e2eRepo string
 	e2eStop func()
 
 	e2eMu        sync.Mutex
@@ -120,12 +121,18 @@ func startE2E() (err error) {
 	e2eStop = func() { live.Close() }
 	e2eLive = "http://" + ln.Addr().String() + "/v1/live/sessions"
 
-	// Migrating a new database takes most of a server's start.
+	// Build the template git fixture once so each test copies it instead of
+	// spawning four git subprocesses.
 	sh, err := newShelley(context.Background())
 	if err != nil {
 		return err
 	}
 	defer sh.close()
+	e2eRepo = filepath.Join(e2eRoot, "template-repo")
+	if err := os.CopyFS(e2eRepo, os.DirFS(sh.cwd)); err != nil {
+		return fmt.Errorf("copy template repo: %w", err)
+	}
+	// Migrating a new database takes most of a server's start.
 	if err := sh.try(sh.start); err != nil {
 		return fmt.Errorf("start shelley: %w\nserver log:\n%s", err, sh.logTail())
 	}
@@ -221,7 +228,7 @@ func e2e(t *testing.T, useful lazycue.Useful, description string, setup func(s *
 	e2eMu.Lock()
 	e2eHarnesses = append(e2eHarnesses, h)
 	e2eMu.Unlock()
-	t.Cleanup(writeSummary)
+	t.Cleanup(func() { writeSummaryFor(t, h) })
 	h.Test(t, useful, description)
 }
 
@@ -305,14 +312,18 @@ func newShelley(ctx context.Context) (*shelley, error) {
 	s.vars["CWD"] = s.cwd
 	s.vars["HOME"] = s.home
 	if err := s.try(func() {
-		s.mkdir(s.cwd)
 		s.mkdir(s.home)
-		s.git("init", "--quiet", "--initial-branch=main")
-		s.write("example.txt", "before\n")
-		s.git("add", "example.txt")
-		s.git("commit", "--quiet", "-m", "Initial test fixture")
-		s.write("example.txt", "after\n")
-		s.git("commit", "--quiet", "-am", "Update test fixture")
+		if e2eRepo != "" {
+			s.check(os.CopyFS(s.cwd, os.DirFS(e2eRepo)))
+		} else {
+			s.mkdir(s.cwd)
+			s.git("init", "--quiet", "--initial-branch=main")
+			s.write("example.txt", "before\n")
+			s.git("add", "example.txt")
+			s.git("commit", "--quiet", "-m", "Initial test fixture")
+			s.write("example.txt", "after\n")
+			s.git("commit", "--quiet", "-am", "Update test fixture")
+		}
 	}); err != nil {
 		s.close()
 		return nil, err
