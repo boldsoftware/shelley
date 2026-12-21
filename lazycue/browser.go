@@ -1852,9 +1852,11 @@ const deepAllJS = `function deepAll(sel) {
 // matches, as deepAll has them, or undefined.
 func frameJS(frame string) string {
 	return fmt.Sprintf(`(() => {
+		const el = document.querySelector(%q);
+		if (el) return el;
 		`+deepAllJS+`
 		return deepAll(%q)[0];
-	})()`, frame)
+	})()`, frame, frame)
 }
 
 // evalFind evaluates expr, which uses findAllJS or findJS, in step's frame
@@ -2115,6 +2117,10 @@ func lookupErr(ctx context.Context, step Step, err error) error {
 
 // findJS is an expression for the first element findAllJS has, or undefined.
 func findJS(step Step) string {
+	if step.Selector != "" && step.Role == "" && step.Within == nil && step.Has == nil &&
+		step.HasText == "" && !step.Visible && (step.Nth == nil || *step.Nth == 0) {
+		return fmt.Sprintf(`(document.querySelector(%q) || (%s)[0])`, step.Selector, findAllJS(step))
+	}
 	return findAllJS(step) + "[0]"
 }
 

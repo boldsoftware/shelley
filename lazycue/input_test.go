@@ -179,6 +179,8 @@ func TestVisibility(t *testing.T) {
 <div id="contents" style="display: contents"><span style="display: contents"><button>Go</button></span></div>
 <div id="text" style="display: contents">Words</div>
 <div id="none" style="display: contents"> <span></span> </div>
+<div class="vis-pick" style="display: none">Hidden</div>
+<div class="vis-pick">Shown</div>
 </body></html>`)}
 	runSteps(t, br, env,
 		Step{Action: ActionNavigate, URL: "/"},
@@ -192,6 +194,10 @@ func TestVisibility(t *testing.T) {
 		Step{Action: ActionAssertVisible, Selector: "#text"},
 		Step{Action: ActionAssertNotVisible, Selector: "#none"},
 		Step{Action: ActionWaitHidden, Selector: "#missing"},
+		// visible:true must skip a hidden first match rather than taking a
+		// selector-only fast path.
+		Step{Action: ActionAssertText, Selector: ".vis-pick", Visible: true, Text: "Shown", Timeout: "0s"},
+		Step{Action: ActionAssertVisible, Selector: ".vis-pick", Visible: true, Timeout: "0s"},
 	)
 	failSteps(t, br, env, Step{Action: ActionWaitHidden, Selector: "#fixed", Timeout: "0s"})
 	// A display: contents element is visible but has no box to aim at.
@@ -277,6 +283,8 @@ func TestRoles(t *testing.T) {
 <x-card></x-card>
 </main>
 <div id="order"><x-card></x-card><button>Light</button></div>
+<a class="role-pick" href="#wrong">Wrong role</a>
+<div class="role-pick"><button>Right role</button></div>
 <script>
 customElements.define('x-card', class extends HTMLElement {
   connectedCallback() { this.attachShadow({mode: 'open'}).innerHTML = '<button>Shadow</button>'; }
@@ -301,6 +309,9 @@ setTimeout(() => document.querySelector('main').insertAdjacentHTML('beforeend', 
 		Step{Action: ActionAssertCount, Selector: "main", Role: "button", Name: "Archive", Count: 2},
 		Step{Action: ActionAssertCount, Selector: "section", Role: "listitem", Count: 2},
 		Step{Action: ActionAssertCount, Selector: "button", Role: "button", Count: 0},
+		// Single-element lookup with selector+role must not take a
+		// selector-only fast path when the first selector match has another role.
+		Step{Action: ActionAssertText, Selector: ".role-pick", Role: "button", Text: "Right role", Timeout: "0s"},
 		// has_text filters them, without keeping only the innermost.
 		Step{Action: ActionAssertCount, Role: "button", HasText: "THIS", Count: 1},
 		Step{Action: ActionAssertCount, Role: "region", HasText: "One", Count: 1},
@@ -558,6 +569,7 @@ customElements.define('x-embed', class extends HTMLElement {
 		Step{Action: ActionAssertText, Selector: ".status", HasText: "Linked", Exact: true, Text: "Linked"},
 		Step{Action: ActionAssertText, Selector: "*", HasText: "Nested", Text: "Nested"},
 		Step{Action: ActionAssertTexts, Selector: ".deep", Texts: []string{"Light", "Deep", "Nested"}},
+		Step{Action: ActionAssertText, Selector: ".deep", Text: "Light", Timeout: "0s"},
 		Step{Action: ActionClick, Selector: ".status", HasText: "up"},
 		Step{Action: ActionAssertTitle, Text: "clicked"},
 		Step{Action: ActionAssertCount, Role: "searchbox", Selector: "x-picker", Count: 1},
