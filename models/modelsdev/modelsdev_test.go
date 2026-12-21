@@ -422,6 +422,8 @@ func TestLookupReleaseDate(t *testing.T) {
 		{"https://llm.int.exe.xyz/v1/messages", "claude-haiku-4-5", "2025-10-15"},
 		{"https://llm.int.exe.xyz/v1/messages", "claude-haiku-5-5", "2026-10-07"},
 		{"https://llm.int.exe.xyz/v1/messages", "claude-fable-5-2", "2026-11-09"},
+		{"https://llm.int.exe.xyz/v1/messages", "claude-opus-5-6", "2026-12-21"},
+		{"https://llm.int.exe.xyz/v1/messages", "claude-sonnet-5-6", "2026-12-21"},
 		{"https://llm.int.exe.xyz/v1", "gpt-6.3-astra", "2026-12-11"},
 		{"https://llm.int.exe.xyz/google/v1beta", "gemini-helium", "2026-12-18"},
 		{"https://llm.int.exe.xyz/v1", "gpt-6.2-astra", "2026-11-17"},
@@ -456,6 +458,8 @@ func TestLookupCost(t *testing.T) {
 		// what the snapshot says, not what the rate is; billing reads llmcatalog.
 		{"fable 5.2 via gateway", "https://llm.int.exe.xyz/v1/messages", "claude-fable-5-2", true, Cost{Input: 8, Output: 40, CacheRead: 0.2, CacheWrite: 10}},
 		{"sonnet 5.5 via gateway", "https://llm.int.exe.xyz/v1/messages", "claude-sonnet-5-5", true, Cost{Input: 2, Output: 10, CacheRead: 0.1, CacheWrite: 2.5}},
+		{"opus 5.6 via gateway", "https://llm.int.exe.xyz/v1/messages", "claude-opus-5-6", true, Cost{Input: 4, Output: 20, CacheRead: 0.2, CacheWrite: 5}},
+		{"sonnet 5.6 via gateway", "https://llm.int.exe.xyz/v1/messages", "claude-sonnet-5-6", true, Cost{Input: 2, Output: 10, CacheRead: 0.1, CacheWrite: 2.5}},
 		{"haiku 5.5 via gateway", "https://llm.int.exe.xyz/v1/messages", "claude-haiku-5-5", true, Cost{Input: 0.1, Output: 0.5, CacheRead: 0.01, CacheWrite: 0.125}},
 		// models.dev lists Mythos only under the kilo gateway; the snapshot
 		// copies it into the anthropic catalog. Same rates as Fable.
@@ -565,6 +569,8 @@ func TestLookupAnthropicOutputLimit(t *testing.T) {
 		{"gateway Claude resolves canonical catalog", "https://llm.int.exe.xyz/anthropic/v1/messages", "claude-sonnet-5", 128000, true},
 		{"fable 5.2 uses snapshot limit", "https://llm.int.exe.xyz/anthropic/v1/messages", "claude-fable-5-2", 128000, true},
 		{"sonnet 5.5 uses snapshot limit", "https://llm.int.exe.xyz/anthropic/v1/messages", "claude-sonnet-5-5", 128000, true},
+		{"opus 5.6 uses snapshot limit", "https://llm.int.exe.xyz/anthropic/v1/messages", "claude-opus-5-6", 128000, true},
+		{"sonnet 5.6 uses snapshot limit", "https://llm.int.exe.xyz/anthropic/v1/messages", "claude-sonnet-5-6", 128000, true},
 		{"haiku 5.5 uses snapshot limit", "https://llm.int.exe.xyz/anthropic/v1/messages", "claude-haiku-5-5", 128000, true},
 		{"date alias resolves canonical catalog", "", "claude-opus-4-5-2026-01-01", 64000, true},
 		// The Fireworks endpoint must win over OpenRouter's differently limited

@@ -106,6 +106,10 @@ func TestExplicitOffDisablesDefaultThinking(t *testing.T) {
 		{"sonnet 5 off", Claude5Sonnet, nil, llm.ThinkingLevelOff, "disabled"},
 		{"haiku 5.5 default stays omitted", Claude55Haiku, nil, llm.ThinkingLevelDefault, ""},
 		{"opus 5.5 off clamps to adaptive", Claude55Opus, nil, llm.ThinkingLevelOff, "adaptive"},
+		// Thinking is always on for 5.6: "disabled" and Sonnet 5.5's
+		// "between_tools" both return 400.
+		{"opus 5.6 off clamps to adaptive", Claude56Opus, nil, llm.ThinkingLevelOff, "adaptive"},
+		{"sonnet 5.6 off clamps to adaptive", Claude56Sonnet, nil, llm.ThinkingLevelOff, "adaptive"},
 		{"legacy budget off stays omitted", Claude45Sonnet, nil, llm.ThinkingLevelOff, ""},
 		{"unknown adaptive off stays omitted", "claude-opus-9", nil, llm.ThinkingLevelOff, ""},
 		{"override with off", "gateway-claude-sonnet-5-5", &modelsdev.ReasoningCapabilities{Supported: true, Levels: []llm.ThinkingLevel{llm.ThinkingLevelOff, llm.ThinkingLevelHigh}}, llm.ThinkingLevelOff, "disabled"},

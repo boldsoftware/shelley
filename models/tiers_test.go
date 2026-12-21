@@ -21,6 +21,19 @@ func TestAssignTiers(t *testing.T) {
 			}
 		}
 	})
+	t.Run("5.6 shadows older Opus and Sonnet but not 5.5 yet", func(t *testing.T) {
+		ids := []string{"claude-opus-5.6", "claude-sonnet-5.6", "claude-opus-5.5", "claude-sonnet-5.5", "claude-opus-5", "claude-opus-4.8", "claude-sonnet-5", "claude-sonnet-4.6"}
+		tiers := AssignTiers(ids)
+		for i, id := range ids {
+			want := Tier2
+			if i < 4 {
+				want = Tier1
+			}
+			if tiers[id] != want {
+				t.Errorf("%s tier = %d, want %d", id, tiers[id], want)
+			}
+		}
+	})
 	t.Run("opus 4.7 shadows opus 4.5", func(t *testing.T) {
 		tiers := AssignTiers([]string{"claude-opus-4.7", "claude-opus-4.5"})
 		if tiers["claude-opus-4.7"] != Tier1 || tiers["claude-opus-4.5"] != Tier2 {

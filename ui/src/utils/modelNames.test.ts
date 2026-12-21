@@ -16,12 +16,15 @@ function eq(input: string, want: string) {
 }
 
 // Anthropic
+eq("claude-opus-5.6", "Claude Opus 5.6");
+eq("claude-opus-5-6", "Claude Opus 5.6");
 eq("claude-opus-5.5", "Claude Opus 5.5");
 eq("claude-opus-4.8", "Claude Opus 4.8");
 eq("claude-opus-4-5", "Claude Opus 4.5");
 eq("claude-opus-4-1", "Claude Opus 4.1");
 eq("claude-sonnet-5", "Claude Sonnet 5");
 eq("claude-sonnet-5.5", "Claude Sonnet 5.5");
+eq("claude-sonnet-5.6", "Claude Sonnet 5.6");
 eq("claude-haiku-4-5", "Claude Haiku 4.5");
 eq("claude-haiku-5.5", "Claude Haiku 5.5");
 eq("claude-fable-5.2", "Claude Fable 5.2");

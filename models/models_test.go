@@ -149,6 +149,26 @@ func TestGPT61TerraInBuiltInCatalog(t *testing.T) {
 	t.Fatal("GPT-6.1 Terra not in built-in catalog")
 }
 
+func TestClaude56InBuiltInCatalog(t *testing.T) {
+	for id, want := range map[string][2]string{
+		"claude-opus-5.6":   {"claude-opus-5-6", "Claude Opus 5.6"},
+		"claude-sonnet-5.6": {"claude-sonnet-5-6", "Claude Sonnet 5.6"},
+	} {
+		m := ByID(id)
+		if m == nil {
+			t.Fatalf("%s not in built-in catalog", id)
+		}
+		if m.Provider != ProviderAnthropic || m.APIModelName != want[0] || m.Description != want[1] ||
+			m.APIType != APITypeAnthropicMessages || m.DefaultBaseURL != DefaultAnthropicBaseURL {
+			t.Fatalf("%s = %+v", id, m)
+		}
+	}
+	// Opus 5.5 stays first, and so the default, until 5.6 has proven itself.
+	if first := All()[0]; first.ID != "claude-opus-5.5" {
+		t.Fatalf("first built-in model = %s, want claude-opus-5.5", first.ID)
+	}
+}
+
 func TestSonnet55InBuiltInCatalog(t *testing.T) {
 	var found bool
 	for _, m := range All() {

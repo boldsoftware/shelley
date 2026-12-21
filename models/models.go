@@ -216,6 +216,8 @@ type Config struct {
 //
 // When adding a newer release of an existing family, put it in the family's
 // flagship slot and move the prior release down into the secondary group.
+// Claude Opus 5.6 and Sonnet 5.6 are on probation: they follow their 5.5
+// releases, which stay the defaults, until they have proven themselves.
 func All() []Model {
 	return []Model{
 		{
@@ -224,8 +226,18 @@ func All() []Model {
 			APIType: APITypeAnthropicMessages, DefaultBaseURL: DefaultAnthropicBaseURL,
 		},
 		{
+			ID: "claude-opus-5.6", Provider: ProviderAnthropic,
+			Description: "Claude Opus 5.6", APIModelName: ant.Claude56Opus,
+			APIType: APITypeAnthropicMessages, DefaultBaseURL: DefaultAnthropicBaseURL,
+		},
+		{
 			ID: "claude-sonnet-5.5", Provider: ProviderAnthropic,
 			Description: "Claude Sonnet 5.5", APIModelName: ant.Claude55Sonnet,
+			APIType: APITypeAnthropicMessages, DefaultBaseURL: DefaultAnthropicBaseURL,
+		},
+		{
+			ID: "claude-sonnet-5.6", Provider: ProviderAnthropic,
+			Description: "Claude Sonnet 5.6", APIModelName: ant.Claude56Sonnet,
 			APIType: APITypeAnthropicMessages, DefaultBaseURL: DefaultAnthropicBaseURL,
 		},
 		{

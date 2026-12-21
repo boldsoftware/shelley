@@ -40,6 +40,9 @@ var shadowPairs = []shadowPair{
 	{Better: "claude-fable-5.2", Worse: "claude-fable-5.1"},
 	{Better: "claude-fable-5.2", Worse: "claude-fable-5"},
 	{Better: "claude-fable-5.1", Worse: "claude-fable-5"},
+	{Better: "claude-opus-5.6", Worse: "claude-opus-5"},
+	{Better: "claude-opus-5.6", Worse: "claude-opus-4.8"},
+	{Better: "claude-opus-5.6", Worse: "claude-opus-4.7"},
 	{Better: "claude-opus-5.5", Worse: "claude-opus-5"},
 	{Better: "claude-opus-5.5", Worse: "claude-opus-4.8"},
 	{Better: "claude-opus-5.5", Worse: "claude-opus-4.7"},
@@ -47,6 +50,8 @@ var shadowPairs = []shadowPair{
 	{Better: "claude-opus-5", Worse: "claude-opus-4.7"},
 	{Better: "claude-opus-4.8", Worse: "claude-opus-4.7"},
 	{Better: "claude-opus-4.7", Worse: "claude-opus-4.5"},
+	{Better: "claude-sonnet-5.6", Worse: "claude-sonnet-5"},
+	{Better: "claude-sonnet-5.6", Worse: "claude-sonnet-4.6"},
 	{Better: "claude-sonnet-5.5", Worse: "claude-sonnet-5"},
 	{Better: "claude-sonnet-5.5", Worse: "claude-sonnet-4.6"},
 	{Better: "claude-sonnet-5", Worse: "claude-sonnet-4.6"},
@@ -100,6 +105,7 @@ var shadowPairs = []shadowPair{
 	{Better: "claude-opus-4.8", Worse: "claude-sonnet-5"},
 	{Better: "claude-opus-5", Worse: "claude-sonnet-5"},   // in case opus-4.8 isn't served
 	{Better: "claude-opus-5.5", Worse: "claude-sonnet-5"}, // in case neither older Opus is served
+	{Better: "claude-opus-5.6", Worse: "claude-sonnet-5"}, // in case no older Opus is served
 	{Better: "gpt-5.6-terra", Worse: "claude-sonnet-5"},   // cheaper and stronger, and it doesn't run away with fan-out work
 	{Better: "gpt-5.6-luna", Worse: "claude-haiku-4.5"},
 	{Better: "gpt-5.6-luna", Worse: "gpt-5.3-codex"},

@@ -874,6 +874,15 @@ func TestMaxOutputTokensCapping(t *testing.T) {
 		t.Errorf("Haiku 5.5 request = %+v, want 128k output with adaptive medium", haiku)
 	}
 
+	// Opus 5.6 and Sonnet 5.6 have a 128k limit and always think adaptively.
+	for _, model := range []string{Claude56Opus, Claude56Sonnet} {
+		got := (&Service{Model: model, MaxTokens: 200000, ThinkingLevel: llm.ThinkingLevelHigh}).fromLLMRequest(simpleReq)
+		if got.MaxTokens != 128000 || got.Thinking == nil || got.Thinking.Type != "adaptive" ||
+			got.OutputConfig == nil || got.OutputConfig.Effort != "high" {
+			t.Errorf("%s request = %+v, want 128k output with adaptive high", model, got)
+		}
+	}
+
 	// Fable 5.2 has a 128k limit and uses adaptive thinking.
 	fable52 := (&Service{Model: ClaudeFable52, MaxTokens: 200000, ThinkingLevel: llm.ThinkingLevelMedium}).fromLLMRequest(simpleReq)
 	if fable52.MaxTokens != 128000 || fable52.Thinking == nil || fable52.Thinking.Type != "adaptive" ||
@@ -2898,6 +2907,8 @@ func TestUseAdaptiveThinking(t *testing.T) {
 		{Claude5Opus, true},
 		{Claude5Sonnet, true},
 		{Claude55Sonnet, true},
+		{Claude56Opus, true},
+		{Claude56Sonnet, true},
 		{ClaudeFable52, true},
 		{ClaudeFable51, true},
 		{ClaudeFable5, true},
@@ -2947,6 +2958,8 @@ func TestSupportedReasoningLevels(t *testing.T) {
 		{Claude55Haiku, "off,low,medium,high,xhigh,max"},
 		{Claude55Opus, "low,medium,high,xhigh,max"},
 		{Claude55Sonnet, "low,medium,high,xhigh,max"},
+		{Claude56Opus, "low,medium,high,xhigh,max"},
+		{Claude56Sonnet, "low,medium,high,xhigh,max"},
 		{Claude48Opus, "low,medium,high,xhigh,max"},
 		{ClaudeFable52, "low,medium,high,xhigh,max"},
 		{ClaudeFable51, "low,medium,high,xhigh,max"},
@@ -2982,6 +2995,8 @@ func TestFromLLMRequestThinkingLevels(t *testing.T) {
 		{name: "adaptive haiku 5.5 off disables thinking", model: Claude55Haiku, svcLevel: llm.ThinkingLevelMedium, reqLevel: llm.ThinkingLevelOff, wantType: "disabled"},
 		{name: "adaptive opus 5.5 default medium", model: Claude55Opus, svcLevel: llm.ThinkingLevelMedium, wantType: "adaptive", wantEffort: "medium"},
 		{name: "adaptive sonnet 5.5 default medium", model: Claude55Sonnet, svcLevel: llm.ThinkingLevelMedium, wantType: "adaptive", wantEffort: "medium"},
+		{name: "adaptive opus 5.6 max", model: Claude56Opus, svcLevel: llm.ThinkingLevelMedium, reqLevel: llm.ThinkingLevelMax, wantType: "adaptive", wantEffort: "max"},
+		{name: "adaptive sonnet 5.6 minimal maps to low", model: Claude56Sonnet, svcLevel: llm.ThinkingLevelMinimal, wantType: "adaptive", wantEffort: "low"},
 		{name: "adaptive default medium", model: Claude47Opus, svcLevel: llm.ThinkingLevelMedium, wantType: "adaptive", wantEffort: "medium"},
 		{name: "adaptive fable 5.1 default medium", model: ClaudeFable51, svcLevel: llm.ThinkingLevelMedium, wantType: "adaptive", wantEffort: "medium"},
 		{name: "adaptive req xhigh", model: Claude47Opus, svcLevel: llm.ThinkingLevelMedium, reqLevel: llm.ThinkingLevelXHigh, wantType: "adaptive", wantEffort: "xhigh"},
@@ -3344,6 +3359,8 @@ func postRawAnthropic(t *testing.T, apiKey string, req *request) error {
 func TestCharsPerToken(t *testing.T) {
 	for model, want := range map[string]float64{
 		Claude55Opus:   2.32,
+		Claude56Opus:   2.32,
+		Claude56Sonnet: 2.32,
 		Claude47Opus:   2.32,
 		Claude5Sonnet:  2.32,
 		ClaudeFable52:  2.32,
