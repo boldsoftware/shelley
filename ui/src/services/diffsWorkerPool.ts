@@ -5,8 +5,8 @@
 // getOrCreateWorkerPoolSingleton under the hood). The Vue world has no such
 // provider, so its PatchTool drives the FileDiff renderer with the same shared
 // singleton directly (see vue/composables/fileDiffInstance.ts). Keeping the
-// pool/highlighter options here means both worlds preload the exact same set
-// of languages and run tokenization off the main thread.
+// pool/highlighter options here means both worlds share the same highlighter
+// setup and run tokenization off the main thread.
 import type { SupportedLanguages } from "@pierre/diffs";
 import { getOrCreateWorkerPoolSingleton, type WorkerPoolManager } from "@pierre/diffs/worker";
 
@@ -19,42 +19,13 @@ export const diffsPoolOptions = {
   workerFactory: () => new Worker(__DIFFS_WORKER_URL__),
 };
 
-// Languages to eagerly preload in the highlighter so the common cases render
-// instantly. This is a subset of PatchTool's langMap, not the full set:
-// SupportedLanguages accepts any grammar name and @pierre/diffs lazy-loads any
-// language not listed here on first use (a small one-time cost), so rarer
-// extensions (lua, perl, dockerfile, vue, svelte, …) don't need to bloat every
-// worker's startup. Carried over verbatim from the original React App.tsx
-// config so both worlds share identical preload behavior.
+// No languages are preloaded: @pierre/diffs loads each diff's grammar on
+// first use. Preloading the common set made the first diff to scroll into
+// view resolve dozens of grammars at once, stalling the scroll. Fenced code
+// inside markdown diffs highlights only once a worker has loaded that
+// fence's language for some other diff.
 export const diffsHighlighterOptions = {
-  langs: [
-    "typescript",
-    "tsx",
-    "javascript",
-    "jsx",
-    "python",
-    "ruby",
-    "go",
-    "rust",
-    "java",
-    "c",
-    "cpp",
-    "csharp",
-    "php",
-    "swift",
-    "kotlin",
-    "scala",
-    "bash",
-    "sql",
-    "html",
-    "css",
-    "scss",
-    "json",
-    "xml",
-    "yaml",
-    "toml",
-    "markdown",
-  ] as SupportedLanguages[],
+  langs: [] as SupportedLanguages[],
 };
 
 // getDiffsWorkerPool returns the process-wide WorkerPoolManager singleton,

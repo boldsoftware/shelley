@@ -21,6 +21,42 @@ import {
 } from "@pierre/diffs";
 import { getDiffsWorkerPool } from "../../services/diffsWorkerPool";
 
+// Start at most one visible diff per frame after scrolling settles.
+const pendingHighlights = new Set<() => void>();
+let scrollTimer: number | undefined;
+let frame: number | undefined;
+
+function scheduleHighlight() {
+  if (scrollTimer === undefined && frame === undefined && pendingHighlights.size) {
+    frame = requestAnimationFrame(highlightNext);
+  }
+}
+
+function highlightNext() {
+  frame = undefined;
+  if (scrollTimer !== undefined) return;
+  const next = pendingHighlights.values().next().value;
+  if (!next) return;
+  pendingHighlights.delete(next);
+  next();
+  scheduleHighlight();
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "scroll",
+    (event) => {
+      if (!(event.target instanceof Element && event.target.matches(".messages-container"))) return;
+      window.clearTimeout(scrollTimer);
+      scrollTimer = window.setTimeout(() => {
+        scrollTimer = undefined;
+        scheduleHighlight();
+      }, 150);
+    },
+    { capture: true, passive: true },
+  );
+}
+
 // Importing FileDiff from @pierre/diffs registers the <diffs-container> custom
 // element as a side effect (see components/web-components.ts). We create that
 // element imperatively rather than in a Vue template so Vue never needs an
@@ -55,6 +91,7 @@ export function useFileDiffInstance(
   // as that happens (and on teardown) so an idle observer isn't left attached
   // to every diff in a long conversation.
   let layoutObserver: ResizeObserver | null = null;
+  let visibility: IntersectionObserver | null = null;
 
   function stopLayoutObserver() {
     layoutObserver?.disconnect();
@@ -85,6 +122,9 @@ export function useFileDiffInstance(
   }
 
   function teardown() {
+    visibility?.disconnect();
+    visibility = null;
+    pendingHighlights.delete(highlight);
     stopLayoutObserver();
     if (instance) {
       instance.cleanUp();
@@ -97,6 +137,18 @@ export function useFileDiffInstance(
     rendered.value = false;
   }
 
+  function highlight() {
+    visibility?.disconnect();
+    visibility = null;
+    const inputs = getInputs();
+    if (inputs && instance) instance.render({ forceRender: true, fileDiff: inputs.fileDiff });
+  }
+
+  function displayDiff(fileDiff: FileDiffMetadata): FileDiffMetadata {
+    // Don't cache the plain pass under the highlighted diff's key.
+    return visibility ? { ...fileDiff, lang: "text", cacheKey: undefined } : fileDiff;
+  }
+
   function mount(inputs: FileDiffInputs) {
     const host = hostEl.value;
     if (!host) return;
@@ -107,7 +159,20 @@ export function useFileDiffInstance(
     // isContainerManaged = true: the framework owns the container element, so
     // FileDiff won't remove it on cleanUp (we remove it ourselves in teardown).
     instance = new FileDiff<undefined>(inputs.options, getDiffsWorkerPool(), true);
-    instance.hydrate({ fileDiff: inputs.fileDiff, fileContainer: container });
+    // Render the lines immediately, but only colour diffs the reader stops on.
+    if (inputs.fileDiff.hunks.length && typeof IntersectionObserver !== "undefined") {
+      visibility = new IntersectionObserver((entries, observer) => {
+        if (observer !== visibility) return;
+        if (entries[entries.length - 1]?.isIntersecting) {
+          pendingHighlights.add(highlight);
+          scheduleHighlight();
+        } else {
+          pendingHighlights.delete(highlight);
+        }
+      });
+      visibility.observe(host);
+    }
+    instance.hydrate({ fileDiff: displayDiff(inputs.fileDiff), fileContainer: container });
     watchForLayout(inputs, container);
   }
 
@@ -133,7 +198,7 @@ export function useFileDiffInstance(
       }
       // Existing instance: update options + re-render with the new fileDiff.
       instance.setOptions(inputs.options);
-      instance.render({ forceRender: true, fileDiff: inputs.fileDiff });
+      instance.render({ forceRender: true, fileDiff: displayDiff(inputs.fileDiff) });
     },
     { immediate: true, flush: "post" },
   );

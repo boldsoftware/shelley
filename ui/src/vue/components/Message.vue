@@ -61,7 +61,7 @@
       role="alert"
       aria-label="Error message"
       @click="handleMessageClick($event, 'main')"
-      @mouseenter="hoveredActionKey = 'main'"
+      @mousemove="hoverSuspended || (hoveredActionKey = 'main')"
       @mouseleave="hoveredActionKey = null"
     >
       <MessageActionBar
@@ -120,7 +120,7 @@
       :data-message-id="message.message_id"
       role="article"
       @click="handleMessageClick($event, 'main')"
-      @mouseenter="hoveredActionKey = 'main'"
+      @mousemove="hoverSuspended || (hoveredActionKey = 'main')"
       @mouseleave="hoveredActionKey = null"
     >
       <MessageActionBar
@@ -160,7 +160,7 @@
       :data-message-id="message.message_id"
       :data-commentable="isCommentable ? 'true' : undefined"
       role="article"
-      @mouseenter="hoveredRow = true"
+      @mousemove="hoverSuspended || (hoveredRow = true)"
       @mouseleave="hoveredRow = false"
     >
       <div class="message-content message-content-entities" data-testid="message-content">
@@ -188,7 +188,7 @@
           class="msg-container-relative"
           :data-content-entity="entity.kind"
           @click="handleMessageClick($event, entity.key)"
-          @mouseenter="hoveredActionKey = entity.key"
+          @mousemove="hoverSuspended || (hoveredActionKey = entity.key)"
           @mouseleave="hoveredActionKey = null"
         >
           <MessageActionBar
@@ -331,6 +331,7 @@ import { usePerfLifecycle } from "../composables/perfLifecycle";
 import { getContentType } from "../utils/messageContent";
 import MarkdownContent from "./MarkdownContent.vue";
 import MessageActionBar from "./MessageActionBar.vue";
+import { hoverSuspended } from "../composables/scrollHover";
 import { workspaceMode } from "../../utils/workspaceMode";
 import UsageDetailModal from "./UsageDetailModal.vue";
 import MessageInfoModal from "./MessageInfoModal.vue";
