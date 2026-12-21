@@ -6170,6 +6170,7 @@ svg {
 .toc-popover.p-popover:before,
 .toc-popover.p-popover:after,
 .msg-compaction-event summary::-webkit-details-marker,
+.msg-prompt-refresh summary::-webkit-details-marker,
 .toc-drawer-scrim,
 .toc-drawer-close,
 .toc-drawer-context,
@@ -13440,14 +13441,6 @@ kbd {
   font-size: var(--font-size-12);
 }
 
-.msg-prompt-refresh summary {
-  cursor: pointer;
-}
-
-.msg-prompt-refresh summary::-webkit-details-marker {
-  display: none;
-}
-
 .msg-prompt-refresh summary::after {
   content: "";
   width: 5px;
@@ -13784,6 +13777,7 @@ kbd {
 .msg-raw-content-summary,
 .skill-source-note summary,
 .other-skill-sources summary,
+.msg-prompt-refresh summary,
 .profile-context-chip {
   cursor: pointer;
 }
