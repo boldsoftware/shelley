@@ -12,7 +12,7 @@ import (
 func TestOutputHTMLBackendGating(t *testing.T) {
 	dir := t.TempDir()
 	htmlPath := filepath.Join(dir, "view.html")
-	if err := os.WriteFile(htmlPath, []byte("<p>hi</p>"), 0644); err != nil {
+	if err := os.WriteFile(htmlPath, []byte("<p>hi</p>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

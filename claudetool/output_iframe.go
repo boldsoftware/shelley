@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-
 	"unicode/utf8"
 
 	"shelley.exe.dev/llm"
@@ -77,7 +76,7 @@ func (t *OutputHTMLTool) tool(ctx context.Context) *llm.Tool {
 					return llm.ErrorfToolOut("artifact home: %v", err)
 				}
 				input.artifactDir = filepath.Join(home, ".shelley", "artifacts", t.ConversationID, input.ArtifactID)
-				if err := os.MkdirAll(input.artifactDir, 0700); err != nil {
+				if err := os.MkdirAll(input.artifactDir, 0o700); err != nil {
 					return llm.ErrorfToolOut("create artifact directory: %v", err)
 				}
 			}
@@ -455,7 +454,6 @@ func displayHTML(workingDir *MutableWorkingDir, tool string, input outputIframeI
 		display.ArtifactID = input.ArtifactID
 	}
 	if tool == outputHTMLName && input.Backend != "" {
-
 		display.Backend = &HTMLBackend{ID: rand.Text(), ArtifactID: input.ArtifactID, Command: input.Backend, Dir: input.artifactDir}
 	}
 
