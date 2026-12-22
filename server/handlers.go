@@ -1258,6 +1258,9 @@ type ChatRequest struct {
 	// script) when the user did not type it. The message is then recorded
 	// and shown as automated, and the model sees it in <automated_message>.
 	Source string `json:"source,omitempty"`
+	// ReplyID is the message's reply address: see "Reply addresses" in
+	// API.md.
+	ReplyID string `json:"reply_id,omitempty"`
 	// Skills names composer-selected skills mentioned before the message.
 	Skills []string `json:"skills,omitempty"`
 	// AppContext is what views (MCP Apps and output_html) asked the model
@@ -1306,6 +1309,9 @@ func (s *Server) handleChatConversation(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	source, err := cleanAutomatedSource(req.Source)
+	if err == nil {
+		err = checkReplyID(req.ReplyID)
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -1732,7 +1738,7 @@ func (s *Server) handleChatConversation(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	req.Message = newMsg
-	ctx = markSender(ctx)
+	ctx = contextWithReplyID(markSender(ctx), req.ReplyID)
 
 	// Create user message
 	userMessage := llm.Message{
@@ -1846,6 +1852,9 @@ func (s *Server) newConversation(w http.ResponseWriter, r *http.Request, req New
 		*profile = &assistant
 	}
 	source, err := cleanAutomatedSource(req.Source)
+	if err == nil {
+		err = checkReplyID(req.ReplyID)
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -2034,6 +2043,7 @@ func (s *Server) newConversation(w http.ResponseWriter, r *http.Request, req New
 	if source != "" {
 		ctx = contextWithTurnUserData(ctx, automatedUserData{Source: source, Text: req.Message})
 	}
+	ctx = contextWithReplyID(ctx, req.ReplyID)
 
 	// Create user message
 	userMessage := llm.Message{

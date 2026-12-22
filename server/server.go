@@ -1773,6 +1773,7 @@ func (s *Server) recordDrainedQueuedMessages(ctx context.Context, conversationID
 		if i == len(messages)-1 {
 			params.UserEmail = qm.UserEmail
 			params.ExternalMessageID = qm.ExternalMessageID
+			params.ReplyID = qm.ReplyID
 		}
 		paramsList = append(paramsList, params)
 	}
@@ -1791,6 +1792,7 @@ func (s *Server) recordDrainedQueuedMessages(ctx context.Context, conversationID
 type (
 	userEmailContextKey         struct{}
 	externalMessageIDContextKey struct{}
+	replyIDContextKey           struct{}
 	turnUserDataContextKey      struct{}
 	localCLIRequestContextKey   struct{}
 	sentDraftContextKey         struct{}
@@ -1817,6 +1819,17 @@ func contextWithExternalMessageID(ctx context.Context, id string) context.Contex
 
 func externalMessageIDFromContext(ctx context.Context) string {
 	id, _ := ctx.Value(externalMessageIDContextKey{}).(string)
+	return id
+}
+
+// contextWithReplyID carries a chat message's reply address, like
+// contextWithUserEmail, to the write that records or queues the message.
+func contextWithReplyID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, replyIDContextKey{}, id)
+}
+
+func replyIDFromContext(ctx context.Context) string {
+	id, _ := ctx.Value(replyIDContextKey{}).(string)
 	return id
 }
 
@@ -1924,6 +1937,7 @@ func (s *Server) recordTurnStartMessage(ctx context.Context, conversationID stri
 	// the email here unconditionally.
 	params.UserEmail = userEmailFromContext(ctx)
 	params.ExternalMessageID = externalMessageIDFromContext(ctx)
+	params.ReplyID = replyIDFromContext(ctx)
 	params.SentDraft = takeSentDraft(ctx, conversationID)
 	created, err := s.insertMessages(ctx, conversationID, []db.CreateMessageParams{params})
 	if err != nil {
@@ -2492,7 +2506,8 @@ func (s *Server) dropOwedTurnEnd(conversationID string, owed *owedTurnEnd) {
 
 // sendTurnEnd sends conv's end-of-turn notifications, if owed is still owed:
 // to the hooks directory now, and to notification channels and end-of-turn
-// hooks unless a client sees the turn end first (see holdTurnEnd).
+// hooks unless a client sees the turn end first (see holdTurnEnd). A
+// conversation with a reply address posts there instead of those pushes.
 // awaiting is the model's verdict on the turn, if any. It returns the
 // event; nil if nothing was sent.
 func (s *Server) sendTurnEnd(ctx context.Context, conv *generated.Conversation, owed *owedTurnEnd, awaiting string) *notifications.Event {
@@ -2544,7 +2559,16 @@ func (s *Server) sendTurnEnd(ctx context.Context, conv *generated.Conversation, 
 		seenSeq = owed.endSeq
 	}
 	pushCtx := context.WithoutCancel(ctx)
+	// With a reply address, whoever prompted the conversation is told in
+	// the user's place, seen or not: see sendReply.
+	replyID, err := s.db.ConversationReply(ctx, conv.ConversationID)
+	if err != nil {
+		s.logger.Error("Failed to look for a reply address", "conversationID", conv.ConversationID, "error", err)
+	}
 	held := s.holdTurnEnd(conv.ConversationID, seenSeq, owed, func() {
+		if replyID != "" {
+			return
+		}
 		// Mark before sending, so a message racing the push still clears it.
 		if slices.ContainsFunc(hooks, func(h db.ConversationHook) bool { return h.URL == exeNotifyGatewayURL }) {
 			s.mu.Lock()
@@ -2558,6 +2582,14 @@ func (s *Server) sendTurnEnd(ctx context.Context, conv *generated.Conversation, 
 	})
 	if !held {
 		return nil // another turn started meanwhile
+	}
+	if replyID != "" {
+		// Spent before it is sent, and only this one: a prompt arriving
+		// meanwhile keeps its own.
+		if err := s.db.SpendConversationReply(ctx, conv.ConversationID, replyID); err != nil {
+			s.logger.Error("Failed to spend reply address", "conversationID", conv.ConversationID, "error", err)
+		}
+		go s.sendReply(pushCtx, conv.ConversationID, replyID)
 	}
 	// The end-of-turn hook is a side-channel for local automation
 	// (sounds, desktop notifications, etc). Fire-and-forget on a

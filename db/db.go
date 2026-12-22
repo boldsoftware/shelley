@@ -694,6 +694,9 @@ type QueuedMessage struct {
 	// ExternalMessageID is the channel's id for a message that arrived from
 	// an external chat; it is stamped onto the messages row on drain.
 	ExternalMessageID string `json:"external_message_id,omitempty"`
+	// ReplyID is the message's reply address (see CreateMessageParams); it
+	// becomes the conversation's on drain.
+	ReplyID string `json:"reply_id,omitempty"`
 	// Inject lets a running turn take the message at its next LLM round
 	// instead of waiting for the turn to end.
 	Inject bool `json:"inject,omitempty"`
@@ -2040,7 +2043,10 @@ type CreateMessageParams struct {
 	UserEmail string
 	// ExternalMessageID is the channel's id for a user message that arrived
 	// from an external chat. Empty strings are stored as NULL.
-	ExternalMessageID   string
+	ExternalMessageID string
+	// ReplyID, if any, becomes the conversation's reply address as the
+	// user message is recorded. See "Reply addresses" in API.md.
+	ReplyID             string
 	DisplayData         interface{} // Will be JSON marshalled, tool-specific display content
 	ExcludedFromContext bool        // If true, message is stored but not sent to LLM
 	// OtherUsageData is the usage of indirect LLM calls affiliated with this
@@ -2242,6 +2248,11 @@ func insertMessageTx(ctx context.Context, tx *Tx, params CreateMessageParams) (g
 	}
 	if params.SentDraft.clears(conversation) {
 		if err := q.ClearConversationDraft(ctx, generated.ClearConversationDraftParams{Now: tx.sqliteNow(), ConversationID: params.ConversationID}); err != nil {
+			return generated.Message{}, err
+		}
+	}
+	if params.ReplyID != "" {
+		if err := q.SetConversationReply(ctx, generated.SetConversationReplyParams{ConversationID: params.ConversationID, ReplyID: params.ReplyID}); err != nil {
 			return generated.Message{}, err
 		}
 	}

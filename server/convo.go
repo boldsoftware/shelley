@@ -1417,6 +1417,7 @@ func (cm *ConversationManager) queueMessageLocked(ctx context.Context, modelID s
 		UserData:          userData,
 		Inject:            midTurn,
 		ExternalMessageID: externalMessageIDFromContext(ctx),
+		ReplyID:           replyIDFromContext(ctx),
 	}
 	if _, err := s.db.AppendQueuedMessage(ctx, cm.conversationID, qm, takeSentDraft(ctx, cm.conversationID)); err != nil {
 		return fmt.Errorf("failed to append queued message: %w", err)

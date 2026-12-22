@@ -209,6 +209,23 @@ an `agent_done` for it, once it renders through the event's `sequence_id`
 (the conversation's latest at the turn end; the event can stream ahead of the
 turn's last messages).
 
+#### Reply addresses
+
+A message sent with `reply_id` (on `POST /api/conversations/new` or
+`POST /api/conversation/<id>/chat`) asks that its sender be told, in the
+user's place, when the conversation next waits on its user. `reply_id` is an
+ID exe.dev gave the sender: at most 64 ASCII letters and digits, or the
+request is a `400`. It becomes the conversation's reply address when the message is
+recorded, replacing any the conversation had; a message without one leaves
+the address alone.
+
+The next announced turn end spends the address: Shelley posts once to
+`https://notify.int.exe.xyz/reply/<reply_id>`, with the conversation's ID in
+`Shelley-Conversation-Id` and no body, in place of that turn end's pushes
+and at once, whether or not a client saw it or the post fails. The
+`notification_event` and the `end-of-turn` script are as ever. Later turn
+ends are pushed as usual.
+
 ### Single conversation
 
 - `GET /api/conversation/<id>` — full API message history (compressed) plus
