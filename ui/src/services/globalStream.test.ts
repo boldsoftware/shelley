@@ -120,8 +120,12 @@ function advance(ms: number): void {
 
 const fakeDocument = new FakeEventTarget() as FakeEventTarget & {
   visibilityState: string;
+  createElement: (tag: string) => object;
 };
 fakeDocument.visibilityState = "visible";
+// Vue's DOM runtime, which the service graph pulls in, makes a <template> as
+// soon as it loads. Nothing here renders, so an inert object is enough.
+fakeDocument.createElement = () => ({});
 let reloadCalls = 0;
 const fakeWindow = new FakeEventTarget() as FakeEventTarget & {
   setTimeout: typeof fakeSetTimeout;
