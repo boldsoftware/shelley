@@ -755,11 +755,11 @@ func TestGeminiFactoryUsesStreamingLimit(t *testing.T) {
 func TestGeminiUnconfigurableThinkingDefaults(t *testing.T) {
 	tests := []struct{ name, model, mapping, want string }{
 		{"unknown controls", "custom-unknown", "", ""},
-		{"known model without controls", "gemini-2.5-computer-use-preview-10-2025", "", ""},
+		{"known model without controls", "deep-research-preview-04-2026", "", ""},
 		{"explicit controls", "custom-unknown", `{"high":"future"}`, "future"},
 		{"explicit standard effort", "custom-unknown", `{"high":"high"}`, "high"},
-		{"known model explicit standard effort", "gemini-2.5-computer-use-preview-10-2025", `{"high":"high"}`, "high"},
-		{"known model explicit custom effort", "gemini-2.5-computer-use-preview-10-2025", `{"high":"future"}`, "future"},
+		{"known model explicit standard effort", "deep-research-preview-04-2026", `{"high":"high"}`, "high"},
+		{"known model explicit custom effort", "deep-research-preview-04-2026", `{"high":"future"}`, "future"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
