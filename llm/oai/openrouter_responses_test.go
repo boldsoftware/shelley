@@ -60,7 +60,7 @@ func openRouterResponsesService(t *testing.T, provider, model string, handle fun
 func TestOpenRouterResponsesProxyOutputBudget(t *testing.T) {
 	for _, model := range []string{"google/gemini-4-carbon", "google/gemini-4-hydrogen", "google/gemini-4-neon"} {
 		t.Run(model, func(t *testing.T) {
-			const budget = 131072
+			const budget = 50000 // below OpenRouter's limit for these models, above Google's for Carbon
 			const endpoint = "https://openrouter.int.exe.xyz/api/v1"
 			service := &ResponsesService{
 				APIKey: "test-key", Model: modelForTest(model), ModelURL: endpoint, MaxTokens: budget,

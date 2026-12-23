@@ -2960,7 +2960,7 @@ func TestSupportedReasoningLevels(t *testing.T) {
 		{Claude55Sonnet, "low,medium,high,xhigh,max"},
 		{Claude56Opus, "low,medium,high,xhigh,max"},
 		{Claude56Sonnet, "low,medium,high,xhigh,max"},
-		{Claude48Opus, "low,medium,high,xhigh,max"},
+		{Claude48Opus, "off,low,medium,high,xhigh,max"},
 		{ClaudeFable52, "low,medium,high,xhigh,max"},
 		{ClaudeFable51, "low,medium,high,xhigh,max"},
 	}
@@ -3003,7 +3003,8 @@ func TestFromLLMRequestThinkingLevels(t *testing.T) {
 		{name: "adaptive opus48 xhigh", model: Claude48Opus, svcLevel: llm.ThinkingLevelMedium, reqLevel: llm.ThinkingLevelXHigh, wantType: "adaptive", wantEffort: "xhigh"},
 		{name: "adaptive minimal maps to low", model: Claude48Opus, svcLevel: llm.ThinkingLevelMedium, reqLevel: llm.ThinkingLevelMinimal, wantType: "adaptive", wantEffort: "low"},
 		{name: "adaptive fable minimal maps to low", model: ClaudeFable5, svcLevel: llm.ThinkingLevelMinimal, wantType: "adaptive", wantEffort: "low"},
-		{name: "adaptive req off rounds to low", model: Claude47Opus, svcLevel: llm.ThinkingLevelMedium, reqLevel: llm.ThinkingLevelOff, wantType: "adaptive", wantEffort: "low"},
+		{name: "adaptive opus 4.7 off disables thinking", model: Claude47Opus, svcLevel: llm.ThinkingLevelMedium, reqLevel: llm.ThinkingLevelOff, wantType: "disabled"},
+		{name: "adaptive req off rounds to low", model: Claude55Opus, svcLevel: llm.ThinkingLevelMedium, reqLevel: llm.ThinkingLevelOff, wantType: "adaptive", wantEffort: "low"},
 		{name: "adaptive provider-qualified opus48", model: "us.anthropic.claude-opus-4-8-v1:0", svcLevel: llm.ThinkingLevelMedium, wantType: "adaptive", wantEffort: "medium"},
 		{name: "budget default medium", model: Claude45Sonnet, svcLevel: llm.ThinkingLevelMedium, wantType: "enabled", wantBudgetGreat: 8192},
 		{name: "budget req low", model: Claude45Sonnet, svcLevel: llm.ThinkingLevelMedium, reqLevel: llm.ThinkingLevelLow, wantType: "enabled", wantBudgetGreat: 2048},

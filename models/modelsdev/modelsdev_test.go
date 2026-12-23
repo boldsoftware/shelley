@@ -465,7 +465,7 @@ func TestLookupCost(t *testing.T) {
 		// copies it into the anthropic catalog. Same rates as Fable.
 		{"mythos 5.2 via team integration", "https://llm-cyber.team.exe.xyz/v1/messages", "claude-mythos-5-2", true, Cost{Input: 8, Output: 40, CacheRead: 0.2, CacheWrite: 10}},
 		{"mythos 5.1 via team integration", "https://llm-cyber.team.exe.xyz/v1/messages", "claude-mythos-5-1", true, Cost{Input: 10, Output: 50, CacheRead: 0.25, CacheWrite: 12.5}},
-		{"anthropic dated", "", "claude-sonnet-4-5-20250929", true, Cost{Input: 3, Output: 15, CacheRead: 0.3, CacheWrite: 3.75}},
+		{"anthropic dated", "", "claude-haiku-4-5-20251001", true, Cost{Input: 1, Output: 5, CacheRead: 0.1, CacheWrite: 1.25}},
 		// OpenAI snapshot names carry a date suffix that models.dev omits.
 		{"openai dated", "https://llm.int.exe.xyz/v1/responses", "gpt-5.5-2026-04-23", true, Cost{Input: 5, Output: 30, CacheRead: 0.5}},
 		{"openai undated", "", "gpt-5.3-codex", true, Cost{Input: 1.75, Output: 14, CacheRead: 0.175}},
@@ -609,9 +609,9 @@ func TestLookupOutputLimit(t *testing.T) {
 		{"Gemini 4 Hydrogen", "https://generativelanguage.googleapis.com/v1beta", "gemini-4-hydrogen", 65536, true},
 		{"Gemini Helium", "https://generativelanguage.googleapis.com/v1beta", "gemini-helium", 65536, true},
 		{"Gemini 4 Neon", "https://generativelanguage.googleapis.com/v1beta", "gemini-4-neon", 65536, true},
-		{"OpenRouter Carbon proxy", "https://openrouter.int.exe.xyz/api/v1", "google/gemini-4-carbon", 943718, true},
-		{"OpenRouter Hydrogen proxy", "https://openrouter.int.exe.xyz/api/v1", "google/gemini-4-hydrogen", 943718, true},
-		{"OpenRouter Neon proxy", "https://openrouter.int.exe.xyz/api/v1", "google/gemini-4-neon", 943718, true},
+		{"OpenRouter Carbon proxy", "https://openrouter.int.exe.xyz/api/v1", "google/gemini-4-carbon", 65536, true},
+		{"OpenRouter Hydrogen proxy", "https://openrouter.int.exe.xyz/api/v1", "google/gemini-4-hydrogen", 65536, true},
+		{"OpenRouter Neon proxy", "https://openrouter.int.exe.xyz/api/v1", "google/gemini-4-neon", 65536, true},
 		{"Fireworks endpoint", "https://api.fireworks.ai/inference/v1", "accounts/fireworks/models/ember-1", 131072, true},
 
 		{"gateway falls back by model name", "https://llm.int.exe.xyz/v1", "gpt-5.4", 128000, true},

@@ -125,9 +125,9 @@ func TestProviderModelAdmission(t *testing.T) {
 		endpoint, model string
 		want            bool
 	}{
-		{"https://api.groq.com/openai/v1", "llama-3.1-8b-instant", true},
-		{"https://api.mistral.ai/v1", "pixtral-12b", true},
-		{"https://api.together.ai/v1", "essentialai/Rnj-1-Instruct", true},
+		{"https://api.groq.com/openai/v1", "openai/gpt-oss-120b", true},
+		{"https://api.mistral.ai/v1", "mistral-large-latest", true},
+		{"https://api.together.ai/v1", "moonshotai/Kimi-K3", true},
 		{"https://gemini.int.exe.xyz/v1beta", "gemini-3-flash-preview", true},
 		{"https://generativelanguage.googleapis.com/v1beta", "gemini-4-carbon", true},
 		{"https://generativelanguage.googleapis.com/v1beta", "gemini-4-hydrogen", true},
@@ -327,7 +327,7 @@ func TestSavedProviderReasoningDoesNotOverrideInternalRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ protocol, endpoint, model string }{
-		{"anthropic", "https://api.anthropic.com/v1", "claude-opus-4-8"},
+		{"anthropic", "https://api.anthropic.com/v1", "claude-opus-5-5"},
 		// Sonnet 5.5 advertises effort levels with no toggle, so "off" is absent
 		// from its advertised set -- which is what this test needs to prove an
 		// internal off request still reaches the adapter. (Haiku 5.5 used to serve

@@ -37,7 +37,7 @@ func TestResolveReasoningReplay(t *testing.T) {
 		},
 		{
 			name: "auto unsupported models.dev field", endpoint: "https://openrouter.ai/api/v1",
-			model: "xiaomi/mimo-v2.5", want: ReasoningReplayNone,
+			model: "moonshotai/kimi-k2.6", want: ReasoningReplayNone,
 		},
 		{
 			name: "auto without metadata", endpoint: "https://llm.int.exe.xyz/v1",
