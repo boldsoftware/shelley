@@ -128,8 +128,8 @@ func TestSubagentUsageHandler(t *testing.T) {
 	// A different model remains a separate priced row.
 	addUsage(grandchild.ConversationID, "gpt-5.5-2026-04-23", gptURL, 1_000_000, 0, 0, 1_000_000)
 	// The same model at different provider URLs uses each provider's pricing.
-	addUsage(child.ConversationID, "qwen/qwen3.5-397b-a17b", "https://api.tokengo.com/v1", 1_000_000, 0, 0, 1_000_000)
-	addOtherUsage(grandchild.ConversationID, "qwen/qwen3.5-397b-a17b", "https://nano-gpt.com/api/v1", 1_000_000, 0, 0, 1_000_000)
+	addUsage(child.ConversationID, "deepseek-v4-flash", "https://api.deepseek.com", 1_000_000, 0, 0, 1_000_000)
+	addOtherUsage(grandchild.ConversationID, "deepseek-v4-flash", "https://opencode.ai/inference/openai/v1", 1_000_000, 0, 0, 1_000_000)
 	// An unpriced model is counted but adds no cost.
 	addUsage(child.ConversationID, "mystery-model", "https://a.example/v1", 100, 200, 300, 400)
 
@@ -172,9 +172,9 @@ func TestSubagentUsageHandler(t *testing.T) {
 	}
 	// gpt-5.5 sent a 1M-token prompt, past its 272k context tier, so it bills at
 	// the tier rate (input 10, output 45) = $55 rather than the $35 base. Total:
-	// opus 73.5 + gpt 55 + qwen 3.05 + qwen 3.45 = 135.
-	if math.Abs(res.EstimatedUSD-135) > 1e-9 {
-		t.Errorf("estimated_usd = %v, want 135", res.EstimatedUSD)
+	// opus 73.5 + deepseek 0.75 + deepseek 0.42 + gpt 55 = 129.67.
+	if math.Abs(res.EstimatedUSD-129.67) > 1e-9 {
+		t.Errorf("estimated_usd = %v, want 129.67", res.EstimatedUSD)
 	}
 	if res.UnpricedCalls != 1 {
 		t.Errorf("unpriced_calls = %d, want 1", res.UnpricedCalls)
@@ -193,34 +193,33 @@ func TestSubagentUsageHandler(t *testing.T) {
 		math.Abs(opus.EstimatedUSD-73.5) > 1e-9 || opus.Cost == nil {
 		t.Errorf("per_model[0] = %+v, want merged priced opus usage", opus)
 	}
+	deepseek, opencode := res.PerModel[1], res.PerModel[2]
+	if deepseek.Model != "deepseek-v4-flash" || deepseek.URL != "https://api.deepseek.com" ||
+		deepseek.LLMCalls != 1 || deepseek.Cost == nil || deepseek.Cost.Input != 0.15 ||
+		deepseek.Cost.Output != 0.6 || math.Abs(deepseek.EstimatedUSD-0.75) > 1e-9 {
+		t.Errorf("per_model[1] = %+v, want DeepSeek pricing", deepseek)
+	}
+	if opencode.Model != "deepseek-v4-flash" || opencode.URL != "https://opencode.ai/inference/openai/v1" ||
+		opencode.LLMCalls != 1 || opencode.Cost == nil || opencode.Cost.Input != 0.14 ||
+		opencode.Cost.Output != 0.28 || math.Abs(opencode.EstimatedUSD-0.42) > 1e-9 {
+		t.Errorf("per_model[2] = %+v, want OpenCode pricing", opencode)
+	}
 	// The prompt (1M input) crossed gpt-5.5's 272k context tier, so this row
 	// carries the tier's effective rates and its cost reflects them.
-	gpt := res.PerModel[1]
+	gpt := res.PerModel[3]
 	if gpt.Model != "gpt-5.5-2026-04-23" || gpt.URL != gptURL || gpt.LLMCalls != 1 ||
 		gpt.InputTokens != 1_000_000 || gpt.OutputTokens != 1_000_000 ||
 		math.Abs(gpt.EstimatedUSD-55) > 1e-9 || gpt.Cost == nil ||
 		gpt.Cost.Input != 10 || gpt.Cost.Output != 45 {
-		t.Errorf("per_model[1] = %+v, want tiered gpt usage", gpt)
+		t.Errorf("per_model[3] = %+v, want tiered gpt usage", gpt)
 	}
-	mystery := res.PerModel[2]
+	mystery := res.PerModel[4]
 	if mystery.Model != "mystery-model" || mystery.URL != "https://a.example/v1" ||
 		mystery.LLMCalls != 1 || mystery.InputTokens != 100 || mystery.CacheCreationInputTokens != 200 ||
 		mystery.CacheReadInputTokens != 300 || mystery.OutputTokens != 400 ||
 		mystery.EstimatedUSD != 0 || mystery.Cost != nil {
-		t.Errorf("per_model[2] = %+v, want unpriced usage", mystery)
+		t.Errorf("per_model[4] = %+v, want unpriced usage", mystery)
 	}
-	qwenTokengo, qwenNano := res.PerModel[3], res.PerModel[4]
-	if qwenTokengo.Model != "qwen/qwen3.5-397b-a17b" || qwenTokengo.URL != "https://api.tokengo.com/v1" ||
-		qwenTokengo.LLMCalls != 1 || qwenTokengo.Cost == nil || qwenTokengo.Cost.Input != 0.4 ||
-		qwenTokengo.Cost.Output != 2.65 || math.Abs(qwenTokengo.EstimatedUSD-3.05) > 1e-9 {
-		t.Errorf("per_model[3] = %+v, want Tokengo pricing", qwenTokengo)
-	}
-	if qwenNano.Model != "qwen/qwen3.5-397b-a17b" || qwenNano.URL != "https://nano-gpt.com/api/v1" ||
-		qwenNano.LLMCalls != 1 || qwenNano.Cost == nil || qwenNano.Cost.Input != 0.45 ||
-		qwenNano.Cost.Output != 3 || math.Abs(qwenNano.EstimatedUSD-3.45) > 1e-9 {
-		t.Errorf("per_model[4] = %+v, want Nano-GPT pricing", qwenNano)
-	}
-
 	var rowCalls int64
 	var rowEstimatedUSD float64
 	for _, row := range res.PerModel {

@@ -1,0 +1,26 @@
+{
+ "anthropic": {
+  "models": {
+   "claude-mythos-5-1": {
+    "cost": {"input":10,"output":50,"cache_read":0.25,"cache_write":12.5},
+    "limit": {"context":1000000,"output":128000},
+    "modalities": {"input":["text","image","pdf"],"output":["text"]},
+    "name": "Claude Mythos 5.1",
+    "reasoning": true,
+    "reasoning_options": [{"type":"effort","values":["low","medium","high","xhigh","max"]}],
+    "release_date": "2026-09-01",
+    "tool_call": true
+   },
+   "claude-mythos-5-2": {
+    "cost": {"input":8,"output":40,"cache_read":0.2,"cache_write":10},
+    "limit": {"context":1000000,"output":128000},
+    "modalities": {"input":["text","image","pdf"],"output":["text"]},
+    "name": "Claude Mythos 5.2",
+    "reasoning": true,
+    "reasoning_options": [{"type":"effort","values":["low","medium","high","xhigh","max"]}],
+    "release_date": "2026-11-09",
+    "tool_call": true
+   }
+  }
+ }
+}

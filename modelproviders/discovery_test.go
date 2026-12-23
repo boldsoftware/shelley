@@ -44,9 +44,9 @@ func TestGeminiDiscoveryAuthPaginationAndFiltering(t *testing.T) {
 		}
 	}))
 	defer upstream.Close()
-	manager := New(nil, nil, upstream.Client())
+	manager := New(nil, nil, redirectTo(t, upstream))
 	got, err := manager.discover(t.Context(), db.ModelProvider{
-		ProviderType: "gemini", Endpoint: upstream.URL + "/v1beta", APIKey: "secret",
+		ProviderType: "gemini", Endpoint: "https://generativelanguage.googleapis.com/v1beta", APIKey: "secret",
 	})
 	want := []db.ProviderModel{{ID: "gemini-3.8-flash", Name: "Gemini Flash"}, {ID: "gemini-3.1-pro-preview", Name: "Gemini Pro"}}
 	if err != nil || pages != 2 || !reflect.DeepEqual(got, want) {

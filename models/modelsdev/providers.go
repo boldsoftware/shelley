@@ -17,16 +17,26 @@ var savedProviderHosts = map[string]string{
 	"api.together.ai": "togetherai",
 }
 
-func LookupProviderModel(endpoint, id string) (ProviderModel, bool) {
+// endpointProviders returns the snapshot's providers for endpoint's host.
+func endpointProviders(endpoint string) []providerEntry {
 	data := load()
 	host := hostOf(endpoint)
-	providers := hostIndex[host]
-	if catalog, ok := savedProviderHosts[host]; ok {
-		providers = []providerEntry{data[catalog]}
+	if p, ok := data[savedProviderHosts[host]]; ok {
+		return []providerEntry{p}
 	}
+	return hostIndex[host]
+}
+
+// HasEndpoint reports whether the snapshot covers endpoint's host, so that a
+// model it lacks there is really unlisted.
+func HasEndpoint(endpoint string) bool {
+	return len(endpointProviders(endpoint)) > 0
+}
+
+func LookupProviderModel(endpoint, id string) (ProviderModel, bool) {
 	var best providerEntry
 	score := -1
-	for _, p := range providers {
+	for _, p := range endpointProviders(endpoint) {
 		n := commonPrefixLen(pathSegments(p.API), pathSegments(endpoint))
 		if n > score || n == score && providerStableKey(p) < providerStableKey(best) {
 			best, score = p, n

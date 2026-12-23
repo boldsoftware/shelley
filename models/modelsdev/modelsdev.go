@@ -1,14 +1,20 @@
-// Package modelsdev consults a snapshot of https://models.dev/api.json to
-// answer capability questions (currently: does a given model accept image
-// inputs?).
+// Package modelsdev answers questions about models (capabilities, limits,
+// pricing) from a snapshot of https://models.dev/api.json.
 //
-// The snapshot is embedded at build time. Updating it is a manual exercise
-// of replacing api.json in this directory.
+// The snapshot, api.json, is embedded at build time. It holds only some
+// providers (see snapshotProviders) and only the fields this package reads,
+// one field per line. Do not edit it by hand; refresh it:
+//
+//	go test ./models/modelsdev -run TestSnapshot -update
+//
+// Models that models.dev lacks go in extra.json, in the same shape, under a
+// provider that api.json has.
 package modelsdev
 
 import (
 	_ "embed"
 	"encoding/json"
+	"maps"
 	"net/url"
 	"regexp"
 	"sort"
@@ -20,6 +26,9 @@ import (
 
 //go:embed api.json
 var apiJSON []byte
+
+//go:embed extra.json
+var extraJSON []byte
 
 type modelEntry struct {
 	Name             string              `json:"name"`
@@ -206,6 +215,13 @@ func load() map[string]providerEntry {
 			// Embedded data is shipped with the binary; failing to parse it
 			// is a programmer error.
 			panic("modelsdev: failed to parse embedded api.json: " + err.Error())
+		}
+		var extra map[string]providerEntry
+		if err := json.Unmarshal(extraJSON, &extra); err != nil {
+			panic("modelsdev: failed to parse embedded extra.json: " + err.Error())
+		}
+		for id, p := range extra {
+			maps.Copy(parsed[id].Models, p.Models)
 		}
 		hostIndex = make(map[string][]providerEntry)
 		for id, p := range parsed {

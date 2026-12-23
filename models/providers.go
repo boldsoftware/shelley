@@ -13,6 +13,9 @@ import (
 	"shelley.exe.dev/models/modelsdev"
 )
 
+// ProviderModelEligible reports whether to offer a model that a saved provider
+// lists. Where the models.dev snapshot covers the provider, it must be a known
+// chat model; elsewhere nothing says what it is, so it is offered.
 func ProviderModelEligible(endpoint, upstreamID string) bool {
 	if known, ok := modelsdev.LookupProviderModel(endpoint, upstreamID); ok {
 		return known.Chat
@@ -22,7 +25,7 @@ func ProviderModelEligible(endpoint, upstreamID string) bool {
 			return true
 		}
 	}
-	return false
+	return !modelsdev.HasEndpoint(endpoint)
 }
 
 func ProviderRouteID(providerID, upstreamID string) string {

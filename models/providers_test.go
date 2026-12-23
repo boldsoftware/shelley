@@ -136,7 +136,9 @@ func TestProviderModelAdmission(t *testing.T) {
 		{"https://gemini.int.exe.xyz/v1beta", "gemini-4-hydrogen", true},
 		{"https://gemini.int.exe.xyz/v1beta", "gemini-4-neon", true},
 		{"https://gateway.example/v1", "claude-sonnet-5-5", true},
-		{"https://gateway.example/v1", "unrecognized-embedding", false},
+		{"https://gateway.example/v1", "unrecognized", true},
+		{"https://api.openai.com/v1", "unrecognized", false},
+		{"https://api.groq.com/openai/v1", "unrecognized", false},
 	} {
 		if got := ProviderModelEligible(tc.endpoint, tc.model); got != tc.want {
 			t.Errorf("%s %s: got %t", tc.endpoint, tc.model, got)

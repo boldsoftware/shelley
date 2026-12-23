@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +26,25 @@ func testManager(t *testing.T, httpc *http.Client) (*Manager, *db.DB) {
 	return New(database, registry, httpc), database
 }
 
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// redirectTo returns a client that sends every request to upstream, so tests
+// can use endpoints that the models.dev snapshot covers.
+func redirectTo(t *testing.T, upstream *httptest.Server) *http.Client {
+	t.Helper()
+	target, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		r = r.Clone(r.Context())
+		r.URL.Scheme, r.URL.Host = target.Scheme, target.Host
+		return upstream.Client().Transport.RoundTrip(r)
+	})}
+}
+
 func TestProviderLifecycleKeepsLastSuccessfulSnapshot(t *testing.T) {
 	failing := false
 	listing := `{"data":[{"id":"gpt-6.1-sol","name":"Sol","ignored":{"capabilities":"raw"}},{"id":"embedding-unknown"}]}`
@@ -39,13 +59,13 @@ func TestProviderLifecycleKeepsLastSuccessfulSnapshot(t *testing.T) {
 		fmt.Fprint(w, listing)
 	}))
 	defer upstream.Close()
-	m, database := testManager(t, upstream.Client())
-	input := Input{ProviderType: "openai-responses", Endpoint: upstream.URL + "/v1/", APIKey: "secret", DisplayName: "Work"}
+	m, database := testManager(t, redirectTo(t, upstream))
+	input := Input{ProviderType: "openai-responses", Endpoint: "https://api.openai.com/v1/", APIKey: "secret", DisplayName: "Work"}
 	created, err := m.Create(t.Context(), input)
 	if err != nil || created.ProviderID == "" || created.HasAPIKey == false || created.ModelCount != 1 {
 		t.Fatalf("create: %+v, %v", created, err)
 	}
-	input.Endpoint = upstream.URL + "/v1"
+	input.Endpoint = "https://api.openai.com/v1"
 	if _, err := m.Create(t.Context(), input); !errors.Is(err, ErrDuplicate) {
 		t.Fatalf("duplicate: %v", err)
 	}
@@ -137,8 +157,8 @@ func TestProviderCheckDoesNotSave(t *testing.T) {
 		fmt.Fprint(w, `{"data":[{"id":"gpt-6.1-sol","name":"Sol"},{"id":"embedding-unknown"}]}`)
 	}))
 	defer upstream.Close()
-	m, database := testManager(t, upstream.Client())
-	input := Input{ProviderType: "openai", Endpoint: upstream.URL + "/v1", APIKey: "secret", DisplayName: "Work"}
+	m, database := testManager(t, redirectTo(t, upstream))
+	input := Input{ProviderType: "openai", Endpoint: "https://api.openai.com/v1", APIKey: "secret", DisplayName: "Work"}
 	found, err := m.Check(t.Context(), "", input)
 	if err != nil || len(found) != 1 || found[0].ID != "gpt-6.1-sol" {
 		t.Fatalf("check: %+v, %v", found, err)
