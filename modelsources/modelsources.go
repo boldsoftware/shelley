@@ -463,7 +463,7 @@ func newIntegrationService(catalog []models.Model, model IntegrationModel, baseU
 	// support; only a first-party Anthropic backend gets thinking binding.
 	return apiType, models.NewService(models.ServiceConfig{
 		APIType: apiType, URL: models.APIEndpoint(apiType, baseURL), APIKey: "implicit", HTTPC: httpc,
-		Model: modelName, SupportsImages: model.supportsImages(),
+		Model: modelName, SupportsImages: model.supportsImages(baseURL, apiType),
 		ProviderName: model.Provider, ThinkingBinding: model.Provider == "anthropic",
 	}), true
 }
@@ -511,10 +511,13 @@ func integrationUpstreamAPIType(model IntegrationModel) (models.APIType, bool) {
 }
 
 // integrationAPIType picks the endpoint's explicit upstream protocol first.
-// Without one, retain the established preference for OpenAI protocols.
+// Fireworks exposes reasoning_content through Chat Completions.
 func integrationAPIType(model IntegrationModel) (models.APIType, bool) {
 	if apiType, ok := integrationUpstreamAPIType(model); ok {
 		return apiType, true
+	}
+	if model.provider() == models.ProviderFireworks && integrationAdvertisesAPI(model, models.APITypeOpenAIChat) {
+		return models.APITypeOpenAIChat, true
 	}
 	if slices.Contains(model.APIs, "openai_responses") {
 		return models.APITypeOpenAIResponses, true
@@ -548,8 +551,9 @@ type IntegrationModel struct {
 	NativeID     string                       `json:"native_id,omitempty"`
 	APIs         []string                     `json:"apis,omitempty"`
 	Architecture IntegrationModelArchitecture `json:"architecture,omitempty"`
-	ExeDev       IntegrationModelExeDev       `json:"exe_dev"`
-	Upstream     *IntegrationModelUpstream    `json:"upstream,omitempty"`
+
+	ExeDev   IntegrationModelExeDev    `json:"exe_dev"`
+	Upstream *IntegrationModelUpstream `json:"upstream,omitempty"`
 }
 
 type IntegrationModelExeDev struct {
@@ -614,8 +618,21 @@ func (m IntegrationModel) apiModelName() string {
 	return m.ID
 }
 
-func (m IntegrationModel) supportsImages() bool {
-	return slices.Contains(m.Architecture.InputModalities, "image")
+func (m IntegrationModel) supportsImages(baseURL string, apiType models.APIType) bool {
+	if slices.Contains(m.Architecture.InputModalities, "image") {
+		return true
+	}
+	// The integration can report text only for Fireworks vision models.
+	if baseURL != "https://llm.int.exe.xyz" || apiType != models.APITypeOpenAIChat ||
+		m.provider() != models.ProviderFireworks || m.NativeID == "" {
+		return false
+	}
+	// Verified image input on this route despite both catalogs listing text only.
+	if m.NativeID == "accounts/fireworks/models/qwen3p8-2p4t-a95b" {
+		return true
+	}
+	model, ok := modelsdev.LookupProviderModel(models.DefaultFireworksBaseURL, m.NativeID)
+	return ok && model.Images
 }
 
 // LLMIntegrationConfig describes one exe.dev "llm" integration that
@@ -781,6 +798,7 @@ func loadLLMIntegration(ctx context.Context, httpc *http.Client, logger *slog.Lo
 		logger.Warn("LLM integration discovery: models.json fetch failed; skipping", "name", integ.Name, "host", host)
 		return nil, false, status
 	}
+
 	models := integrationModelsFromCatalog(catalog)
 	transcriptionModels := transcriptionModelsFromCatalog(catalog)
 	if len(models) == 0 && len(transcriptionModels) == 0 {

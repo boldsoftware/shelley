@@ -441,9 +441,7 @@ func TestLLMIntegrationUnknownModelUsesDynamicCapabilities(t *testing.T) {
 	}
 }
 
-func TestLLMIntegrationPrefersOpenAIAPIOverAnthropic(t *testing.T) {
-	// Fireworks models advertise both OpenAI and Anthropic APIs; prefer the
-	// more common OpenAI protocol over anthropic_messages.
+func TestLLMIntegrationPrefersFireworksChat(t *testing.T) {
 	integ := &LLMIntegrationConfig{
 		Name: "llm", Host: "llm.int.exe.xyz", URL: "https://llm.int.exe.xyz",
 		Models: []IntegrationModel{
@@ -456,17 +454,13 @@ func TestLLMIntegrationPrefersOpenAIAPIOverAnthropic(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("built models = %+v, want two", got)
 	}
-	if got[0].APIType != models.APITypeOpenAIResponses {
-		t.Errorf("APIType = %q, want %q", got[0].APIType, models.APITypeOpenAIResponses)
-	}
-	if _, ok := got[0].Service.(*oai.ResponsesService); !ok {
-		t.Fatalf("service = %T, want *oai.ResponsesService", got[0].Service)
-	}
-	if got[1].APIType != models.APITypeOpenAIChat {
-		t.Errorf("APIType = %q, want %q", got[1].APIType, models.APITypeOpenAIChat)
-	}
-	if _, ok := got[1].Service.(*oai.Service); !ok {
-		t.Fatalf("service = %T, want *oai.Service", got[1].Service)
+	for _, model := range got {
+		if model.APIType != models.APITypeOpenAIChat {
+			t.Errorf("%s APIType = %q, want %q", model.ID, model.APIType, models.APITypeOpenAIChat)
+		}
+		if _, ok := model.Service.(*oai.Service); !ok {
+			t.Fatalf("%s service = %T, want *oai.Service", model.ID, model.Service)
+		}
 	}
 }
 

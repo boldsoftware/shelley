@@ -721,7 +721,7 @@ func (s *ResponsesService) Provider() string { return s.ProviderName }
 // neither is set, no reasoning field is emitted and the provider applies its
 // own default (which Shelley cannot name), so it returns "".
 func (s *ResponsesService) DefaultReasoningLevel() string {
-	return defaultReasoningLevel(s.DisableReasoning, s.ReasoningOverride, s.ThinkingLevel, s.ReasoningEffort)
+	return defaultReasoningLevel(s.DisableReasoning, s.ReasoningOverride, s.ThinkingLevel, s.ReasoningEffort, s.SupportedReasoningLevels())
 }
 
 func (s *ResponsesService) SupportsServerSideWebSearch() bool { return true }

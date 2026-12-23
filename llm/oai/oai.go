@@ -1134,7 +1134,7 @@ func (s *Service) PatchProfile() string {
 // emitted and the provider applies its own default (often not "off" for
 // reasoning models), which Shelley cannot name — so it returns "".
 func (s *Service) DefaultReasoningLevel() string {
-	return defaultReasoningLevel(s.DisableReasoning, s.ReasoningOverride, s.ThinkingLevel, s.ReasoningEffort)
+	return defaultReasoningLevel(s.DisableReasoning, s.ReasoningOverride, s.ThinkingLevel, s.ReasoningEffort, s.SupportedReasoningLevels())
 }
 
 // SupportsImages reports whether this model accepts image inputs. Defaults
@@ -1157,7 +1157,7 @@ const maxImageBytes = 20 * 1024 * 1024
 // defaultReasoningLevel implements DefaultReasoningLevel for both OpenAI
 // services. Endpoint overrides report "none" by its canonical API/UI name,
 // "off"; provider-verbatim efforts are otherwise returned untouched.
-func defaultReasoningLevel(disabled bool, override *modelsdev.ReasoningCapabilities, level llm.ThinkingLevel, effort string) string {
+func defaultReasoningLevel(disabled bool, override *modelsdev.ReasoningCapabilities, level llm.ThinkingLevel, effort string, levels []llm.ThinkingLevel) string {
 	if disabled {
 		return ""
 	}
@@ -1171,7 +1171,7 @@ func defaultReasoningLevel(disabled bool, override *modelsdev.ReasoningCapabilit
 		return effort
 	}
 	if level != llm.ThinkingLevelDefault && level != llm.ThinkingLevelOff {
-		return level.Name()
+		return llm.ClampThinkingLevel(level, levels).Name()
 	}
 	return ""
 }
