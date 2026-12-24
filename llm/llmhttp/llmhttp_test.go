@@ -159,6 +159,27 @@ func TestTransportProviderCacheAffinityHeaders(t *testing.T) {
 			}
 		})
 	}
+	t.Run("chat preserves explicit headers", func(t *testing.T) {
+		ctx := WithOpenAIChatProtocol(WithProvider(t.Context(), "fireworks"))
+		ctx = WithConversationID(ctx, "conversation")
+		ctx = WithPromptCacheKey(ctx, "shared-prefix")
+		req, err := http.NewRequestWithContext(ctx, "POST", server.URL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("X-Session-Id", "caller-session")
+		req.Header.Set("X-Session-Affinity", "caller-affinity")
+		resp, err := NewClient(nil).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		for name, want := range map[string]string{"X-Session-Id": "caller-session", "X-Session-Affinity": "caller-affinity"} {
+			if got := receivedHeaders.Values(name); len(got) != 1 || got[0] != want {
+				t.Errorf("%s = %q, want only %q", name, got, want)
+			}
+		}
+	})
 }
 
 // flushWrite writes s to w and flushes it so the client can read it before the

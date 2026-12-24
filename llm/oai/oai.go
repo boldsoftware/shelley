@@ -1233,7 +1233,7 @@ func (s *Service) SupportedReasoningLevels() []llm.ThinkingLevel {
 
 // Do sends a chat completion request, streaming it when ir.OnStream is set.
 func (s *Service) Do(ctx context.Context, ir *llm.Request) (*llm.Response, error) {
-	ctx = llmhttp.WithOpenAIProtocol(ctx)
+	ctx = llmhttp.WithOpenAIChatProtocol(ctx)
 	var err error
 	ir, err = llm.PrepareRequestCitations(ctx, ir, "openai-chat", adaptCitation)
 	if err != nil {

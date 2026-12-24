@@ -126,15 +126,27 @@ func ProviderFromContext(ctx context.Context) string {
 	return ""
 }
 
+type openAIProtocol int
+
+const (
+	openAICompatible openAIProtocol = iota
+	openAIChat
+)
+
 // WithOpenAIProtocol marks requests made by an OpenAI-compatible adapter.
 func WithOpenAIProtocol(ctx context.Context) context.Context {
-	return context.WithValue(ctx, openAIProtocolKey, true)
+	return context.WithValue(ctx, openAIProtocolKey, openAICompatible)
+}
+
+// WithOpenAIChatProtocol marks Chat Completions, including streaming requests.
+func WithOpenAIChatProtocol(ctx context.Context) context.Context {
+	return context.WithValue(ctx, openAIProtocolKey, openAIChat)
 }
 
 // IsOpenAIProtocol reports whether an OpenAI-compatible adapter marked the context.
 func IsOpenAIProtocol(ctx context.Context) bool {
-	v, _ := ctx.Value(openAIProtocolKey).(bool)
-	return v
+	_, ok := ctx.Value(openAIProtocolKey).(openAIProtocol)
+	return ok
 }
 
 const idleTimeoutMessage = "llm stream idle timeout: no data received within idle window"
@@ -214,23 +226,26 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		trace.Set("shelley_request_id", requestID)
 	}
 
-	// Add conversation ID header if present.
+	chat := req.Context().Value(openAIProtocolKey) == openAIChat
 	if conversationID := ConversationIDFromContext(req.Context()); conversationID != "" {
 		req.Header.Set("Shelley-Conversation-Id", conversationID)
+		// Workers can share a cache key without sharing a conversation.
+		if chat && req.Header.Get("X-Session-Id") == "" {
+			req.Header.Set("X-Session-Id", conversationID)
+		}
 	}
 
-	// Add provider-specific prompt-cache affinity when either an explicit key
-	// or the conversation fallback is present.
 	if cacheKey := PromptCacheKeyFromContext(req.Context()); cacheKey != "" {
-		switch ProviderFromContext(req.Context()) {
-		case "fireworks":
-			req.Header.Set("x-session-affinity", cacheKey)
-		default:
-			// Codex and some OpenAI-compatible gateways need the header
-			// even when the body carries prompt_cache_key.
-			if IsOpenAIProtocol(req.Context()) {
-				req.Header.Set("session-id", cacheKey)
-			}
+		fireworks := ProviderFromContext(req.Context()) == "fireworks"
+		sendAffinity := fireworks
+		if chat {
+			sendAffinity = req.Header.Get("X-Session-Affinity") == ""
+		}
+		if sendAffinity {
+			req.Header.Set("X-Session-Affinity", cacheKey)
+		}
+		if !fireworks && IsOpenAIProtocol(req.Context()) {
+			req.Header.Set("session-id", cacheKey)
 		}
 	}
 

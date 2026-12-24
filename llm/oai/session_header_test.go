@@ -1,6 +1,7 @@
 package oai
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -18,6 +19,7 @@ func TestOpenAIAdapterSessionHeaders(t *testing.T) {
 		}{
 			{"custom-provider", "zen-go", "conversation-123", "", "conversation-123", ""},
 			{"cache-override", "zen-go", "conversation-123", "shared-prefix", "shared-prefix", ""},
+			{"cache-only", "zen-go", "", "shared-prefix", "shared-prefix", ""},
 			{"openai", "openai", "conversation-123", "", "conversation-123", ""},
 			{"unnamed", "", "conversation-123", "", "conversation-123", ""},
 			{"no-key", "zen-go", "", "", "", ""},
@@ -87,9 +89,14 @@ data: [DONE]
 				if len(headers) != 2 {
 					t.Fatalf("requests = %d, want 2", len(headers))
 				}
+				affinity, conversation := tc.affinity, ""
+				if adapter == "chat" || adapter == "chat-stream" {
+					affinity = cmp.Or(tc.cacheKey, tc.conversation)
+					conversation = tc.conversation
+				}
 				for i, h := range headers {
 					for name, want := range map[string]string{
-						"session-id": tc.sessionID, "x-session-affinity": tc.affinity,
+						"session-id": tc.sessionID, "x-session-affinity": affinity, "x-session-id": conversation,
 						"Shelley-Conversation-Id": tc.conversation,
 					} {
 						if got := h.Get(name); got != want {
