@@ -57,7 +57,7 @@ After a successful build, install it and restart (step 2) unless the user asked 
    Under systemd (`running_under_systemd: true` in the version check), Shelley then restarts into the new binary by itself once no conversation or action is working and the user has left the UI alone for 10 seconds; in-flight conversations continue afterwards. So finish your turn with a short reply; don't restart yourself. Only when the user asks to restart right away, make this the final tool action of the turn:
 
    ```
-   curl -fsS -X POST -H 'X-Shelley-Request: 1' "$SHELLEY_URL/exit?resume=true"
+   curl -fsS -X POST --unix-socket "$SHELLEY_SOCKET" "http://localhost/exit?resume=true"
    ```
 
    Shelley will continue this conversation after that restart, so do not send a final reply first and do not separately run `systemctl restart shelley`.
