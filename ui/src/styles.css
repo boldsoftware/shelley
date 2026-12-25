@@ -351,7 +351,9 @@ body {
   color: var(--success-text);
 }
 
-.text-blue {
+.text-blue,
+.toc-popover-list button.toc-entry[aria-current="location"] .toc-entry-icon,
+.toc-popover-list button.toc-entry[aria-current="location"] .toc-entry-icon svg {
   color: var(--blue-text);
 }
 
@@ -6428,10 +6430,6 @@ svg {
 }
 .toc-popover-list button.toc-entry[aria-current="location"] .toc-entry-label {
   font-weight: 550;
-}
-.toc-popover-list button.toc-entry[aria-current="location"] .toc-entry-icon,
-.toc-popover-list button.toc-entry[aria-current="location"] .toc-entry-icon svg {
-  color: var(--blue-text);
 }
 .toc-entry-thumbnail-wrap {
   position: relative;
