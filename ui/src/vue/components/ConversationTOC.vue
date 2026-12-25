@@ -102,7 +102,13 @@
     >
       <span aria-hidden="true">↑</span> Top of conversation
     </button>
-    <div ref="listRef" class="toc-popover-list">
+    <div
+      ref="listRef"
+      class="toc-popover-list"
+      :class="{ 'toc-suppress-hover': suppressHover }"
+      @scroll="suppressHover = true"
+      @pointermove="suppressHover = false"
+    >
       <p v-if="!phraseMode && chaptersError" role="alert">{{ chaptersError }}</p>
       <p v-if="!phraseMode && outlineError" role="alert">{{ outlineError }}</p>
       <p v-else-if="!phraseMode && outlineBefore != null && !outline" class="toc-entry">
@@ -124,6 +130,7 @@
       <button
         v-for="entry in phraseMode ? [] : entries"
         :key="entry.id"
+        :aria-current="activeId === entry.id ? 'location' : undefined"
         :class="`toc-entry toc-entry-${entry.kind}${entry.category ? ' toc-category-' + entry.category : ''}${activeId === entry.id ? ' toc-entry-active' : ''}`"
         @click="handleGoto(entry)"
       >
@@ -400,6 +407,7 @@ useRightTocSwipe(
 );
 watch(() => props.conversationId, () => popoverRef.value?.hide());
 const listRef = ref<HTMLElement | null>(null);
+const suppressHover = ref(false);
 const renderedThumbnails = ref<Map<string, TOCThumbnail[]>>(new Map());
 const chapters = ref<{ title: string; message_id: string }[]>([]);
 const chaptersError = ref("");
@@ -901,7 +909,7 @@ const activeEntryByMessageId = computed(() => {
 
   const result = new Map<string, string>();
   let active = "top";
-  for (const message of props.messages) {
+  for (const message of outlineMessages.value) {
     const sourceEntries = entriesBySourceMessageId.get(message.message_id) || [];
     const messageEntry = sourceEntries.find((entry) => entry.messageId === message.message_id);
     if (messageEntry) active = messageEntry.id;
@@ -922,19 +930,40 @@ const activeEntryByToolUseId = computed(() => {
 
 function positionOpenList() {
   const list = listRef.value;
-  if (!list) return;
-  if (drawerMode.value) {
+  if (!list || phraseMode.value) return;
+  if (activeId.value === "bottom") {
     list.scrollTop = list.scrollHeight;
     return;
   }
-  const index = entries.value.findIndex((entry) => entry.id === activeId.value);
-  if (index <= 0) {
+  const el = list.querySelector<HTMLElement>(".toc-entry-active");
+  if (!el || activeId.value === "top") {
     list.scrollTop = 0;
     return;
   }
-  const el = list.querySelector<HTMLElement>(".toc-entry-active");
-  if (el) list.scrollTop = el.offsetTop - (list.clientHeight - el.offsetHeight) / 2;
+  const row = el.getBoundingClientRect();
+  const viewport = list.getBoundingClientRect();
+  list.scrollTop += row.top - viewport.top - (viewport.height - row.height) / 2;
 }
+
+watch(chaptersOnly, positionOpenList, { flush: "post" });
+watch(activeId, () => {
+  const list = listRef.value;
+  if (!list || phraseMode.value) return;
+  const el = list.querySelector<HTMLElement>(".toc-entry-active");
+  if (!el) return;
+  if (activeId.value === "top" || activeId.value === "bottom") {
+    list.scrollTop = activeId.value === "top" ? 0 : list.scrollHeight;
+    return;
+  }
+  const row = el.getBoundingClientRect();
+  const view = list.getBoundingClientRect();
+  const margin = Math.max(0, view.height / 2 - row.height * 1.5);
+  if (row.top < view.top + margin) {
+    list.scrollTop += row.top - view.top - margin;
+  } else if (row.bottom > view.bottom - margin) {
+    list.scrollTop += row.bottom - view.bottom + margin;
+  }
+}, { flush: "post" });
 
 async function handleShow() {
 
@@ -949,11 +978,9 @@ async function handleShow() {
   const chaptersLoaded = loadChapters();
   await nextTick();
   positionOpenList();
-  if (drawerMode.value) {
-    await chaptersLoaded;
-    await nextTick();
-    if (open.value && drawerMode.value) positionOpenList();
-  }
+  await chaptersLoaded;
+  await nextTick();
+  if (open.value) positionOpenList();
 }
 
 interface TOCTarget {
@@ -965,17 +992,16 @@ function targetAtCutoff(container: HTMLElement): TOCTarget | null {
   const rect = container.getBoundingClientRect();
   const x = rect.left + rect.width / 2;
   const cutoff = Math.min(rect.bottom - 1, rect.top + 80);
-  for (const offset of [0, -1, 1, -2, 2, -4, 4]) {
-    const target = document.elementFromPoint(x, cutoff + offset);
-    let el = target instanceof HTMLElement ? target : null;
-    while (el && container.contains(el)) {
-      if (el.dataset.messageId) return { messageId: el.dataset.messageId };
+  // Look through the popover and drawer scrim, including when chapters arrive.
+  for (const offset of [0, -8, 8, -24, 24]) {
+    let toolUseId: string | undefined;
+    for (const el of document.elementsFromPoint(x, cutoff + offset)) {
+      if (!(el instanceof HTMLElement) || !container.contains(el)) continue;
+      if (el.dataset.messageId) return { messageId: el.dataset.messageId, toolUseId };
       const previous = el.previousElementSibling;
-      if (previous instanceof HTMLElement && previous.dataset.toolUseId) {
-        return { toolUseId: previous.dataset.toolUseId };
-      }
-      el = el.parentElement;
+      if (previous instanceof HTMLElement) toolUseId ??= previous.dataset.toolUseId;
     }
+    if (toolUseId) return { toolUseId };
   }
   return null;
 }
@@ -983,6 +1009,7 @@ function targetAtCutoff(container: HTMLElement): TOCTarget | null {
 // Active-entry tracking on scroll.
 let scrollContainer: HTMLElement | null = null;
 let scrollHandler: (() => void) | null = null;
+let scrollFrame: number | undefined;
 
 function attachScroll() {
   detachScroll();
@@ -1000,23 +1027,29 @@ function attachScroll() {
     }
 
     const target = targetAtCutoff(container);
-    if (target?.toolUseId) {
-      const entryId = activeEntryByToolUseId.value.get(target.toolUseId);
-      if (entryId) activeId.value = entryId;
-    } else if (target?.messageId) {
-      activeId.value = activeEntryByMessageId.value.get(target.messageId) ?? null;
-    }
+    activeId.value =
+      (target?.toolUseId && activeEntryByToolUseId.value.get(target.toolUseId)) ||
+      (target?.messageId && activeEntryByMessageId.value.get(target.messageId)) ||
+      activeId.value;
   };
   update();
-  container.addEventListener("scroll", update, { passive: true });
+  scrollHandler = () => {
+    if (scrollFrame !== undefined) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = undefined;
+      update();
+    });
+  };
+  container.addEventListener("scroll", scrollHandler, { passive: true });
   scrollContainer = container;
-  scrollHandler = update;
 }
 
 function detachScroll() {
   if (scrollContainer && scrollHandler) {
     scrollContainer.removeEventListener("scroll", scrollHandler);
   }
+  if (scrollFrame !== undefined) cancelAnimationFrame(scrollFrame);
+  scrollFrame = undefined;
   scrollContainer = null;
   scrollHandler = null;
 }
@@ -1050,7 +1083,6 @@ async function handleGoto(entry: TOCEntry) {
   cancelFragmentNavigation();
   const navigation = syncFragmentNavigation();
   navigation.resolved = true;
-  popoverRef.value?.hide();
   if (entry.kind === "bottom") {
     if (!props.nearBottom) emit("scroll-bottom");
     replaceFragment("");

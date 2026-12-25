@@ -107,7 +107,7 @@ func compactionTOC(t *testing.T, useful lazycue.Useful, width int) {
 3. Click the button with role "button" and accessible name exactly "Conversation table of contents".
 4. The TOC has exactly 1 ".toc-entry-compaction" element ("the entry"), and the entry's accessible name is exactly "Compacted context".
 5. The TOC has exactly 1 ".toc-entry-user" element, and the TOC's text does not contain "Context is 170k.".
-6. Click the entry. The TOC becomes hidden, and the URL ends with "#{{FRAGMENT}}" (wait_url with that exact ending; nothing may follow it).
+6. Click the entry. The TOC stays visible, and the URL ends with "#{{FRAGMENT}}" (wait_url with that exact ending; nothing may follow it).
 7. The result's class list contains "message-highlight"; the result is in the viewport; the result has no "open" attribute.
 8. Reload the page. The result's class list contains "message-highlight" again, and the result is in the viewport.`, func(s *shelley) {
 		s.viewport(width, 844)

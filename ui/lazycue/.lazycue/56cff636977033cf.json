@@ -1,0 +1,119 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "Navigate to /c/{{SLUG}}. Wait for [data-testid=\"older-messages-sentinel\"] to exist.\nOpen \"Conversation table of contents\". Wait for the .toc-entry-user containing \"Turn 1:\".\nBefore clicking that entry, call \"outlines\" and assert 1, then call \"transcripts\" and assert 0.\nClick that entry.\nThe TOC should stay open, the URL should become /c/{{SLUG}}#{{FRAGMENT}}, and the top of\n[data-message-id=\"{{FIRST}}\"] should be inside the .messages-container viewport.\nClick the .toc-entry-user containing \"Turn 10:\". Wait for the URL hash to change,\nthen press Escape and reopen the TOC.\nThe .toc-entry-user with aria-current=\"location\" should contain \"Turn 10:\" and be\ninside the .toc-popover-list viewport. Scroll .messages-container to the bottom.\nThe .toc-entry-bottom should become aria-current=\"location\" and be visible in the list.",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/c/{{SLUG}}"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid=\"older-messages-sentinel\"]",
+      "timeout": "30s"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Conversation table of contents"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".toc-entry-user",
+      "has_text": "Turn 1:"
+    },
+    {
+      "action": "call",
+      "value": "outlines",
+      "expect": "1"
+    },
+    {
+      "action": "call",
+      "value": "transcripts",
+      "expect": "0"
+    },
+    {
+      "action": "click",
+      "selector": ".toc-entry-user",
+      "has_text": "Turn 1:"
+    },
+    {
+      "action": "assert_visible",
+      "selector": ".toc-popover-list"
+    },
+    {
+      "action": "assert_url",
+      "value": "/c/{{SLUG}}#{{FRAGMENT}}"
+    },
+    {
+      "action": "assert_in_viewport",
+      "selector": "[data-message-id=\"{{FIRST}}\"]"
+    },
+    {
+      "action": "click",
+      "selector": ".toc-entry-user",
+      "has_text": "Turn 10:"
+    },
+    {
+      "action": "eval",
+      "expression": "location.hash !== '#{{FRAGMENT}}'",
+      "expect": "true",
+      "timeout": "15s"
+    },
+    {
+      "action": "press_key",
+      "key": "Escape"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Conversation table of contents"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".toc-popover-list"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": ".toc-entry-user[aria-current=\"location\"]",
+      "text": "Turn 10:"
+    },
+    {
+      "action": "assert_in_viewport",
+      "within": {
+        "selector": ".toc-popover-list"
+      },
+      "selector": ".toc-entry-user[aria-current=\"location\"]"
+    },
+    {
+      "action": "retry",
+      "steps": [
+        {
+          "action": "eval",
+          "expression": "const c=document.querySelector('.messages-container'); c.scrollTop=c.scrollHeight; Math.abs(c.scrollHeight-c.clientHeight-c.scrollTop)\u003c2"
+        },
+        {
+          "action": "assert_visible",
+          "selector": ".toc-entry-bottom[aria-current=\"location\"]"
+        }
+      ],
+      "timeout": "20s"
+    },
+    {
+      "action": "assert_in_viewport",
+      "within": {
+        "selector": ".toc-popover-list"
+      },
+      "selector": ".toc-entry-bottom[aria-current=\"location\"]"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-25T02:38:56.226848818Z",
+    "hostname": "exedevwork",
+    "model": "claude-opus-4-8",
+    "input_tokens": 160952,
+    "output_tokens": 5686,
+    "estimated_cost_usd": 0.17695395,
+    "mode": "generated"
+  }
+}

@@ -6419,8 +6419,19 @@ svg {
   line-height: 1.35;
   font-family: inherit;
 }
-.toc-entry:hover {
+.toc-popover-list:not(.toc-suppress-hover) .toc-entry:hover {
   background: var(--bg-hover);
+}
+.toc-popover-list button.toc-entry[aria-current="location"] {
+  background: color-mix(in srgb, var(--blue-text) 4%, transparent);
+  font-weight: 550;
+}
+.toc-popover-list button.toc-entry[aria-current="location"] .toc-entry-label {
+  font-weight: 550;
+}
+.toc-popover-list button.toc-entry[aria-current="location"] .toc-entry-icon,
+.toc-popover-list button.toc-entry[aria-current="location"] .toc-entry-icon svg {
+  color: var(--blue-text);
 }
 .toc-entry-thumbnail-wrap {
   position: relative;
@@ -6453,7 +6464,7 @@ svg {
   line-height: 0.875rem;
   text-align: center;
 }
-.toc-entry:hover .toc-entry-thumbnail {
+.toc-popover-list:not(.toc-suppress-hover) .toc-entry:hover .toc-entry-thumbnail {
   border-color: var(--blue-text, #3b82f6);
 }
 .toc-entry-icon {

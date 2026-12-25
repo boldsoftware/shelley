@@ -1,0 +1,113 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "The screen is 1280x844. The conversation table of contents marks message sources with quiet icons on one text edge. The conversation /c/{{SLUG}} is served with extra messages after its first turn: a user message \"**Keep** the current `TOC`\", an agent reply \"See [the preview](https://example.com) **now**\", messages from a parent and from a subagent conversation (\"parent follow-up\", \"subagent follow-up\"), a background job report for \"make build\" that exited 2, a \"Working directory changed\" notice, and, in a new generation {{NEXT_GENERATION}}, \"Continue with the approved design\". Within the TOC popover (\".toc-popover\"): \"row X\" is the \".toc-entry\" containing X; \"human\" is row \"Keep the current TOC\", \"reply\" is row \"See the preview now\", \"reports\" are the \".toc-category-subagent\" elements, \"job\" is the \".toc-category-background\", \"notice\" is the \".toc-entry-user.toc-category-notice\". \"The color of E\" is getComputedStyle(E).color. Perform the steps in order. 1. Navigate to /c/{{SLUG}} and click \".toc-button\". 2. human's \".toc-entry-icon\" should have exactly the text \"•\", and human's \".toc-entry-label\" computed font-weight should be exactly \"500\". 3. For each of reply, the first report, job and notice: it holds exactly one \".toc-entry-icon svg\", and its \".toc-entry-label\" font-weight is exactly \"400\". 4. There should be exactly 2 reports and exactly 1 \".toc-entry-gen\" in the TOC. 5. The textContent of the TOC's last 9 \".toc-entry-label\" elements, in order, must be exactly [\"Keep the current TOC\",\"See the preview now\",\"parent follow-up\",\"subagent follow-up\",\"make build · exit 2\",\"Working directory changed\",\"New generation ({{NEXT_GENERATION}})\",\"Continue with the approved design\",\"End of conversation\"]. 6. The labels of \".toc-entry:not(.toc-entry-gen) .toc-entry-label\" in the TOC must all share one text edge: the set of their getBoundingClientRect().left values has exactly 1 member. 7. Then for dark = false and then dark = true: a. eval document.documentElement.classList.toggle(\"dark\", dark); b. poll until the color of human equals the color of reply; c. then check, at once: the color of the first report differs from the color of reply; the color of job differs from the color of the first report; the color of human's \".toc-entry-icon\" differs from the color of reply's \".toc-entry-icon svg\"; human's getBoundingClientRect().height is exactly 30; and document.documentElement.scrollWidth \u003c= window.innerWidth. 8. The TOC's one \".toc-entry-active\" must have aria-current=\"location\" and a non-transparent computed background-color.",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/c/{{SLUG}}"
+    },
+    {
+      "action": "click",
+      "selector": ".toc-button"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".toc-popover"
+    },
+    {
+      "action": "assert_text",
+      "within": {
+        "selector": ".toc-popover .toc-entry",
+        "has_text": "Keep the current TOC"
+      },
+      "selector": ".toc-entry-icon",
+      "text": "•"
+    },
+    {
+      "action": "eval",
+      "expression": "const human=Array.from(document.querySelectorAll('.toc-popover .toc-entry')).find(e=\u003ee.textContent.includes('Keep the current TOC')); getComputedStyle(human.querySelector('.toc-entry-label')).fontWeight",
+      "expect": "500"
+    },
+    {
+      "action": "eval",
+      "expression": "const sels=[e=\u003ee.textContent.includes('See the preview now'), e=\u003ee.classList.contains('toc-category-subagent'), e=\u003ee.classList.contains('toc-category-background'), e=\u003e(e.classList.contains('toc-entry-user')\u0026\u0026e.classList.contains('toc-category-notice'))]; const out=[]; for(const f of sels){const el=Array.from(document.querySelectorAll('.toc-popover .toc-entry')).find(f); out.push({svg: el.querySelectorAll('.toc-entry-icon svg').length, fw: getComputedStyle(el.querySelector('.toc-entry-label')).fontWeight});} JSON.stringify(out)",
+      "expect": "[{\"svg\":1,\"fw\":\"400\"},{\"svg\":1,\"fw\":\"400\"},{\"svg\":1,\"fw\":\"400\"},{\"svg\":1,\"fw\":\"400\"}]"
+    },
+    {
+      "action": "assert_count",
+      "selector": ".toc-popover .toc-category-subagent",
+      "count": 2
+    },
+    {
+      "action": "assert_count",
+      "selector": ".toc-popover .toc-entry-gen",
+      "count": 1
+    },
+    {
+      "action": "eval",
+      "expression": "JSON.stringify(Array.from(document.querySelectorAll('.toc-popover .toc-entry-label')).slice(-9).map(e=\u003ee.textContent))",
+      "expect": "[\"Keep the current TOC\",\"See the preview now\",\"parent follow-up\",\"subagent follow-up\",\"make build · exit 2\",\"Working directory changed\",\"New generation ({{NEXT_GENERATION}})\",\"Continue with the approved design\",\"End of conversation\"]"
+    },
+    {
+      "action": "eval",
+      "expression": "const ls=Array.from(document.querySelectorAll('.toc-popover .toc-entry:not(.toc-entry-gen) .toc-entry-label')).map(e=\u003ee.getBoundingClientRect().left); new Set(ls).size",
+      "expect": "1"
+    },
+    {
+      "action": "eval",
+      "expression": "document.documentElement.classList.toggle('dark', false); 'ok'",
+      "expect": "ok"
+    },
+    {
+      "action": "eval",
+      "expression": "const human=Array.from(document.querySelectorAll('.toc-popover .toc-entry')).find(e=\u003ee.textContent.includes('Keep the current TOC')); const reply=Array.from(document.querySelectorAll('.toc-popover .toc-entry')).find(e=\u003ee.textContent.includes('See the preview now')); getComputedStyle(human).color===getComputedStyle(reply).color",
+      "expect": "true"
+    },
+    {
+      "action": "eval",
+      "expression": "const human=Array.from(document.querySelectorAll('.toc-popover .toc-entry')).find(e=\u003ee.textContent.includes('Keep the current TOC')); const reply=Array.from(document.querySelectorAll('.toc-popover .toc-entry')).find(e=\u003ee.textContent.includes('See the preview now')); const report=Array.from(document.querySelectorAll('.toc-popover .toc-entry')).find(e=\u003ee.classList.contains('toc-category-subagent')); const job=Array.from(document.querySelectorAll('.toc-popover .toc-entry')).find(e=\u003ee.classList.contains('toc-category-background')); JSON.stringify({a: getComputedStyle(report).color!==getComputedStyle(reply).color, b: getComputedStyle(job).color!==getComputedStyle(report).color, c: getComputedStyle(human.querySelector('.toc-entry-icon')).color!==getComputedStyle(reply.querySelector('.toc-entry-icon svg')).color, h: human.getBoundingClientRect().height===30, w: document.documentElement.scrollWidth\u003c=window.innerWidth})",
+      "expect": "{\"a\":true,\"b\":true,\"c\":true,\"h\":true,\"w\":true}"
+    },
+    {
+      "action": "eval",
+      "expression": "document.documentElement.classList.toggle('dark', true); 'ok'",
+      "expect": "ok"
+    },
+    {
+      "action": "eval",
+      "expression": "const human=Array.from(document.querySelectorAll('.toc-popover .toc-entry')).find(e=\u003ee.textContent.includes('Keep the current TOC')); const reply=Array.from(document.querySelectorAll('.toc-popover .toc-entry')).find(e=\u003ee.textContent.includes('See the preview now')); getComputedStyle(human).color===getComputedStyle(reply).color",
+      "expect": "true"
+    },
+    {
+      "action": "eval",
+      "expression": "const human=Array.from(document.querySelectorAll('.toc-popover .toc-entry')).find(e=\u003ee.textContent.includes('Keep the current TOC')); const reply=Array.from(document.querySelectorAll('.toc-popover .toc-entry')).find(e=\u003ee.textContent.includes('See the preview now')); const report=Array.from(document.querySelectorAll('.toc-popover .toc-entry')).find(e=\u003ee.classList.contains('toc-category-subagent')); const job=Array.from(document.querySelectorAll('.toc-popover .toc-entry')).find(e=\u003ee.classList.contains('toc-category-background')); JSON.stringify({a: getComputedStyle(report).color!==getComputedStyle(reply).color, b: getComputedStyle(job).color!==getComputedStyle(report).color, c: getComputedStyle(human.querySelector('.toc-entry-icon')).color!==getComputedStyle(reply.querySelector('.toc-entry-icon svg')).color, h: human.getBoundingClientRect().height===30, w: document.documentElement.scrollWidth\u003c=window.innerWidth})",
+      "expect": "{\"a\":true,\"b\":true,\"c\":true,\"h\":true,\"w\":true}"
+    },
+    {
+      "action": "assert_count",
+      "selector": ".toc-popover .toc-entry-active",
+      "count": 1
+    },
+    {
+      "action": "assert_attribute",
+      "selector": ".toc-popover .toc-entry-active",
+      "attribute": "aria-current",
+      "value": "location"
+    },
+    {
+      "action": "eval",
+      "expression": "const bg=getComputedStyle(document.querySelector('.toc-popover .toc-entry-active')).backgroundColor; (bg!=='transparent' \u0026\u0026 bg!=='rgba(0, 0, 0, 0)' \u0026\u0026 !/\\/ 0\\)$/.test(bg))",
+      "expect": "true"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-25T02:40:59.272054795Z",
+    "hostname": "exedevwork",
+    "model": "claude-opus-4-8",
+    "input_tokens": 48158,
+    "output_tokens": 6196,
+    "estimated_cost_usd": 0.12944835,
+    "mode": "generated"
+  }
+}
