@@ -651,24 +651,19 @@ func (s *Server) serveIndexWithInit(w http.ResponseWriter, r *http.Request, fs h
 		s.internalError(w, "Failed to read feature flags", err)
 		return
 	}
-	progressiveHistoryLoading, err := s.flagOn(r.Context(), FlagProgressiveHistoryLoading)
-	if err != nil {
-		s.internalError(w, "Failed to read feature flags", err)
-		return
-	}
+
 	initData := map[string]interface{}{
 		// workspace mode: see FlagWorkspace.
-		"workspace":                   s.workspaceMode(),
-		"dev_prod_tabs":               devProdTabs,
-		"progressive_history_loading": progressiveHistoryLoading,
-		"models":                      modelList,
-		"model_discovery_incomplete":  discoveryIncomplete,
-		"default_model":               defaultModel,
-		"hostname":                    hostname,
-		"default_cwd":                 defaultCwd,
-		"home_dir":                    homeDir,
-		"user_agents_md_path":         userAgentsMdPath,
-		"user_email":                  strings.TrimSpace(r.Header.Get("X-ExeDev-Email")),
+		"workspace":                  s.workspaceMode(),
+		"dev_prod_tabs":              devProdTabs,
+		"models":                     modelList,
+		"model_discovery_incomplete": discoveryIncomplete,
+		"default_model":              defaultModel,
+		"hostname":                   hostname,
+		"default_cwd":                defaultCwd,
+		"home_dir":                   homeDir,
+		"user_agents_md_path":        userAgentsMdPath,
+		"user_email":                 strings.TrimSpace(r.Header.Get("X-ExeDev-Email")),
 		// is_exe_dev lets the UI pick exe.dev-specific setup advice even when
 		// model_setup_hint is absent (the catalog can empty AFTER page load, via
 		// a detached integration plus Refresh).

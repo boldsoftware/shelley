@@ -337,7 +337,6 @@ export interface InitData {
   workspace?: boolean;
   // workspace mode's sidebar dev/prod tabs: see services/exeVms.ts.
   dev_prod_tabs?: boolean;
-  progressive_history_loading?: boolean;
 
   banner?: string; // If set, shown as a top-of-page banner (e.g. to mark demo instances)
 }

@@ -151,7 +151,7 @@ func TestE2EFragmentConversationChangeResolvesAfterLoading(t *testing.T) {
 		gate := make(chan struct{})
 		release := sync.OnceFunc(func() { close(gate) })
 		s.route("GET /api/conversation/"+second.ID, func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.RawQuery != "" {
+			if !initialHistoryRequest(r) {
 				s.pass.ServeHTTP(w, r)
 				return
 			}

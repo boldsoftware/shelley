@@ -17,7 +17,6 @@ then press Escape and reopen the TOC.
 The .toc-entry-user with aria-current="location" should contain "Turn 10:" and be
 inside the .toc-popover-list viewport. Scroll .messages-container to the bottom.
 The .toc-entry-bottom should become aria-current="location" and be visible in the list.`, func(s *shelley) {
-		s.pageFlag("progressive-history-loading", true)
 		c := s.loremipsum("medium")
 		body := s.conversationBody(c.ID)
 		path := "/api/conversation/" + c.ID

@@ -198,14 +198,17 @@ func messagesOf(body map[string]any) []map[string]any {
 	return ms
 }
 
-// serveConversation answers the page's full loads of conversation id (GET
-// /api/conversation/{id} without a query) with body, as Playwright's
-// page.route("**/api/conversation/<id>") did; incremental fetches
-// (?last_sequence_id=...) and other conversations reach the server. body
-// must not change once served.
+// Initial loads can request the entire history or just its newest page.
+func initialHistoryRequest(r *http.Request) bool {
+	q := r.URL.Query()
+	return r.URL.RawQuery == "" || (len(q) == 1 && q.Has("tail"))
+}
+
+// Serve the fixture as one complete page. Leave incremental and older-page
+// requests to the server.
 func (s *shelley) serveConversation(id string, body any) {
-	s.route("GET /api/conversation/{id}", func(w http.ResponseWriter, r *http.Request) {
-		if r.PathValue("id") != id || r.URL.RawQuery != "" {
+	s.route("GET /api/conversation/"+id, func(w http.ResponseWriter, r *http.Request) {
+		if !initialHistoryRequest(r) {
 			s.pass.ServeHTTP(w, r)
 			return
 		}

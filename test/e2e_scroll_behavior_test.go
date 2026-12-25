@@ -34,6 +34,11 @@ func scrollMediumConversation(s *shelley) convo {
 	return c
 }
 
+// Keep scrollTop=0 stable: a longer transcript prepends a page at the top.
+func scrollSinglePage(s *shelley) {
+	s.v("ID", s.loremipsum("15").ID)
+}
+
 func TestE2EScrollAutoPinningNoSyncReadback(t *testing.T) {
 	e2e(t, useful(0), scrollTerms+scrollMediumSetup+`Auto-pinning does not synchronously read back scrollTop. The page counts the container's scrollTop writes in window.__messagesScrollTopWrites, and in window.__messagesScrollTopReadsAfterWrite every read of its scrollTop in the same task as a write (before the next microtask).
 1. Open the conversation.
@@ -545,7 +550,7 @@ func TestE2EScrollBareScrollUpSavedDespiteSlowFrames(t *testing.T) {
 3. Eval setting the container's scrollTop to 0 (nothing else). The button should become visible (allow 10s).
 4. Wait until localStorage.getItem(KEY) is exactly "0" (allow 5s).`, func(s *shelley) {
 		s.device(desktop)
-		scrollMediumConversation(s)
+		scrollSinglePage(s)
 	})
 }
 
@@ -1100,6 +1105,8 @@ func TestE2EScrollDrawerOpensReadConversationAtBottom(t *testing.T) {
 10. Wait until document.querySelectorAll('[data-testid="message"]').length > 20 is true. Wait until the gap is below 120 (allow 10s).`, func(s *shelley) {
 		s.device(desktop)
 		first, second, third := s.loremipsum("medium"), s.loremipsum("medium"), s.loremipsum("15")
+		s.serveConversation(first.ID, s.conversationBody(first.ID))
+		s.serveConversation(second.ID, s.conversationBody(second.ID))
 		s.v("FIRST", first.ID)
 		s.v("SECOND", second.ID)
 		s.v("THIRD", third.ID)
@@ -1237,7 +1244,7 @@ func TestE2EScrollModifiedPageKeysEditComposer(t *testing.T) {
 4. Record the container's scrollTop in window.__top right away; window.__top must be exactly 0.
 5. Wait until the input's selectionStart < 269 (the draft's length) is true. Record the input's selectionEnd in window.__selectionEnd; it must be exactly 269.`, func(s *shelley) {
 		s.device(desktop)
-		scrollMediumConversation(s)
+		scrollSinglePage(s)
 	})
 }
 
@@ -1247,7 +1254,7 @@ func TestE2EScrollModifiedPageKeysEditComposer(t *testing.T) {
 func scrollShortcut(t *testing.T, useful lazycue.Useful, description string, setup func(s *shelley)) {
 	e2e(t, useful, scrollTerms+scrollMediumSetup+`"Scroll up" means: eval setting the container's scrollTop to 0; the button should become visible (allow 10s). "Still up" means: record the container's scrollTop in window.__top, then window.__top < 50 must be true. Focus matters here: press keys with press_key steps alone, and add no clicks the steps do not ask for. `+description, func(s *shelley) {
 		s.device(desktop)
-		scrollMediumConversation(s)
+		scrollSinglePage(s)
 		if setup != nil {
 			setup(s)
 		}

@@ -1,9 +1,7 @@
 package test
 
 import (
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"testing"
 )
 
@@ -53,18 +51,8 @@ func TestE2EGenerationContextLatestSystemPrompt(t *testing.T) {
 			messages = append(messages, m)
 		}
 		body["messages"] = messages
-		fixed, err := json.Marshal(body)
-		s.check(err)
 		s.route("/api/stream2", abort)
-		s.route("GET /api/conversation/"+c.ID, func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.RawQuery != "" {
-				// The spec's route matched the bare URL only.
-				s.pass.ServeHTTP(w, r)
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			w.Write(fixed)
-		})
+		s.serveConversation(c.ID, body)
 	})
 }
 

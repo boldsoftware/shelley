@@ -57,17 +57,13 @@ func TestE2EPerfHudLoadSources(t *testing.T) {
 		s.pageFlag("performance-hud", true)
 		s.initScript(perfHudStatuses)
 		c := s.loremipsum("medium")
-		var got struct {
-			Messages     []any `json:"messages"`
-			Conversation struct {
-				Slug string `json:"slug"`
-			} `json:"conversation"`
-		}
-		s.api("GET", "/api/conversation/"+c.ID, nil, &got)
+		body := s.conversationBody(c.ID)
+		s.serveConversation(c.ID, body)
+		count := len(messagesOf(body))
 		s.v("ID", c.ID)
-		s.v("CSLUG", got.Conversation.Slug)
-		s.v("COUNT", strconv.Itoa(len(got.Messages)))
-		s.v("STATUS", groupThousands(len(got.Messages))+" messages")
+		s.v("CSLUG", c.Slug)
+		s.v("COUNT", strconv.Itoa(count))
+		s.v("STATUS", groupThousands(count)+" messages")
 		var mark int
 		s.call("mark", func() string {
 			mark = len(s.requestLog())

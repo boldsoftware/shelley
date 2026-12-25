@@ -713,7 +713,7 @@
         :container-ref="messagesContainerRef"
         :near-bottom="!showScrollToBottom"
         :conversation-id="conversationId"
-        :ensure-history="pagingEnabled ? ensureNavigationHistory : undefined"
+        :ensure-history="ensureNavigationHistory"
         @scroll-bottom="scrollToBottom"
         @scroll-away="markUserScrolledUp"
       >
@@ -1116,7 +1116,7 @@ import {
   type SettingsKnob,
 } from "../composables/profiles";
 import { useDraftAutosave } from "../composables/draftAutosave";
-import { localOverride, useFeatureFlag } from "../composables/featureFlags";
+import { useFeatureFlag } from "../composables/featureFlags";
 import { useVersionChecker } from "../composables/versionChecker";
 import { provideToolProgress } from "../composables/toolProgress";
 import { closeImageComment, useImageCommentTarget } from "../composables/imageComment";
@@ -1468,10 +1468,7 @@ defineExpose({
 // proxies made every computed walking a large conversation track each field
 // it read, which dominated opening one.
 const messages = shallowRef<Message[]>([]);
-// Keep one mode for the page lifetime: a partial window still needs its paging controls.
-const pagingEnabled =
-  localOverride("progressive-history-loading") ??
-  (window.__SHELLEY_INIT__?.progressive_history_loading === true);
+
 const hasOlder = ref(false);
 const chatGitWorkspace = shallowRef<{ path: string; machine: string } | null>(null);
 provide(chatGitWorkspaceKey, chatGitWorkspace);
@@ -2937,7 +2934,8 @@ async function restoreAnchor(container: HTMLElement, anchor: ReadingAnchor) {
 function saveScroll(scrollTop: number, quick = false) {
   const key = scrollKey();
   if (!key) return;
-  if (pagingEnabled && !atBottom && !savedBottomRestoration && messagesContainerRef.value) {
+  // Prepending older pages shifts pixel offsets, so anchor partial histories to a message.
+  if (hasOlder.value && !atBottom && !savedBottomRestoration && messagesContainerRef.value) {
     const anchor = readingAnchor(messagesContainerRef.value, quick);
     if (anchor) {
       localStorage.setItem(key, JSON.stringify(anchor));
@@ -3652,7 +3650,7 @@ function chunkRenderNodes(nodes: RenderNode[], generation: number): RenderChunk[
   const chunks: RenderChunk[] = [];
   if (nodes.length === 0) return chunks;
   const anchorKey = generationChunkAnchors.get(generation);
-  let anchorIdx = !pagingEnabled ? 0 : anchorKey ? nodes.findIndex((n) => n.key === anchorKey) : -1;
+  let anchorIdx = anchorKey ? nodes.findIndex((n) => n.key === anchorKey) : -1;
   if (anchorIdx < 0) {
     let stableIdx = -1;
     for (let j = nodes.length - 1; j >= 0; j--) {
@@ -3979,7 +3977,7 @@ function syncFromStore(focusedId: string) {
   if (!rec) return;
   perfCount("chat.syncFromStore");
   messages.value = rec.messages;
-  hasOlder.value = pagingEnabled && messageStore.hasOlderMessages(focusedId);
+  hasOlder.value = messageStore.hasOlderMessages(focusedId);
   if (rec.messages.length > 0 || rec.hasFullHistory) {
     lastKnownMessageCount.value = rec.messages.length;
     saveMsgCount(rec.messages.length);
@@ -4080,7 +4078,7 @@ function hasAnchorInMessages(list: Message[], anchor: ReadingAnchor): boolean {
 
 function ensureNavigationHistory(preserveAnchor = true): Promise<boolean> {
   const id = currentConversationId;
-  if (!pagingEnabled || !id || !messageStore.hasOlderMessages(id)) return Promise.resolve(true);
+  if (!id || !messageStore.hasOlderMessages(id)) return Promise.resolve(true);
   if (navigationLoad?.id === id) {
     if (!preserveAnchor) navigationLoad.preserveAnchor = false;
     return navigationLoad.promise;
@@ -4195,7 +4193,7 @@ async function loadOlder() {
 
 function applyConversationRecord(cached: CachedConversationRecord): void {
   messages.value = cached.messages;
-  hasOlder.value = pagingEnabled && !!currentConversationId && messageStore.hasOlderMessages(currentConversationId);
+  hasOlder.value = !!currentConversationId && messageStore.hasOlderMessages(currentConversationId);
   lastKnownMessageCount.value = cached.messages.length;
   saveMsgCount(cached.messages.length);
   contextWindowSize.value = cached.contextWindowSize;
@@ -4248,6 +4246,7 @@ async function finishConversationLoad(
 ): Promise<void> {
   if (focusedId !== currentConversationId || loadEpoch !== conversationLoadEpoch) return;
 
+  olderPageError.value = null;
   applyConversationRecord(cached);
   primeTailFirstMount();
 
@@ -4315,53 +4314,6 @@ async function loadMessages(focusedId: string) {
     return;
   }
 
-  if (pagingEnabled) {
-    const legacyNumericRestore = pendingScroll != null && !pendingReadingAnchor && !messageStore.peek(focusedId)?.hasFullHistory;
-    let didFullFetch = legacyNumericRestore;
-    try {
-      const started = performance.now();
-      const hot = messageStore.peek(focusedId);
-      const wasReady = !isArchived && hot && !hot.needsRefresh && hot.maxSequenceId >= hot.maxSequenceIdKnown &&
-        (hot.hasFullHistory || messageStore.hasOlderMessages(focusedId));
-      if (hot?.messages.length) {
-        applyConversationRecord(hot);
-        primeTailFirstMount();
-      } else {
-        messages.value = [];
-        hasOlder.value = false;
-      }
-      let cached: CachedConversationRecord;
-      if (legacyNumericRestore) {
-        const response = await api.getConversationWithProgress(focusedId);
-        if (!isCurrent()) return;
-        messageStore.applyFullHistory(focusedId, response);
-        cached = messageStore.peek(focusedId)!;
-      } else {
-        cached = await messageStore.loadConversationWindow(focusedId, isArchived);
-        if (!isCurrent()) return;
-        if (
-          pendingReadingAnchor &&
-          messageStore.hasOlderMessages(focusedId) &&
-          !hasAnchorInMessages(cached.messages, pendingReadingAnchor)
-        ) {
-          didFullFetch = true;
-          const response = await api.getConversationWithProgress(focusedId);
-          if (!isCurrent()) return;
-          messageStore.applyFullHistory(focusedId, response);
-          cached = messageStore.peek(focusedId)!;
-        }
-      }
-      if (!isCurrent()) return;
-      timing.fetchMs = performance.now() - started;
-      olderPageError.value = null;
-      await finishConversationLoad(focusedId, loadEpoch, !didFullFetch && wasReady ? "memory" : "network", timing, cached, 0);
-    } catch (err) {
-      if (!isCurrent()) return;
-      olderPageError.value = err instanceof Error ? err.message : "Failed to load messages";
-      clearConversationLoading();
-    }
-    return;
-  }
 
   const wasHydrated = messageStore.isHydrated(focusedId);
   const hadHotMessages = (messageStore.peek(focusedId)?.messages.length ?? 0) > 0;
@@ -4374,16 +4326,11 @@ async function loadMessages(focusedId: string) {
 
   let cached = messageStore.peek(focusedId);
   if (cached) {
-    messages.value = cached.messages;
+    applyConversationRecord(cached);
     primeTailFirstMount();
-    if (cached.messages.length > 0 || cached.hasFullHistory) {
-      lastKnownMessageCount.value = cached.messages.length;
-      saveMsgCount(cached.messages.length);
-    }
-    contextWindowSize.value = cached.contextWindowSize;
-    if (props.onConversationUpdate && cached.conversation) {
-      props.onConversationUpdate(cached.conversation);
-    }
+  } else {
+    messages.value = [];
+    hasOlder.value = false;
   }
 
   const cacheIsComplete =
@@ -4407,7 +4354,35 @@ async function loadMessages(focusedId: string) {
     return;
   }
 
-  if (cached && cached.messages.length > 0) {
+  // A saved pixel offset needs the full transcript. A reading anchor only
+  // needs it when the target is outside the loaded window.
+  const legacyNumericRestore = pendingScroll != null && !pendingReadingAnchor;
+  if (!cached?.hasFullHistory && !legacyNumericRestore) {
+    const started = performance.now();
+    const inMemory =
+      !isArchived && cached && !cached.needsRefresh &&
+      cached.maxSequenceId >= cached.maxSequenceIdKnown && messageStore.hasOlderMessages(focusedId);
+    try {
+      cached = await messageStore.loadConversationWindow(focusedId, isArchived);
+      if (!isCurrent()) return;
+      timing.fetchMs += performance.now() - started;
+      if (
+        !pendingReadingAnchor ||
+        !messageStore.hasOlderMessages(focusedId) ||
+        hasAnchorInMessages(cached.messages, pendingReadingAnchor)
+      ) {
+        await finishConversationLoad(focusedId, loadEpoch, inMemory ? "memory" : "network", timing, cached, 0);
+        return;
+      }
+    } catch (err) {
+      if (!isCurrent()) return;
+      olderPageError.value = err instanceof Error ? err.message : "Failed to load messages";
+      clearConversationLoading();
+      return;
+    }
+  }
+
+  if (cached?.hasFullHistory && cached.messages.length > 0) {
     await revealCachedConversation(
       focusedId,
       loadEpoch,
@@ -6796,7 +6771,7 @@ watch(
     // show the spinner until loadMessages resolves, so the empty-state only
     // appears for genuinely empty conversations.
     const hot = messageStore.peek(focusedId);
-    loading.value = !hot?.messages.length || (pagingEnabled && pendingScroll != null &&
+    loading.value = !hot?.messages.length || (pendingScroll != null &&
       (pendingReadingAnchor ? !hasAnchorInMessages(hot.messages, pendingReadingAnchor) : !hot.hasFullHistory));
     void loadMessages(focusedId);
   },
@@ -7356,7 +7331,7 @@ function handleScroll() {
   if (scrollSaveTimer) clearTimeout(scrollSaveTimer);
   scrollSaveTimer = window.setTimeout(() => {
     if (!loadingFlag) saveScroll(container.scrollTop, true);
-  }, pagingEnabled && hasOlder.value ? 350 : 100);
+  }, hasOlder.value ? 350 : 100);
 }
 
 function setupScrollObservers() {
