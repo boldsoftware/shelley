@@ -47,6 +47,8 @@ type Options struct {
 	// instead of following its description. Whole-commit diffs can still
 	// show them; it is a fence, not a wall.
 	GitHidden []string
+
+	name string // the Go test's name, which Harness.Test sets for the log
 }
 
 // Env is one instance of the app under test.
@@ -228,22 +230,27 @@ func Run(ctx context.Context, opts Options, description string) (*TestResult, er
 		return nil, fmt.Errorf("BaseURL or Setup is required")
 	}
 
+	// Lines name the test, as parallel tests' lines interleave.
+	prefix := "[lazycue] "
+	if opts.name != "" {
+		prefix += opts.name + ": "
+	}
 	logf := func(format string, args ...any) {
 		if opts.Verbose {
-			log.Printf(format, args...)
+			log.Printf(prefix+format, args...)
 		}
 	}
 
 	// Step 1: Check cache.
-	logf("[lazycue] checking cache in %s", opts.CacheDir)
+	logf("checking cache in %s", opts.CacheDir)
 	cachedTest, cacheHit, err := GetCachedTest(opts.CacheDir, description)
 	if err != nil {
-		logf("[lazycue] warning: get cached test: %v", err)
+		logf("warning: get cached test: %v", err)
 	}
 	var version int
 	if cacheHit != nil {
 		version = cacheHit.Version
-		logf("[lazycue] cache hit: v%d", version)
+		logf("cache hit: v%d", version)
 	}
 
 	// Optional artifact collection: per-step screenshots written to a per-test
@@ -260,7 +267,7 @@ func Run(ctx context.Context, opts Options, description string) (*TestResult, er
 		if c, cErr := newArtifactCollector(subdir); cErr == nil {
 			collector = c
 		} else {
-			logf("[lazycue] warning: artifact collector: %v", cErr)
+			logf("warning: artifact collector: %v", cErr)
 		}
 	}
 
@@ -317,7 +324,7 @@ func Run(ctx context.Context, opts Options, description string) (*TestResult, er
 	if cachedTest != nil {
 		steps, parseErr := ParseSteps(cachedTest.Steps)
 		if parseErr == nil {
-			logf("[lazycue] found cached v%d (%d steps)", version, len(steps))
+			logf("found cached v%d (%d steps)", version, len(steps))
 			results, allPassed, err := attempt(steps, false)
 			if err != nil {
 				return nil, err
@@ -337,13 +344,13 @@ func Run(ctx context.Context, opts Options, description string) (*TestResult, er
 				firstFailure = summarizeFailure(results)
 			}
 			for ; !allPassed && retriesBeforeHeal < maxRetriesBeforeHeal && ctx.Err() == nil; retriesBeforeHeal++ {
-				logf("[lazycue] cached test failed (%s); retry %d/%d", summarizeFailure(results), retriesBeforeHeal+1, maxRetriesBeforeHeal)
+				logf("cached test failed (%s); retry %d/%d", summarizeFailure(results), retriesBeforeHeal+1, maxRetriesBeforeHeal)
 				if results, allPassed, err = attempt(steps, true); err != nil {
 					return nil, err
 				}
 			}
 			if allPassed {
-				logf("[lazycue] cached test passed")
+				logf("cached test passed")
 				if collector != nil {
 					collector.attach(results)
 				}
@@ -360,7 +367,7 @@ func Run(ctx context.Context, opts Options, description string) (*TestResult, er
 			}
 
 			// Cached test failed — need to fix it
-			logf("[lazycue] cached test failed, spawning agent to fix")
+			logf("cached test failed, spawning agent to fix")
 			triggerStep, triggerErr := failedStep(results)
 			agentStart := time.Now()
 			agentResult, agentErr := runAgent(AgentConfig{
@@ -414,12 +421,12 @@ func Run(ctx context.Context, opts Options, description string) (*TestResult, er
 				// change, which breaks the queue's commit-back step. Only persist a
 				// heal when the steps actually differ from what's already cached.
 				if !stepsChanged {
-					logf("[lazycue] healed steps identical to cache; not rewriting (transient flake)")
+					logf("healed steps identical to cache; not rewriting (transient flake)")
 					newVersion = version
 				} else {
 					meta := buildCacheMetadata(opts, agentResult, "healed")
 					if saveErr := SaveCachedTest(opts.CacheDir, description, agentResult.StepsJSON, newVersion, meta); saveErr != nil {
-						logf("[lazycue] warning: save cached test: %v", saveErr)
+						logf("warning: save cached test: %v", saveErr)
 					}
 				}
 			}
@@ -463,11 +470,11 @@ func Run(ctx context.Context, opts Options, description string) (*TestResult, er
 			}, nil
 		}
 		// Parse error — treat as uncached
-		logf("[lazycue] cached test parse error: %v, regenerating", parseErr)
+		logf("cached test parse error: %v, regenerating", parseErr)
 	}
 
 	// Step 3: No cache — generate from scratch
-	logf("[lazycue] no cached test, spawning agent to generate")
+	logf("no cached test, spawning agent to generate")
 	agentStart := time.Now()
 	agentResult, agentErr := runAgent(AgentConfig{Mode: AgentModeGenerate})
 	agentDur := time.Since(agentStart)
@@ -487,7 +494,7 @@ func Run(ctx context.Context, opts Options, description string) (*TestResult, er
 	if agentResult.Success {
 		meta := buildCacheMetadata(opts, agentResult, "generated")
 		if saveErr := SaveCachedTest(opts.CacheDir, description, agentResult.StepsJSON, 1, meta); saveErr != nil {
-			logf("[lazycue] warning: save cached test: %v", saveErr)
+			logf("warning: save cached test: %v", saveErr)
 		}
 	}
 
@@ -713,7 +720,9 @@ func (h *Harness) Test(t testing.TB, useful Useful, description string) {
 			t.Errorf("lazycue: %s and %s share the useful count at %s; give each test its own", other, test, usefulAt)
 		}
 	}
-	result, err := Run(t.Context(), h.opts, description)
+	opts := h.opts
+	opts.name = t.Name()
+	result, err := Run(t.Context(), opts, description)
 	if err != nil {
 		// Record the error anyway, so that reports count the test (and
 		// its usefulness).
@@ -748,8 +757,8 @@ func (h *Harness) Test(t testing.TB, useful Useful, description string) {
 	if h := result.Heal; h != nil {
 		fmt.Fprintf(&sb, "  🩹 %s\n", h.Summary())
 	}
-	if result.Retries > 0 {
-		fmt.Fprintf(&sb, "  🔁 flaky: passed on retry %d; first failure: %s\n", result.Retries, result.RetryError)
+	if line := flakeLine(result); line != "" {
+		fmt.Fprintf(&sb, "%s\n", line)
 	}
 	t.Logf("lazycue [%s]: %s\n%s", result.Mode, description, sb.String())
 
@@ -760,6 +769,32 @@ func (h *Harness) Test(t testing.TB, useful Useful, description string) {
 		}
 		t.Fatalf("lazycue: test failed: %s%s", result.Error, hint)
 	}
+}
+
+// flakeLine is the line a test logs if it passed though its cached script
+// failed: a flake, or for a heal that changed the steps, maybe a change to
+// the app. CI's flake hunt reads a line of the form "FAILED: NAME (DIGIT"
+// as a failure of NAME, so these are found though the job passed. (CI also
+// records NAME as build meta-data, test-reruns:JOB, from the summary: see
+// .buildkite/steps/lazycue-report.py.)
+func flakeLine(r *TestResult) string {
+	if !r.Pass || r.Name == "" {
+		return ""
+	}
+	switch {
+	case r.Retries > 0:
+		return fmt.Sprintf("FAILED: %s (%d of %d cached runs) 🔁 flaky: passed on retry %d; first failure: %s",
+			r.Name, r.Retries, r.Retries+1, r.Retries, collapse(r.RetryError))
+	case r.Mode == RunModeHealed && r.Heal != nil:
+		runs := r.Heal.RetriesBeforeHeal + 1
+		how := "kept the steps: flaky"
+		if r.Heal.StepsChanged {
+			how = "changed the steps: flaky, or the app changed"
+		}
+		return fmt.Sprintf("FAILED: %s (%d of %d cached runs) 🩹 passed after a heal that %s; last failure: %s",
+			r.Name, runs, runs, how, collapse(r.Heal.TriggerError))
+	}
+	return ""
 }
 
 // sameSteps reports whether two raw step JSON blobs describe the same sequence
