@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,7 @@ import (
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/fetch"
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/target"
@@ -269,7 +271,18 @@ func (c *control) read() {
 		case *fetch.EventRequestPaused:
 			// Off this loop: a handler may take its time.
 			go func() {
-				_ = s.Execute(context.Background(), fetch.CommandFulfillRequest, answer(from.b.launch.Hosts, ev), nil) // the page may be gone
+				// Each may fail: the page may be gone.
+				switch launch := from.b.launch; route(launch, ev.Request.URL) {
+				case routeHost:
+					_ = s.Execute(context.Background(), fetch.CommandFulfillRequest, answer(launch.Hosts, ev), nil)
+				case routeNetwork:
+					_ = s.Execute(context.Background(), fetch.CommandContinueRequest, fetch.ContinueRequest(ev.RequestID), nil)
+				case routeBlock:
+					if launch.Blocked != nil {
+						launch.Blocked(ev.Request.URL)
+					}
+					_ = s.Execute(context.Background(), fetch.CommandFailRequest, fetch.FailRequest(ev.RequestID, network.ErrorReasonBlockedByClient), nil)
+				}
 			}()
 		case *page.EventJavascriptDialogOpening:
 			// Close dialogs as Playwright does when no test listens for
@@ -278,6 +291,30 @@ func (c *control) read() {
 			go s.Execute(context.Background(), page.CommandHandleJavaScriptDialog, page.HandleJavaScriptDialog(ev.Type == page.DialogTypeBeforeunload), nil) //nolint:errcheck // the page may be gone
 		}
 	}
+}
+
+const (
+	routeHost = iota
+	routeNetwork
+	routeBlock
+)
+
+// route says what becomes of a paused request: a Hosts handler answers it,
+// the network does, or, outside Origins, nothing does.
+func route(launch Launch, url string) int {
+	// As Chrome writes it; the handler of a URL that doesn't parse says so.
+	origin, rest, _ := strings.Cut(url, "://")
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		rest = rest[:i]
+	}
+	origin += "://" + rest
+	switch {
+	case launch.Hosts[origin] != nil:
+		return routeHost
+	case len(launch.Origins) == 0 || slices.Contains(launch.Origins, origin):
+		return routeNetwork
+	}
+	return routeBlock
 }
 
 // answer runs the hosts handler of a request's origin on it. As

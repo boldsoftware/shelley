@@ -420,6 +420,9 @@ func envPrompt(env *Env) string {
 			sb.WriteString("Any origin may fetch from them. Their pages cannot load anything from the app: Chrome keeps public pages off the local network.\n")
 		}
 	}
+	if len(env.Launch.Origins) > 0 {
+		sb.WriteString("\n\nONLY ORIGINS tabs may reach, besides any other hosts: " + strings.Join(env.Launch.Origins, ", ") + ". Requests to the rest fail.\n")
+	}
 	if len(env.Calls) > 0 {
 		sb.WriteString("\n\nCALLS available to call steps: " + strings.Join(slices.Sorted(maps.Keys(env.Calls)), ", ") + "\n")
 	}

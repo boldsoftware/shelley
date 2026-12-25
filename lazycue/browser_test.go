@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -877,6 +879,71 @@ func TestHosts(t *testing.T) {
 		Step{Action: ActionNavigate, Tab: "b", URL: "https://other.test/100%"},
 		Step{Action: ActionAssertText, Tab: "b", Selector: "body", Text: `parse "https://other.test/100%": invalid URL escape "%"`},
 	)
+}
+
+// Launch.Origins stops requests to every other origin, but those of Hosts,
+// in every tab and frame, and tells Blocked of each.
+func TestOrigins(t *testing.T) {
+	t.Parallel()
+	if os.Getenv("LAZYCUE_INTEGRATION") == "" {
+		t.Skip("set LAZYCUE_INTEGRATION=1 to run LazyCue browser tests")
+	}
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("a blocked origin got %s", r.URL)
+	}))
+	t.Cleanup(elsewhere.Close)
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ok" {
+			_, _ = w.Write([]byte("ok"))
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(blankPage))
+	}))
+	t.Cleanup(app.Close)
+	var mu sync.Mutex
+	var blocked []string
+	br, err := NewBrowser(context.Background(), Launch{
+		Origins: []string{app.URL},
+		Hosts: map[string]http.Handler{"https://other.test": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("other"))
+		})},
+		Blocked: func(url string) {
+			mu.Lock()
+			defer mu.Unlock()
+			blocked = append(blocked, url)
+		},
+	})
+	if err != nil {
+		t.Skipf("no browser available: %v", err)
+	}
+	t.Cleanup(br.Close)
+	runSteps(t, br, &Env{BaseURL: app.URL},
+		Step{Action: ActionNavigate, URL: "/"},
+		Step{Action: ActionEval, Expression: `fetch('/ok').then((r) => r.text())`, Expect: ptr("ok")},
+		Step{Action: ActionEval, Expression: `fetch('https://other.test/').then((r) => r.text())`, Expect: ptr("other")},
+		Step{Action: ActionEval, Expression: `fetch('` + elsewhere.URL + `/fetch', {mode: 'no-cors'}).then(() => 'reached', () => 'blocked')`, Expect: ptr("blocked")},
+		Step{Action: ActionEval, Expression: `new Promise((done) => { const f = document.createElement('iframe'); f.onload = () => done('loaded'); f.src = '` + elsewhere.URL + `/frame'; document.body.append(f) })`, Expect: ptr("loaded")},
+		Step{Action: ActionEval, Expression: `new Promise((done) => { const w = new Worker(URL.createObjectURL(new Blob([` + "`fetch('" + elsewhere.URL + "/worker', {mode: 'no-cors'}).then(() => postMessage('reached'), () => postMessage('blocked'))`" + `]))); w.onmessage = (e) => done(e.data) })`, Expect: ptr("blocked")},
+		Step{Action: ActionNavigate, Tab: "b", URL: "/"},
+		Step{Action: ActionEval, Tab: "b", Expression: `fetch('` + elsewhere.URL + `/tab', {mode: 'no-cors'}).then(() => 'reached', () => 'blocked')`, Expect: ptr("blocked")},
+	)
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{elsewhere.URL + "/fetch", elsewhere.URL + "/frame", elsewhere.URL + "/worker", elsewhere.URL + "/tab"}
+	if !slices.Equal(blocked, want) {
+		t.Errorf("blocked %q, want %q", blocked, want)
+	}
+}
+
+func TestOriginsAreOrigins(t *testing.T) {
+	t.Parallel()
+	for _, origin := range []string{"https://docs.example/", "docs.example", "https://docs.example/x"} {
+		_, err := NewBrowser(context.Background(), Launch{Origins: []string{origin}})
+		if err == nil || !strings.Contains(err.Error(), "is not an origin") {
+			t.Errorf("%q: %v", origin, err)
+		}
+	}
 }
 
 // A launch Chrome rejects says which part.

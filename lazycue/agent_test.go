@@ -292,3 +292,14 @@ func TestEnvPromptNamesTheHosts(t *testing.T) {
 		t.Errorf("prompt without hosts = %q", got)
 	}
 }
+
+// The agent hears that requests to other origins fail.
+func TestEnvPromptNamesTheOrigins(t *testing.T) {
+	got := envPrompt(&Env{Launch: Launch{Origins: []string{"http://127.0.0.1:1", "https://cdn.example"}}})
+	if !strings.Contains(got, "ONLY ORIGINS tabs may reach, besides any other hosts: http://127.0.0.1:1, https://cdn.example. Requests to the rest fail.\n") {
+		t.Errorf("origins prompt = %q", got)
+	}
+	if got := envPrompt(&Env{}); strings.Contains(got, "ONLY ORIGINS") {
+		t.Errorf("prompt without origins = %q", got)
+	}
+}

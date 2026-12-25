@@ -142,6 +142,13 @@ type Launch struct {
 	// LocalNetwork turns Chrome's local network access checks off, so that
 	// pages of Hosts, to Chrome public ones, may frame or fetch the app.
 	LocalNetwork bool
+	// Origins, when not empty, are the only origins besides Hosts' that
+	// tabs may reach: a request of a tab or frame to any other fails, as
+	// with a Playwright route of "**/*" that aborts it, and Blocked hears
+	// of it.
+	Origins []string
+	// Blocked is told the URL of each request Origins stopped.
+	Blocked func(url string)
 }
 
 func (l Launch) device() Device {
@@ -346,8 +353,13 @@ func CloseBrowsers() {
 // use the clipboard.
 func NewBrowser(parentCtx context.Context, launch Launch) (*Browser, error) {
 	for origin := range launch.Hosts {
-		if u, err := url.Parse(origin); err != nil || u.Scheme+"://"+u.Host != origin {
+		if !isOrigin(origin) {
 			return nil, fmt.Errorf("Launch.Hosts: %q is not an origin like https://docs.example", origin)
+		}
+	}
+	for _, origin := range launch.Origins {
+		if !isOrigin(origin) {
+			return nil, fmt.Errorf("Launch.Origins: %q is not an origin like https://docs.example", origin)
 		}
 	}
 	ch, err := sharedChrome(launch)
@@ -406,6 +418,11 @@ func openBrowser(parentCtx context.Context, ch *chrome, launch Launch) (*Browser
 	return b, nil
 }
 
+func isOrigin(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && u.Scheme+"://"+u.Host == s
+}
+
 // setUpTab makes a new tab start out as launch says. All of it is per tab in
 // Chrome, so a tab opened later needs it as much as the first.
 //
@@ -415,12 +432,16 @@ func setUpTab(ctx context.Context, launch Launch, st *tabState) error {
 	if err := page.Enable().Do(ctx); err != nil {
 		return err
 	}
-	if len(launch.Hosts) > 0 {
-		// For the requests control answers. chromedp turns site isolation
-		// off, so this covers cross-site iframes too: they are the page's.
+	if len(launch.Hosts) > 0 || len(launch.Origins) > 0 {
+		// For the requests control answers or stops. chromedp turns site
+		// isolation off, so this covers cross-site iframes too: they are
+		// the page's.
 		var patterns []*fetch.RequestPattern
 		for origin := range launch.Hosts {
 			patterns = append(patterns, &fetch.RequestPattern{URLPattern: origin + "/*"})
+		}
+		if len(launch.Origins) > 0 {
+			patterns = []*fetch.RequestPattern{{URLPattern: "*"}}
 		}
 		if err := fetch.Enable().WithPatterns(patterns).Do(ctx); err != nil {
 			return err
