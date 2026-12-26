@@ -1020,15 +1020,20 @@ document.elementFromPoint = function(...args) {
 for (const type of ['click', 'touchstart']) {
   document.addEventListener(type, e => log.push(type + ':' + e.target.id));
 }
+// Pages that drag (Monaco's selection, say) follow pointer moves.
+window.moves = [];
+document.addEventListener('pointermove', e => moves.push(e.target.id));
 </script></body></html>`)}
 	runSteps(t, br, env,
 		Step{Action: ActionNavigate, URL: "/"},
 		Step{Action: ActionEval, Expression: `shift = true`},
 		Step{Action: ActionClick, Selector: "#go"},
 		Step{Action: ActionEval, Expression: `log.join(' ')`, Expect: ptr("click:go")},
-		Step{Action: ActionEval, Expression: `go.style.left = '20px'; shift = true; log = []`},
+		Step{Action: ActionEval, Expression: `go.style.left = '20px'; shift = true; log = []; moves = []`},
 		Step{Action: ActionHover, Selector: "#go"},
 		Step{Action: ActionEval, Expression: `go.matches(':hover')`, Expect: ptr("true")},
+		// The blocked move is blocked as a pointer move too.
+		Step{Action: ActionEval, Expression: `moves.join(' ')`, Expect: ptr("go")},
 		Step{Action: ActionEval, Expression: `go.style.left = '20px'; shift = true`},
 		Step{Action: ActionTouch, Value: "start", Selector: "#go"},
 		Step{Action: ActionTouch, Value: "end"},

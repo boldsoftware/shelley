@@ -2301,12 +2301,15 @@ const interceptJS = `function intercept(el, sel, x, y, types) {
 // hitEvents are the events whose target a pointer step checks as they come,
 // as Playwright does: a click's presses, releases and clicks, a hover's
 // moves, and the touches of a touch start (a tap's); a touch move has none.
+// Unlike Playwright, a hover's moves include its pointer moves, which come
+// first: pages that drag follow those (Monaco extends a selection with
+// them), and a move they saw would not be undone by trying again.
 func hitEvents(step Step) []string {
 	switch {
 	case step.Action == ActionClick:
 		return []string{"mousedown", "mouseup", "pointerdown", "pointerup", "click", "auxclick", "dblclick", "contextmenu"}
 	case step.Action == ActionHover:
-		return []string{"mousemove"}
+		return []string{"pointermove", "mousemove"}
 	case step.Action == ActionTouch && step.Value == "start":
 		return []string{"pointerdown", "pointerup", "touchstart", "touchend", "touchcancel"}
 	}
