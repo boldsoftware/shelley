@@ -74,6 +74,15 @@
           </div>
         </div>
         <span
+          v-if="conversation.pinned_at && !conversation.archived"
+          class="drawer-pin-indicator"
+          :title="ctx.t('pin')"
+          :aria-label="ctx.t('pin')"
+          data-testid="conversation-pin-indicator"
+        >
+          <PinIcon />
+        </span>
+        <span
           v-if="!busy && convState.turn_interrupted && !conversation.parent_conversation_id"
           class="drawer-interrupted-indicator"
           title="Interrupted — open to continue"
@@ -551,6 +560,7 @@ import { COMPOSER_ROW_ID, ComposerPreviewKey } from "../../utils/composerRow";
 import { workspaceMode } from "../../utils/workspaceMode";
 import ActivityMark from "./ActivityMark.vue";
 import GearIcon from "./GearIcon.vue";
+import PinIcon from "./terminalIcons/PinIcon.vue";
 import CompactTime from "./CompactTime.vue";
 import ConversationThemes from "./ConversationThemes.vue";
 

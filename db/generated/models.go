@@ -87,6 +87,7 @@ type Conversation struct {
 	DraftUpdatedAt          *time.Time `json:"draft_updated_at"`
 	NextPromptQuickReplies  string     `json:"next_prompt_quick_replies"`
 	MovedTo                 *string    `json:"moved_to"`
+	PinnedAt                *time.Time `json:"pinned_at"`
 }
 
 type ConversationName struct {

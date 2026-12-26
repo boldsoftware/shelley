@@ -858,6 +858,22 @@ class ApiService {
     );
   }
 
+  async pinConversation(conversationId: string): Promise<Conversation> {
+    return apiJSON(
+      `/api/conversation/${conversationId}/pin`,
+      "Failed to pin conversation",
+      "POST",
+    );
+  }
+
+  async unpinConversation(conversationId: string): Promise<Conversation> {
+    return apiJSON(
+      `/api/conversation/${conversationId}/unpin`,
+      "Failed to unpin conversation",
+      "POST",
+    );
+  }
+
   async deleteConversation(conversationId: string): Promise<void> {
     await apiFetch(`/api/conversation/${conversationId}/delete`, "Failed to delete conversation", {
       method: "POST",

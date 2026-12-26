@@ -28,6 +28,7 @@ export interface Conversation {
   draft_updated_at: string | null;
   next_prompt_quick_replies: string;
   moved_to: string | null;
+  pinned_at: string | null;
 }
 
 export interface Usage {
@@ -183,6 +184,7 @@ export interface ConversationWithStateForTS {
   next_prompt_suggestion_seq: number;
   next_prompt_quick_replies: string;
   moved_to: string | null;
+  pinned_at: string | null;
   working: boolean;
   git_repo_root?: string;
   git_worktree_root?: string;

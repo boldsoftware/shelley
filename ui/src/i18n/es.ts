@@ -137,6 +137,8 @@ export const es: TranslationKeys = {
   rename: "Renombrar",
   editTags: "Editar etiquetas",
   markUnread: "Marcar como no leído",
+  pin: "Fijar",
+  unpin: "Desfijar",
   addTagPlaceholder: "Añadir etiqueta…",
   removeTag: "Quitar etiqueta",
   addTag: "Añadir",

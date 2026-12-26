@@ -375,13 +375,25 @@ SELECT COUNT(*) FROM conversations WHERE archived = FALSE AND parent_conversatio
 
 -- name: ArchiveConversation :one
 UPDATE conversations
-SET archived = TRUE
+SET archived = TRUE, pinned_at = NULL
 WHERE conversation_id = ?
 RETURNING *;
 
 -- name: UnarchiveConversation :one
 UPDATE conversations
 SET archived = FALSE, moved_to = NULL
+WHERE conversation_id = ?
+RETURNING *;
+
+-- name: PinConversation :one
+UPDATE conversations
+SET pinned_at = COALESCE(pinned_at, CURRENT_TIMESTAMP)
+WHERE conversation_id = ? AND archived = FALSE
+RETURNING *;
+
+-- name: UnpinConversation :one
+UPDATE conversations
+SET pinned_at = NULL
 WHERE conversation_id = ?
 RETURNING *;
 

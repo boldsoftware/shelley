@@ -13,9 +13,9 @@ import (
 
 const archiveConversation = `-- name: ArchiveConversation :one
 UPDATE conversations
-SET archived = TRUE
+SET archived = TRUE, pinned_at = NULL
 WHERE conversation_id = ?
-RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to
+RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at
 `
 
 func (q *Queries) ArchiveConversation(ctx context.Context, conversationID string) (Conversation, error) {
@@ -46,6 +46,7 @@ func (q *Queries) ArchiveConversation(ctx context.Context, conversationID string
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }
@@ -222,7 +223,7 @@ func (q *Queries) CountWorkingSubagents(ctx context.Context) ([]CountWorkingSuba
 const createChannelConversation = `-- name: CreateChannelConversation :one
 INSERT INTO conversations (conversation_id, user_initiated, model, conversation_options, external_conversation_id, external_endpoint)
 VALUES (?, TRUE, ?, ?, ?, ?)
-RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to
+RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at
 `
 
 type CreateChannelConversationParams struct {
@@ -267,6 +268,7 @@ func (q *Queries) CreateChannelConversation(ctx context.Context, arg CreateChann
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }
@@ -274,7 +276,7 @@ func (q *Queries) CreateChannelConversation(ctx context.Context, arg CreateChann
 const createConversation = `-- name: CreateConversation :one
 INSERT INTO conversations (conversation_id, slug, user_initiated, cwd, model, conversation_options)
 VALUES (?, ?, ?, ?, ?, ?)
-RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to
+RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at
 `
 
 type CreateConversationParams struct {
@@ -321,6 +323,7 @@ func (q *Queries) CreateConversation(ctx context.Context, arg CreateConversation
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }
@@ -329,7 +332,7 @@ const createDraftConversation = `-- name: CreateDraftConversation :one
 INSERT INTO conversations (conversation_id, slug, user_initiated, cwd, model, conversation_options, is_draft, draft, draft_updated_at)
 VALUES (?1, ?2, TRUE, ?3, ?4, ?5, TRUE, ?6,
     strftime('%Y-%m-%d %H:%M:%f', CAST(?7 AS TEXT)))
-RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to
+RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at
 `
 
 type CreateDraftConversationParams struct {
@@ -381,6 +384,7 @@ func (q *Queries) CreateDraftConversation(ctx context.Context, arg CreateDraftCo
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }
@@ -388,7 +392,7 @@ func (q *Queries) CreateDraftConversation(ctx context.Context, arg CreateDraftCo
 const createSubagentConversation = `-- name: CreateSubagentConversation :one
 INSERT INTO conversations (conversation_id, slug, user_initiated, cwd, parent_conversation_id)
 VALUES (?, ?, FALSE, ?, ?)
-RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to
+RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at
 `
 
 type CreateSubagentConversationParams struct {
@@ -431,6 +435,7 @@ func (q *Queries) CreateSubagentConversation(ctx context.Context, arg CreateSuba
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }
@@ -480,7 +485,7 @@ func (q *Queries) ForceUpdateConversationModel(ctx context.Context, arg ForceUpd
 }
 
 const getConversation = `-- name: GetConversation :one
-SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to FROM conversations
+SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at FROM conversations
 WHERE conversation_id = ?
 `
 
@@ -512,6 +517,7 @@ func (q *Queries) GetConversation(ctx context.Context, conversationID string) (C
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }
@@ -531,7 +537,7 @@ func (q *Queries) GetConversationAwaiting(ctx context.Context, conversationID st
 }
 
 const getConversationBySlug = `-- name: GetConversationBySlug :one
-SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to FROM conversations
+SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at FROM conversations
 WHERE slug = ?
 `
 
@@ -563,12 +569,13 @@ func (q *Queries) GetConversationBySlug(ctx context.Context, slug *string) (Conv
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }
 
 const getConversationBySlugAndParent = `-- name: GetConversationBySlugAndParent :one
-SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to FROM conversations
+SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at FROM conversations
 WHERE slug = ? AND parent_conversation_id = ?
 `
 
@@ -605,6 +612,7 @@ func (q *Queries) GetConversationBySlugAndParent(ctx context.Context, arg GetCon
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }
@@ -773,7 +781,7 @@ func (q *Queries) GetSubagentUsage(ctx context.Context, parentConversationID *st
 }
 
 const getSubagents = `-- name: GetSubagents :many
-SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to FROM conversations
+SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at FROM conversations
 WHERE parent_conversation_id = ?
 ORDER BY created_at ASC
 `
@@ -812,6 +820,7 @@ func (q *Queries) GetSubagents(ctx context.Context, parentConversationID *string
 			&i.DraftUpdatedAt,
 			&i.NextPromptQuickReplies,
 			&i.MovedTo,
+			&i.PinnedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -875,7 +884,7 @@ SET current_generation = current_generation + 1,
     turn_interrupted = FALSE,
     updated_at = CURRENT_TIMESTAMP
 WHERE conversation_id = ?
-RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to
+RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at
 `
 
 func (q *Queries) IncrementConversationGeneration(ctx context.Context, conversationID string) (Conversation, error) {
@@ -906,6 +915,7 @@ func (q *Queries) IncrementConversationGeneration(ctx context.Context, conversat
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }
@@ -943,7 +953,7 @@ func (q *Queries) ListAgentWorkingConversationIDs(ctx context.Context) ([]string
 }
 
 const listAllConversations = `-- name: ListAllConversations :many
-SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, c.cwd, c.archived, c.parent_conversation_id, c.model, c.conversation_options, c.current_generation, c.agent_working, c.tags, c.is_draft, c.draft, c.queued_messages, c.turn_interrupted, c.external_conversation_id, c.external_endpoint, c.next_prompt_suggestion, c.next_prompt_suggestion_seq, c.draft_updated_at, c.next_prompt_quick_replies, c.moved_to,
+SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, c.cwd, c.archived, c.parent_conversation_id, c.model, c.conversation_options, c.current_generation, c.agent_working, c.tags, c.is_draft, c.draft, c.queued_messages, c.turn_interrupted, c.external_conversation_id, c.external_endpoint, c.next_prompt_suggestion, c.next_prompt_suggestion_seq, c.draft_updated_at, c.next_prompt_quick_replies, c.moved_to, c.pinned_at,
   -- See conversation_previews.
   CAST(COALESCE((
     SELECT p.preview_packed FROM conversation_previews p
@@ -1031,6 +1041,7 @@ func (q *Queries) ListAllConversations(ctx context.Context, arg ListAllConversat
 			&i.Conversation.DraftUpdatedAt,
 			&i.Conversation.NextPromptQuickReplies,
 			&i.Conversation.MovedTo,
+			&i.Conversation.PinnedAt,
 			&i.PreviewPacked,
 			&i.MaxSequenceID,
 			&i.ParticipantsJson,
@@ -1052,7 +1063,7 @@ func (q *Queries) ListAllConversations(ctx context.Context, arg ListAllConversat
 }
 
 const listArchivedConversations = `-- name: ListArchivedConversations :many
-SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to FROM conversations
+SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at FROM conversations
 WHERE archived = TRUE
 ORDER BY updated_at DESC
 LIMIT ? OFFSET ?
@@ -1097,6 +1108,7 @@ func (q *Queries) ListArchivedConversations(ctx context.Context, arg ListArchive
 			&i.DraftUpdatedAt,
 			&i.NextPromptQuickReplies,
 			&i.MovedTo,
+			&i.PinnedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1112,7 +1124,7 @@ func (q *Queries) ListArchivedConversations(ctx context.Context, arg ListArchive
 }
 
 const listChannelConversationsWithQueuedMessages = `-- name: ListChannelConversationsWithQueuedMessages :many
-SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to FROM conversations
+SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at FROM conversations
 WHERE queued_messages != '[]' AND (external_conversation_id IS NOT NULL OR EXISTS (
     SELECT 1 FROM json_each(CASE WHEN json_valid(queued_messages) THEN queued_messages ELSE '[]' END)
     WHERE CASE WHEN type = 'object' THEN (
@@ -1162,6 +1174,7 @@ func (q *Queries) ListChannelConversationsWithQueuedMessages(ctx context.Context
 			&i.DraftUpdatedAt,
 			&i.NextPromptQuickReplies,
 			&i.MovedTo,
+			&i.PinnedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1177,7 +1190,7 @@ func (q *Queries) ListChannelConversationsWithQueuedMessages(ctx context.Context
 }
 
 const listConversations = `-- name: ListConversations :many
-SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, c.cwd, c.archived, c.parent_conversation_id, c.model, c.conversation_options, c.current_generation, c.agent_working, c.tags, c.is_draft, c.draft, c.queued_messages, c.turn_interrupted, c.external_conversation_id, c.external_endpoint, c.next_prompt_suggestion, c.next_prompt_suggestion_seq, c.draft_updated_at, c.next_prompt_quick_replies, c.moved_to,
+SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, c.cwd, c.archived, c.parent_conversation_id, c.model, c.conversation_options, c.current_generation, c.agent_working, c.tags, c.is_draft, c.draft, c.queued_messages, c.turn_interrupted, c.external_conversation_id, c.external_endpoint, c.next_prompt_suggestion, c.next_prompt_suggestion_seq, c.draft_updated_at, c.next_prompt_quick_replies, c.moved_to, c.pinned_at,
   -- See conversation_previews.
   CAST(COALESCE((
     SELECT p.preview_packed FROM conversation_previews p
@@ -1268,6 +1281,7 @@ func (q *Queries) ListConversations(ctx context.Context, arg ListConversationsPa
 			&i.Conversation.DraftUpdatedAt,
 			&i.Conversation.NextPromptQuickReplies,
 			&i.Conversation.MovedTo,
+			&i.Conversation.PinnedAt,
 			&i.PreviewPacked,
 			&i.MaxSequenceID,
 			&i.ParticipantsJson,
@@ -1289,7 +1303,7 @@ func (q *Queries) ListConversations(ctx context.Context, arg ListConversationsPa
 }
 
 const listConversationsByID = `-- name: ListConversationsByID :many
-SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, c.cwd, c.archived, c.parent_conversation_id, c.model, c.conversation_options, c.current_generation, c.agent_working, c.tags, c.is_draft, c.draft, c.queued_messages, c.turn_interrupted, c.external_conversation_id, c.external_endpoint, c.next_prompt_suggestion, c.next_prompt_suggestion_seq, c.draft_updated_at, c.next_prompt_quick_replies, c.moved_to,
+SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, c.cwd, c.archived, c.parent_conversation_id, c.model, c.conversation_options, c.current_generation, c.agent_working, c.tags, c.is_draft, c.draft, c.queued_messages, c.turn_interrupted, c.external_conversation_id, c.external_endpoint, c.next_prompt_suggestion, c.next_prompt_suggestion_seq, c.draft_updated_at, c.next_prompt_quick_replies, c.moved_to, c.pinned_at,
   -- See conversation_previews.
   CAST(COALESCE((
     SELECT p.preview_packed FROM conversation_previews p
@@ -1376,6 +1390,7 @@ func (q *Queries) ListConversationsByID(ctx context.Context, ids []string) ([]Li
 			&i.Conversation.DraftUpdatedAt,
 			&i.Conversation.NextPromptQuickReplies,
 			&i.Conversation.MovedTo,
+			&i.Conversation.PinnedAt,
 			&i.PreviewPacked,
 			&i.MaxSequenceID,
 			&i.ParticipantsJson,
@@ -1397,7 +1412,7 @@ func (q *Queries) ListConversationsByID(ctx context.Context, ids []string) ([]Li
 }
 
 const listConversationsWithQueuedTranscriptions = `-- name: ListConversationsWithQueuedTranscriptions :many
-SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to FROM conversations
+SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at FROM conversations
 WHERE queued_messages LIKE '%"kind":"transcription"%'
 ORDER BY created_at ASC
 `
@@ -1438,6 +1453,7 @@ func (q *Queries) ListConversationsWithQueuedTranscriptions(ctx context.Context)
 			&i.DraftUpdatedAt,
 			&i.NextPromptQuickReplies,
 			&i.MovedTo,
+			&i.PinnedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1456,7 +1472,7 @@ const markConversationMoved = `-- name: MarkConversationMoved :one
 UPDATE conversations
 SET archived = TRUE, moved_to = ?1
 WHERE conversation_id = ?2
-RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to
+RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at
 `
 
 type MarkConversationMovedParams struct {
@@ -1492,6 +1508,7 @@ func (q *Queries) MarkConversationMoved(ctx context.Context, arg MarkConversatio
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }
@@ -1526,11 +1543,51 @@ func (q *Queries) MarkUpgradeResumeInterrupted(ctx context.Context, arg MarkUpgr
 	return result.RowsAffected()
 }
 
+const pinConversation = `-- name: PinConversation :one
+UPDATE conversations
+SET pinned_at = COALESCE(pinned_at, CURRENT_TIMESTAMP)
+WHERE conversation_id = ? AND archived = FALSE
+RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at
+`
+
+func (q *Queries) PinConversation(ctx context.Context, conversationID string) (Conversation, error) {
+	row := q.db.QueryRowContext(ctx, pinConversation, conversationID)
+	var i Conversation
+	err := row.Scan(
+		&i.ConversationID,
+		&i.Slug,
+		&i.UserInitiated,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Cwd,
+		&i.Archived,
+		&i.ParentConversationID,
+		&i.Model,
+		&i.ConversationOptions,
+		&i.CurrentGeneration,
+		&i.AgentWorking,
+		&i.Tags,
+		&i.IsDraft,
+		&i.Draft,
+		&i.QueuedMessages,
+		&i.TurnInterrupted,
+		&i.ExternalConversationID,
+		&i.ExternalEndpoint,
+		&i.NextPromptSuggestion,
+		&i.NextPromptSuggestionSeq,
+		&i.DraftUpdatedAt,
+		&i.NextPromptQuickReplies,
+		&i.MovedTo,
+		&i.PinnedAt,
+	)
+	return i, err
+}
+
 const promoteDraftConversation = `-- name: PromoteDraftConversation :one
 UPDATE conversations
 SET is_draft = FALSE, updated_at = CURRENT_TIMESTAMP
 WHERE conversation_id = ? AND is_draft = TRUE
-RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to
+RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at
 `
 
 // Clears the draft state when the user sends the first message. The text
@@ -1564,6 +1621,7 @@ func (q *Queries) PromoteDraftConversation(ctx context.Context, conversationID s
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }
@@ -1787,7 +1845,7 @@ func (q *Queries) ResetAllAgentWorking(ctx context.Context) error {
 }
 
 const searchArchivedConversations = `-- name: SearchArchivedConversations :many
-SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to FROM conversations
+SELECT conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at FROM conversations
 WHERE slug LIKE '%' || ? || '%' AND archived = TRUE
 ORDER BY updated_at DESC
 LIMIT ? OFFSET ?
@@ -1833,6 +1891,7 @@ func (q *Queries) SearchArchivedConversations(ctx context.Context, arg SearchArc
 			&i.DraftUpdatedAt,
 			&i.NextPromptQuickReplies,
 			&i.MovedTo,
+			&i.PinnedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1848,7 +1907,7 @@ func (q *Queries) SearchArchivedConversations(ctx context.Context, arg SearchArc
 }
 
 const searchConversations = `-- name: SearchConversations :many
-SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, c.cwd, c.archived, c.parent_conversation_id, c.model, c.conversation_options, c.current_generation, c.agent_working, c.tags, c.is_draft, c.draft, c.queued_messages, c.turn_interrupted, c.external_conversation_id, c.external_endpoint, c.next_prompt_suggestion, c.next_prompt_suggestion_seq, c.draft_updated_at, c.next_prompt_quick_replies, c.moved_to,
+SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, c.cwd, c.archived, c.parent_conversation_id, c.model, c.conversation_options, c.current_generation, c.agent_working, c.tags, c.is_draft, c.draft, c.queued_messages, c.turn_interrupted, c.external_conversation_id, c.external_endpoint, c.next_prompt_suggestion, c.next_prompt_suggestion_seq, c.draft_updated_at, c.next_prompt_quick_replies, c.moved_to, c.pinned_at,
   -- See conversation_previews.
   CAST(COALESCE((
     SELECT p.preview_packed FROM conversation_previews p
@@ -1934,6 +1993,7 @@ func (q *Queries) SearchConversations(ctx context.Context, arg SearchConversatio
 			&i.Conversation.DraftUpdatedAt,
 			&i.Conversation.NextPromptQuickReplies,
 			&i.Conversation.MovedTo,
+			&i.Conversation.PinnedAt,
 			&i.PreviewPacked,
 			&i.MaxSequenceID,
 			&i.ParticipantsJson,
@@ -1967,7 +2027,7 @@ WITH fts_hits AS (
   ORDER BY eligible.updated_at DESC
   LIMIT ?4 + ?3
 )
-SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, c.cwd, c.archived, c.parent_conversation_id, c.model, c.conversation_options, c.current_generation, c.agent_working, c.tags, c.is_draft, c.draft, c.queued_messages, c.turn_interrupted, c.external_conversation_id, c.external_endpoint, c.next_prompt_suggestion, c.next_prompt_suggestion_seq, c.draft_updated_at, c.next_prompt_quick_replies, c.moved_to,
+SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, c.cwd, c.archived, c.parent_conversation_id, c.model, c.conversation_options, c.current_generation, c.agent_working, c.tags, c.is_draft, c.draft, c.queued_messages, c.turn_interrupted, c.external_conversation_id, c.external_endpoint, c.next_prompt_suggestion, c.next_prompt_suggestion_seq, c.draft_updated_at, c.next_prompt_quick_replies, c.moved_to, c.pinned_at,
   CAST(CASE WHEN c.slug LIKE ?1 ESCAPE '\' THEN 0 ELSE 1 END AS INTEGER) AS slug_rank,
   -- See conversation_previews.
   CAST(COALESCE((
@@ -2073,6 +2133,7 @@ func (q *Queries) SearchConversationsFTSList(ctx context.Context, arg SearchConv
 			&i.Conversation.DraftUpdatedAt,
 			&i.Conversation.NextPromptQuickReplies,
 			&i.Conversation.MovedTo,
+			&i.Conversation.PinnedAt,
 			&i.SlugRank,
 			&i.PreviewPacked,
 			&i.MaxSequenceID,
@@ -2168,7 +2229,7 @@ func (q *Queries) SearchConversationsFTSSnippets(ctx context.Context, arg Search
 }
 
 const searchConversationsWithMessages = `-- name: SearchConversationsWithMessages :many
-SELECT DISTINCT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, c.cwd, c.archived, c.parent_conversation_id, c.model, c.conversation_options, c.current_generation, c.agent_working, c.tags, c.is_draft, c.draft, c.queued_messages, c.turn_interrupted, c.external_conversation_id, c.external_endpoint, c.next_prompt_suggestion, c.next_prompt_suggestion_seq, c.draft_updated_at, c.next_prompt_quick_replies, c.moved_to,
+SELECT DISTINCT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, c.cwd, c.archived, c.parent_conversation_id, c.model, c.conversation_options, c.current_generation, c.agent_working, c.tags, c.is_draft, c.draft, c.queued_messages, c.turn_interrupted, c.external_conversation_id, c.external_endpoint, c.next_prompt_suggestion, c.next_prompt_suggestion_seq, c.draft_updated_at, c.next_prompt_quick_replies, c.moved_to, c.pinned_at,
   CAST(CASE WHEN c.slug LIKE '%' || ?1 || '%' THEN 0 ELSE 1 END AS INTEGER) AS slug_rank,
   -- See conversation_previews.
   CAST(COALESCE((
@@ -2264,6 +2325,7 @@ func (q *Queries) SearchConversationsWithMessages(ctx context.Context, arg Searc
 			&i.Conversation.DraftUpdatedAt,
 			&i.Conversation.NextPromptQuickReplies,
 			&i.Conversation.MovedTo,
+			&i.Conversation.PinnedAt,
 			&i.SlugRank,
 			&i.PreviewPacked,
 			&i.MaxSequenceID,
@@ -2315,7 +2377,7 @@ SET current_generation = ?1,
     turn_interrupted = ?2,
     updated_at = CURRENT_TIMESTAMP
 WHERE conversation_id = ?3
-RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to
+RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at
 `
 
 type SetConversationGenerationParams struct {
@@ -2355,6 +2417,7 @@ func (q *Queries) SetConversationGeneration(ctx context.Context, arg SetConversa
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }
@@ -2409,7 +2472,7 @@ const unarchiveConversation = `-- name: UnarchiveConversation :one
 UPDATE conversations
 SET archived = FALSE, moved_to = NULL
 WHERE conversation_id = ?
-RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to
+RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at
 `
 
 func (q *Queries) UnarchiveConversation(ctx context.Context, conversationID string) (Conversation, error) {
@@ -2440,6 +2503,47 @@ func (q *Queries) UnarchiveConversation(ctx context.Context, conversationID stri
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
+	)
+	return i, err
+}
+
+const unpinConversation = `-- name: UnpinConversation :one
+UPDATE conversations
+SET pinned_at = NULL
+WHERE conversation_id = ?
+RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at
+`
+
+func (q *Queries) UnpinConversation(ctx context.Context, conversationID string) (Conversation, error) {
+	row := q.db.QueryRowContext(ctx, unpinConversation, conversationID)
+	var i Conversation
+	err := row.Scan(
+		&i.ConversationID,
+		&i.Slug,
+		&i.UserInitiated,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Cwd,
+		&i.Archived,
+		&i.ParentConversationID,
+		&i.Model,
+		&i.ConversationOptions,
+		&i.CurrentGeneration,
+		&i.AgentWorking,
+		&i.Tags,
+		&i.IsDraft,
+		&i.Draft,
+		&i.QueuedMessages,
+		&i.TurnInterrupted,
+		&i.ExternalConversationID,
+		&i.ExternalEndpoint,
+		&i.NextPromptSuggestion,
+		&i.NextPromptSuggestionSeq,
+		&i.DraftUpdatedAt,
+		&i.NextPromptQuickReplies,
+		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }
@@ -2448,7 +2552,7 @@ const updateConversationCwd = `-- name: UpdateConversationCwd :one
 UPDATE conversations
 SET cwd = ?, updated_at = CURRENT_TIMESTAMP
 WHERE conversation_id = ?
-RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to
+RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at
 `
 
 type UpdateConversationCwdParams struct {
@@ -2484,6 +2588,7 @@ func (q *Queries) UpdateConversationCwd(ctx context.Context, arg UpdateConversat
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }
@@ -2501,7 +2606,7 @@ SET draft = COALESCE(?1, draft),
     updated_at = CASE WHEN is_draft THEN strftime('%Y-%m-%d %H:%M:%S', CAST(?2 AS TEXT)) ELSE updated_at END
 WHERE conversation_id = ?5
   AND (is_draft = TRUE OR (?3 IS NULL AND ?4 IS NULL))
-RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to
+RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at
 `
 
 type UpdateConversationDraftParams struct {
@@ -2558,6 +2663,7 @@ func (q *Queries) UpdateConversationDraft(ctx context.Context, arg UpdateConvers
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }
@@ -2598,7 +2704,7 @@ const updateConversationParent = `-- name: UpdateConversationParent :one
 UPDATE conversations
 SET parent_conversation_id = ?, updated_at = CURRENT_TIMESTAMP
 WHERE conversation_id = ?
-RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to
+RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at
 `
 
 type UpdateConversationParentParams struct {
@@ -2634,6 +2740,7 @@ func (q *Queries) UpdateConversationParent(ctx context.Context, arg UpdateConver
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }
@@ -2660,7 +2767,7 @@ const updateConversationSlug = `-- name: UpdateConversationSlug :one
 UPDATE conversations
 SET slug = ?, updated_at = CURRENT_TIMESTAMP
 WHERE conversation_id = ?
-RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to
+RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at
 `
 
 type UpdateConversationSlugParams struct {
@@ -2696,6 +2803,7 @@ func (q *Queries) UpdateConversationSlug(ctx context.Context, arg UpdateConversa
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }
@@ -2704,7 +2812,7 @@ const updateConversationTags = `-- name: UpdateConversationTags :one
 UPDATE conversations
 SET tags = ?
 WHERE conversation_id = ?
-RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to
+RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to, pinned_at
 `
 
 type UpdateConversationTagsParams struct {
@@ -2742,6 +2850,7 @@ func (q *Queries) UpdateConversationTags(ctx context.Context, arg UpdateConversa
 		&i.DraftUpdatedAt,
 		&i.NextPromptQuickReplies,
 		&i.MovedTo,
+		&i.PinnedAt,
 	)
 	return i, err
 }

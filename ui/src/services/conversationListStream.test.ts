@@ -30,6 +30,7 @@ function conv(id: string, slug: string, working = false): ConversationWithState 
     next_prompt_suggestion_seq: 0,
     next_prompt_quick_replies: "[]",
     moved_to: null,
+    pinned_at: null,
     tags: "[]",
     is_draft: false,
     draft: "",

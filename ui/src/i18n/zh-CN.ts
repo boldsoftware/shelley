@@ -135,6 +135,8 @@ export const zhCN: TranslationKeys = {
   rename: "重命名",
   editTags: "编辑标签",
   markUnread: "标记为未读",
+  pin: "置顶",
+  unpin: "取消置顶",
   addTagPlaceholder: "添加标签…",
   removeTag: "删除标签",
   addTag: "添加",

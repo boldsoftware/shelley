@@ -2753,6 +2753,40 @@ func (db *DB) UnarchiveConversation(ctx context.Context, conversationID string) 
 	return &conversation, err
 }
 
+// ErrConversationArchived is returned when trying to pin an archived conversation.
+var ErrConversationArchived = errors.New("conversation is archived")
+
+// PinConversation pins an unarchived conversation to the top of the drawer.
+// Pinning an already-pinned conversation keeps its existing pinned_at timestamp.
+func (db *DB) PinConversation(ctx context.Context, conversationID string) (*generated.Conversation, error) {
+	conversation, err := db.QueriesTxRes(ctx, func(q *generated.Queries) (generated.Conversation, error) {
+		pinned, err := q.PinConversation(ctx, conversationID)
+		if err == nil {
+			return pinned, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return generated.Conversation{}, err
+		}
+		existing, getErr := q.GetConversation(ctx, conversationID)
+		if getErr != nil {
+			return generated.Conversation{}, getErr
+		}
+		if existing.Archived {
+			return generated.Conversation{}, ErrConversationArchived
+		}
+		return generated.Conversation{}, err
+	})
+	return &conversation, err
+}
+
+// UnpinConversation clears a conversation's pinned_at timestamp.
+func (db *DB) UnpinConversation(ctx context.Context, conversationID string) (*generated.Conversation, error) {
+	conversation, err := db.QueriesTxRes(ctx, func(q *generated.Queries) (generated.Conversation, error) {
+		return q.UnpinConversation(ctx, conversationID)
+	})
+	return &conversation, err
+}
+
 // DeleteConversation deletes a conversation and all its messages
 func (db *DB) DeleteConversation(ctx context.Context, conversationID string) error {
 	return db.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
