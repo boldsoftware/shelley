@@ -158,8 +158,11 @@ func (q *Queries) RegisterBuiltinProfile(ctx context.Context, name string) error
 }
 
 const restoreBuiltinProfile = `-- name: RestoreBuiltinProfile :one
-UPDATE profiles SET settings = ?, user_edited = FALSE
-WHERE name = ? AND builtin
+UPDATE profiles SET settings = CASE
+    WHEN json_type(settings, '$.enabled_executable_tools') IS NULL THEN ?1
+    ELSE json_set(?1, '$.enabled_executable_tools', json_extract(settings, '$.enabled_executable_tools'))
+END, user_edited = FALSE
+WHERE name = ?2 AND builtin
 RETURNING name, is_default, settings, builtin, user_edited
 `
 

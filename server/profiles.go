@@ -361,9 +361,17 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 		if problem = cmp.Or(voicePromptProblem(voicePrompt), st.validate(s.getModelList(), st.Model != existing.Model)); problem != "" {
 			return nil
 		}
-		if existing.Settings.equal(st) && existing.VoicePrompt == voicePrompt && slices.Equal(existing.EnabledExecutableTools, tools) {
+		if existing.Settings.equal(st) && existing.VoicePrompt == voicePrompt {
 			updated = existing
-			return nil
+			if slices.Equal(existing.EnabledExecutableTools, tools) {
+				return nil
+			}
+			b, err := json.Marshal(tools)
+			if err != nil {
+				return err
+			}
+			updated.EnabledExecutableTools = tools
+			return q.SetProfileExecutableTools(ctx, generated.SetProfileExecutableToolsParams{Name: name, Tools: string(b)})
 		}
 		row, err = q.UpdateProfile(ctx, generated.UpdateProfileParams{Name: name, Settings: encodeProfile(st, voicePrompt, tools)})
 		if err != nil {

@@ -44,7 +44,7 @@ export interface SettingsKnob {
   /** Saves the settings into the profile they came from. */
   updateProfile: () => Promise<void>;
   /** Saves the settings as a new profile, which they then come from. */
-  saveAsProfile: (name: string) => Promise<void>;
+  saveAsProfile: (name: string, grants: string[]) => Promise<void>;
   configureTools: () => void;
   editProfiles: () => void;
 }

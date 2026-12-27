@@ -1075,6 +1075,7 @@ import {
   apiJSON,
   checkoutTarget,
   modelProvidersApi,
+  executableToolsApi,
   profilesApi,
 } from "../../services/api";
 import { btwStore } from "../../services/btwStore";
@@ -2860,8 +2861,9 @@ const knob = computed<SettingsKnob>(() => {
       await profilesApi.update(profile, settingsOf(settings, p));
       await reloadProfiles();
     },
-    saveAsProfile: async (name) => {
-      await profilesApi.create(name, settingsOf(settings, p));
+    saveAsProfile: async (name, grants) => {
+      const registry = grants.length ? await executableToolsApi.list() : undefined;
+      await profilesApi.create(name, settingsOf(settings, p), undefined, grants, registry?.revision);
       await reloadProfiles();
       // The settings are now this profile's; this only relabels them.
       await useProfile(name);

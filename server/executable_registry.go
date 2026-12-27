@@ -230,7 +230,7 @@ func (s *Server) handleGetExecutableTools(w http.ResponseWriter, r *http.Request
 	unavailable := make(map[string]string)
 	for _, d := range defs {
 		if executableToolProblem(d) != "" {
-			unavailable[d.Name] = "Unavailable. Remove this entry and re-register a trusted executable."
+			unavailable[d.Name] = "Unavailable. Check the file and its execute permission at the registered path."
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -290,8 +290,16 @@ func (s *Server) handlePutExecutableTools(w http.ResponseWriter, r *http.Request
 		BaseRevision string   `json:"base_revision"`
 		Keep         []string `json:"keep"`
 		Receipts     []string `json:"receipts"`
+		Registration *struct {
+			Name string `json:"name"`
+			Hint string `json:"hint"`
+		} `json:"registration"`
 	}
 	if !decodeStrict(w, r, &body) {
+		return
+	}
+	if body.Registration != nil && len(body.Receipts) != 1 {
+		http.Error(w, "registration requires one help preview", http.StatusBadRequest)
 		return
 	}
 	if body.BaseRevision == "" {
@@ -328,6 +336,12 @@ func (s *Server) handlePutExecutableTools(w http.ResponseWriter, r *http.Request
 				return err
 			}
 			def := review.Tool
+			if meta := body.Registration; meta != nil {
+				if review.Previous != nil {
+					return fmt.Errorf("%w: cannot rename a registered tool", errExecutableRegistry)
+				}
+				def.Name, def.Hint = meta.Name, strings.TrimSpace(meta.Hint)
+			}
 			if problem := executableToolProblem(def); problem != "" {
 				return fmt.Errorf("%w: %s", errExecutableRegistry, problem)
 			}
@@ -413,7 +427,7 @@ func (s *Server) handleRefreshExecutableTool(w http.ResponseWriter, r *http.Requ
 	}
 	old := defs[i]
 	if executableToolProblem(old) != "" {
-		http.Error(w, "remove this entry and re-register a trusted executable", http.StatusBadRequest)
+		http.Error(w, "check the registered file and its execute permission", http.StatusBadRequest)
 		return
 	}
 	def, err := claudetool.HelpExecutable(r.Context(), old.Path, old.Name, old.Hint)
@@ -507,7 +521,8 @@ func (s *Server) guardExecutableTools(tools []*llm.Tool, profile string, defs []
 			if i < 0 {
 				return llm.ToolOut{Error: fmt.Errorf("executable tool %q is no longer granted", expected.Name)}
 			}
-			if !reflect.DeepEqual(current[i], expected) {
+			// Hint edits only affect instructions for future turns.
+			if current[i].Path != expected.Path || current[i].Help != expected.Help {
 				return llm.ToolOut{Error: fmt.Errorf("executable tool %q definition has changed", expected.Name)}
 			}
 			return run(ctx, input)

@@ -346,7 +346,7 @@
               <form
                 v-if="newProfileName !== null"
                 class="model-picker-profile-new"
-                @submit.prevent="profileAction(() => knob!.saveAsProfile(newProfileName!.trim()))"
+                @submit.prevent="profileAction(() => knob!.saveAsProfile(newProfileName!.trim(), copyAccess ? profileGrants : []))"
               >
                 <input
                   ref="newProfileInput"
@@ -363,6 +363,10 @@
                 <button class="model-picker-link" type="button" @click="cancelSaveAsNew">
                   {{ t("cancel") }}
                 </button>
+                <label v-if="profileGrants.length" class="model-picker-copy-access">
+                  <input v-model="copyAccess" type="checkbox" />
+                  Copy host tool access: {{ profileGrants.join(", ") }}
+                </label>
               </form>
               <div v-else class="model-picker-profile-actions">
                 <button
@@ -834,6 +838,10 @@ const profileSaved = computed(
   () => !!props.knob?.profiles.some((p) => p.name === props.knob?.profile),
 );
 const newProfileName = ref<string | null>(null);
+const copyAccess = ref(false);
+const profileGrants = computed(() =>
+  props.knob?.profiles.find((p) => p.name === props.knob?.profile)?.enabled_executable_tools ?? [],
+);
 const newProfileInput = ref<HTMLInputElement | null>(null);
 const saveAsNewButton = ref<HTMLButtonElement | null>(null);
 const profilePills = ref<HTMLElement | null>(null);
@@ -874,6 +882,7 @@ function onHide() {
   profileError.value = "";
 }
 async function startSaveAsNew() {
+  copyAccess.value = false;
   newProfileName.value = "";
   await nextTick();
   newProfileInput.value?.focus();

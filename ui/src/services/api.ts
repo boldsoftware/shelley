@@ -1621,7 +1621,12 @@ export const executableToolsApi = {
       name,
     });
   },
-  async save(tools: { base_revision: string; keep: string[]; receipts: string[] }): Promise<void> {
+  async save(tools: {
+    base_revision: string;
+    keep: string[];
+    receipts: string[];
+    registration?: { name: string; hint: string };
+  }): Promise<void> {
     await apiFetch(
       "/api/executable-tools",
       "Failed to save executable tools",

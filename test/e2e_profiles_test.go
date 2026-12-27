@@ -478,7 +478,7 @@ func TestE2EProfilesPolicyEditor(t *testing.T) {
 func TestE2EProfilesExecutableToolsEditor(t *testing.T) {
 	e2e(t, useful(0), `Executable tools are registered globally and granted explicitly per profile. `+menusOpenModelPickerHow+`
 The grant controls are buttons, not native inputs. The "grant" is [role=radiogroup][aria-label="printf"]. Its "On" and "Off" buttons have role="radio"; assert the selected button's aria-checked attribute equals "true".
-1. On /new, wait for [data-testid="message-input"] to be visible. Press "k" with modifier "Control". Fill ".command-palette-input" with "Executable tools", wait for the first ".command-palette-item" to show the exact title "Executable tools", then press Enter. In the registry dialog, click "+ Add executable". In "Select Executable", fill the path input with "{{EXECUTABLE}}", then verify the picker warns that it runs on the Shelley host before saving. Click "Read help" in the picker. Verify the review shows "Usage:" and "FORMAT". Click "Add tool". Wait for the desktop registry list to show printf. Click the visible [aria-label="Close modal"] button in the registry dialog and wait for that dialog to be hidden.
+1. On /new, wait for [data-testid="message-input"] to be visible. Press "k" with modifier "Control". Fill ".command-palette-input" with "Executable tools", wait for the first ".command-palette-item" to show the exact title "Executable tools", then press Enter. In the registry dialog, click "+ Add executable". In "Select Executable", fill the path input with "{{EXECUTABLE}}", then verify the picker warns that it runs on the Shelley host before saving. Click "Read help" in the picker. Verify the review shows "Usage:" and "FORMAT". Click "Add tool". Wait for .review-profiles to show "Changes to tool access save immediately." Click the "Close" footer button. Verify the printf registry row shows "No profiles". Click the visible [aria-label="Close modal"] button in the registry dialog and wait for that dialog to be hidden.
 2. Open the model picker, then click "Edit profiles" within [data-testid="model-picker-profiles"]. Click "New profile" and fill #profiles-name with "E2E executable" without pressing Enter. Assert the grant's Off radio has aria-checked="true", click its On radio, and click the profile dialog's Save button.
 3. Click Edit in the [data-testid="profile-row"] containing "E2E executable". Assert the grant's On radio has aria-checked="true". Click its Off radio and click Save. Edit the same row again and assert its Off radio has aria-checked="true".`, func(s *shelley) {
 		s.v("EXECUTABLE", "/usr/bin/printf")
@@ -488,10 +488,10 @@ The grant controls are buttons, not native inputs. The "grant" is [role=radiogro
 
 func TestE2EExecutableToolName(t *testing.T) {
 	e2e(t, useful(0), `On /new wait for [data-testid="message-input"]. Press Control+k, fill .command-palette-input with "Executable tools", wait for the matching title and press Enter. Click "+ Add executable". In "Select Executable" fill the path input with "{{EXECUTABLE}}" and click "Read help".
-Verify #executable-name has value "my_special_tool". Fill it with "bash". Verify #executable-name-note says "Reserved for a built-in tool. Choose another name." and "Update preview" is disabled.
-Fill #executable-name with "project_logs", click "Update preview", and verify #executable-name still has value "project_logs". Click "Add tool". Verify .exec-tool-name shows "project_logs". Click it and verify .registry-path still shows "{{EXECUTABLE}}".`, func(s *shelley) {
+Verify #executable-name has value "my_special_tool". Fill it with "bash". Verify #executable-name-note says "Reserved for a built-in tool. Choose another name." and "Add tool" is disabled.
+Fill #executable-name with "project_logs" and #executable-hint with "Inspect logs". Click "Add tool" directly. Wait for .review-profiles, verify #executable-hint has value "Inspect logs" and .registry-path still shows "{{EXECUTABLE}}". Click "Saved help" and verify it shows "Usage: my-special-tool.sh". Click the "Close" footer button. Verify .exec-tool-name shows "project_logs".`, func(s *shelley) {
 		path := filepath.Join(s.cwd, "my-special-tool.sh")
-		s.check(execfile.WriteFile(path, []byte("#!/bin/sh\necho 'Usage: my-special-tool.sh'\n"), 0o755))
+		s.check(execfile.WriteFile(path, []byte("#!/bin/sh\nmkdir \"$0.probed\" || exit 1\necho 'Usage: my-special-tool.sh'\n"), 0o755))
 		s.v("EXECUTABLE", path)
 		s.device(profilesDesktop)
 	})

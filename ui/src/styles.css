@@ -18542,6 +18542,10 @@ kbd {
   gap: 0.25rem 0.75rem;
   margin-top: 0.25rem;
 }
+.p-select-overlay.model-picker-panel .model-picker-copy-access {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
 .p-select-overlay.model-picker-panel .model-picker-profile-name {
   flex: 1;
   min-width: 8rem;

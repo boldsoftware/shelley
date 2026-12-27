@@ -9,7 +9,7 @@
       <p class="models-empty-hint">Add a trusted host program, then grant it to a profile.</p>
     </div>
     <hr v-if="tools.length" class="exec-rule" />
-    <ul v-if="tools.length" class="exec-registry" aria-label="Executable tools">
+    <ul v-if="tools.length && !loading && !loadFailed" class="exec-registry" aria-label="Executable tools">
       <li v-for="row in tools" :key="row.id" class="exec-registry-row">
         <button type="button" class="exec-tool-name models-cell-name" @click="openDetails(row)">{{ row.saved!.name }}</button>
         <button type="button" class="exec-details text-link" aria-label="Details" @click="openDetails(row)"><span class="exec-details-label">Details</span><span class="exec-details-arrow" aria-hidden="true">›</span></button>
@@ -19,6 +19,7 @@
             <span class="exec-profile-label">Profiles</span>
             <ExecutableProfileBadges :names="usage[row.saved!.name]" @open-profile="emit('open-profiles', $event)" />
           </div>
+          <span v-else class="exec-profile-column exec-profile-label">No profiles</span>
         </div>
       </li>
     </ul>
@@ -26,14 +27,23 @@
     </div>
   </Modal>
   <Modal :is-open="!!detail" :title="detail?.isNew ? 'Add executable' : detail?.saved?.name || 'Executable'" class-name="modal-wide executable-review" @close="closeDetail">
-    <template #title-right><Button v-if="detail?.saved && !unavailable[detail.saved.name]" size="small" severity="secondary" label="Refresh" :loading="detail.discovering" :disabled="busy || detail.discovering || hintDirty" @click="refresh(detail)" /></template>
+    <template #title-right>
+      <Button v-if="detail?.saved && unavailable[detail.saved.name]" size="small" label="Recheck file" :loading="loading" :disabled="busy" @click="recheck(detail.saved.name)" />
+      <Button v-else-if="detail?.saved && !detail.receipt" size="small" severity="secondary" label="Refresh help" :loading="detail.discovering" :disabled="busy || detail.discovering || hintDirty" @click="refresh(detail)" />
+    </template>
     <div v-if="detail" class="review-content">
       <code class="registry-path">{{ detail.path }}</code>
+      <details class="profiles-hint">
+        <summary>How this runs</summary>
+        Runs on the Shelley host, even in VM chats. Each run stops after 30 seconds or more than
+        64 KiB of combined output. The environment is limited; PATH is /usr/local/bin:/usr/bin:/bin.
+        Reading help runs --help and may also run -h.
+      </details>
       <div v-if="detail.isNew && detail.name !== undefined">
         <label for="executable-name">Tool name</label>
         <InputText id="executable-name" v-model="detail.name" class="review-hint" :disabled="detail.discovering || busy"
           :invalid="!!nameError" aria-describedby="executable-name-note" :spellcheck="false"
-          @input="detail.receipt = ''; detail.helpError = ''" />
+          />
         <small id="executable-name-note" :class="{ 'models-error': nameError }">{{ nameError || 'Changing this name won’t rename the file.' }}</small>
       </div>
       <div v-if="detail.saved">
@@ -50,15 +60,18 @@
       <p v-if="detail.discovering" role="status">Reading help…</p>
       <p v-if="detail.helpError || error" class="models-error" role="alert">{{ detail.helpError || error }}</p>
       <p v-if="detail.refreshed && !detail.receipt">Up to date.</p>
-      <template v-if="detail.descriptor">
+      <template v-if="detail.descriptor && (detail.isNew || detail.receipt)">
         <template v-if="detail.receipt && detail.saved && detail.saved.help !== detail.descriptor.help">
           <small>Saved Help Text</small><pre class="help-text">{{ detail.saved.help }}</pre>
         </template>
-        <small>{{ detail.saved ? (detail.receipt ? 'Proposed Help Text' : 'Saved Help Text') : 'Help Text' }}</small><pre class="help-text">{{ detail.descriptor.help }}</pre>
+        <small>{{ detail.saved ? 'Proposed Help Text' : 'Help Text' }}</small><pre class="help-text">{{ detail.descriptor.help }}</pre>
       </template>
+      <details v-else-if="detail.saved">
+        <summary>Saved help</summary><pre class="help-text">{{ detail.saved.help }}</pre>
+      </details>
       <section v-if="detail.saved" class="review-profiles">
         <h3 class="advanced-settings-header">Profiles</h3>
-        <p class="profiles-hint">Changes to tool access save immediately.</p>
+        <p class="profiles-hint">{{ detail.receipt ? 'Save or discard help changes before granting access.' : 'Changes to tool access save immediately.' }}</p>
         <div v-for="profile in profiles" :key="profile.name" class="tool-override-row">
           <span class="tool-override-name wrap-cell">{{ profile.name }}</span>
           <div class="tool-override-choices" role="group" :aria-label="profile.name">
@@ -69,7 +82,7 @@
               class="tool-override-choice"
               :class="{ active: hasGrant(profile, detail.saved.name) === on }"
               :aria-pressed="hasGrant(profile, detail.saved.name) === on"
-              :disabled="busy || (on && !!unavailable[detail.saved.name])"
+              :disabled="busy || loading || loadFailed || (on && (detail.discovering || !!detail.receipt || !!unavailable[detail.saved.name]))"
               @click="setGrant(profile.name, detail.saved.name, on)"
             >{{ on ? 'On' : 'Off' }}</button>
           </div>
@@ -78,15 +91,15 @@
 
       <div v-if="detail.isNew && detail.name !== undefined">
         <label for="executable-hint">Hint (optional)</label>
-        <InputText id="executable-hint" v-model="detail.hint" class="review-hint" placeholder="When should Shelley use this tool?" :disabled="detail.discovering" @input="detail.receipt = ''" />
+        <InputText id="executable-hint" v-model="detail.hint" class="review-hint" placeholder="When should Shelley use this tool?" :disabled="busy" />
       </div>
     </div>
     <template #footer>
       <div class="review-actions">
         <Button v-if="detail?.saved && !detail.receipt" class="exec-delete" text severity="danger" :label="deleting === detail.id ? 'Confirm delete' : 'Delete tool'" :disabled="busy || detail.discovering" @click="deleting === detail.id ? remove(detail) : deleting = detail.id" />
-        <Button text severity="secondary" :label="detail?.isNew || detail?.receipt ? 'Cancel' : 'Close'" @click="closeDetail" />
-        <Button v-if="detail?.isNew && !detail.receipt && !detail.discovering" :disabled="!!nameError" :label="detail.helpError ? 'Retry' : 'Update preview'" @click="readHelp(detail)" />
-        <Button v-if="detail?.receipt && !detail.discovering" :label="detail?.isNew ? 'Add tool' : 'Save'" :loading="busy" @click="persist()" />
+        <Button text severity="secondary" :label="detail?.isNew ? 'Cancel' : detail?.receipt ? 'Discard help changes' : hintDirty ? 'Discard hint' : 'Close'" @click="closeDetail" />
+        <Button v-if="detail?.isNew && detail.helpError" label="Retry" @click="readHelp(detail)" />
+        <Button v-if="detail?.receipt && !detail.discovering" :disabled="!!nameError" :label="detail.isNew ? 'Add tool' : 'Save help'" :loading="busy" @click="persist()" />
       </div>
     </template>
   </Modal>
@@ -103,6 +116,7 @@ import DirectoryPickerModal from "./DirectoryPickerModal.vue";
 import ExecutableProfileBadges from "./ExecutableProfileBadges.vue";
 import { ApiError, executableToolsApi, profilesApi } from "../../services/api";
 import type { ExecutableTool, Profile } from "../../types";
+import { useProfiles } from "../composables/profiles";
 
 
 const props = defineProps<{ isOpen: boolean }>();
@@ -125,7 +139,7 @@ const tools = ref<Draft[]>([]);
 const reservedNames = ref<string[]>([]);
 
 const unavailable = ref<Record<string, string>>(Object.create(null));
-const profiles = ref<Profile[]>([]);
+const { profiles, reloadProfiles } = useProfiles();
 const usage = computed(() => {
   const byTool: Record<string, string[]> = Object.create(null);
   for (const profile of profiles.value) {
@@ -156,6 +170,12 @@ const nameError = computed(() => {
 });
 const deleting = ref<number | null>(null);
 function openDetails(row: Draft) { deleting.value = null; detail.value = { ...row }; }
+async function recheck(name: string) {
+  detail.value = null;
+  await load();
+  const row = tools.value.find(t => t.saved?.name === name);
+  if (row && props.isOpen && !loadFailed.value) openDetails(row);
+}
 function closeDetail() { if (!busy.value) { detail.value = null; deleting.value = null; error.value = ""; } }
 function remove(row: Draft) { void persist(row); }
 const error = ref("");
@@ -172,8 +192,7 @@ async function load() {
   loading.value = true;
   loadFailed.value = false;
   try {
-    const [snapshot, profileList] = await Promise.all([executableToolsApi.list(), profilesApi.list()]);
-    profiles.value = profileList;
+    const [snapshot] = await Promise.all([executableToolsApi.list(), reloadProfiles()]);
 
     unavailable.value = Object.assign(Object.create(null), snapshot.unavailable);
     revision.value = snapshot.revision;
@@ -280,9 +299,15 @@ async function persist(removed?: Draft) {
   busy.value = true;
   try {
     const changed = detail.value?.receipt ? detail.value : null;
-    await executableToolsApi.save({base_revision: revision.value, keep: tools.value.filter(t => t.id !== removed?.id && t.id !== changed?.id).map(t => t.saved!.name), receipts: changed ? [changed.receipt] : []});
+    await executableToolsApi.save({
+      base_revision: revision.value,
+      keep: tools.value.filter(t => t.id !== removed?.id && t.id !== changed?.id).map(t => t.saved!.name),
+      receipts: changed ? [changed.receipt] : [],
+      registration: changed?.isNew ? { name: changed.name!, hint: changed.hint } : undefined,
+    });
     detail.value = null; deleting.value = null;
-    await load();
+    if (changed?.isNew) await recheck(changed.name!);
+    else await load();
   } catch (err) {
     if (err instanceof ApiError && err.status === 409) {
       deleting.value = null; detail.value = null;

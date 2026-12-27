@@ -52,6 +52,9 @@ END
 WHERE name = sqlc.arg(name) AND builtin AND NOT user_edited AND settings != sqlc.arg(settings);
 
 -- name: RestoreBuiltinProfile :one
-UPDATE profiles SET settings = ?, user_edited = FALSE
-WHERE name = ? AND builtin
+UPDATE profiles SET settings = CASE
+    WHEN json_type(settings, '$.enabled_executable_tools') IS NULL THEN sqlc.arg(settings)
+    ELSE json_set(sqlc.arg(settings), '$.enabled_executable_tools', json_extract(settings, '$.enabled_executable_tools'))
+END, user_edited = FALSE
+WHERE name = sqlc.arg(name) AND builtin
 RETURNING *;
