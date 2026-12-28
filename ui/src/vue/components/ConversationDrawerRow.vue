@@ -88,6 +88,16 @@
         <!-- When it last changed, or a working row's mark ("now") in its
              place, right-aligned beside the row's actions, whose place every
              row keeps so the times line up. -->
+        <svg
+          v-if="allTags.includes('pin')"
+          class="conversation-pin"
+          viewBox="0 0 16 16"
+          role="img"
+          :aria-label="ctx.t('pinned')"
+        >
+          <title>{{ ctx.t("pinned") }}</title>
+          <path fill="currentColor" d="M4 1h8v2h-1v4l2 2v1H9l-1 6-1-6H3V9l2-2V3H4z" />
+        </svg>
         <div class="drawer-row-end" :class="{ 'drawer-row-end-chapters': chapterSlot }">
           <ActivityMark
             v-if="mark"
@@ -731,10 +741,13 @@ const isNew = computed(
     ctx.seenIds.value !== null &&
     !ctx.seenIds.value.has(props.conversation.conversation_id),
 );
-const conversationTags = computed(() => {
+const allTags = computed(() => {
   perfCount("drawerRow.tags");
   return isDraft.value ? [] : parseTags(props.conversation);
 });
+const conversationTags = computed(() =>
+  tagsEditing.value ? allTags.value : allTags.value.filter((tag) => tag !== "pin"),
+);
 const tagsEditing = computed(
   () => !isDraft.value && ctx.tagEditorId.value === props.conversation.conversation_id,
 );
@@ -1026,6 +1039,14 @@ const DeleteButton = defineComponent({
 .conversation-item input {
   -webkit-user-select: text;
   user-select: text;
+}
+
+.conversation-pin {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  opacity: 0.7;
+  transform: rotate(45deg);
 }
 
 .conversation-item-unread .conversation-title {

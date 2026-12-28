@@ -1,0 +1,95 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "Navigate to /new. The two rows are [data-conversation-id=\"{{OLDER}}\"] and [data-conversation-id=\"{{NEWER}}\"]. Check that the newer row comes before the older one. Right-click the older row and click the menu item \"Pin\". The older row now comes first and shows an svg.conversation-pin in its header, no [data-tag=\"pin\"] chip, and still has its [data-tag=\"docs\"] chip. Reload. Check the older row still comes first and has the pin. Right-click it and click \"Unpin\". The newer row comes first again and the older row has no pin and still has its docs chip.",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/new"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-conversation-id='{{NEWER}}']"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-conversation-id='{{OLDER}}']"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const rows = [...document.querySelectorAll('[data-conversation-id]')]; const newerIdx = rows.findIndex(r =\u003e r.dataset.conversationId === '{{NEWER}}'); const olderIdx = rows.findIndex(r =\u003e r.dataset.conversationId === '{{OLDER}}'); return newerIdx \u003c olderIdx ? 'newer-first' : 'older-first'; })()",
+      "expect": "newer-first"
+    },
+    {
+      "action": "click",
+      "selector": "[data-conversation-id='{{OLDER}}']",
+      "button": "right"
+    },
+    {
+      "action": "click",
+      "role": "menuitem",
+      "name": "Pin"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const rows = [...document.querySelectorAll('[data-conversation-id]')]; const newerIdx = rows.findIndex(r =\u003e r.dataset.conversationId === '{{NEWER}}'); const olderIdx = rows.findIndex(r =\u003e r.dataset.conversationId === '{{OLDER}}'); return olderIdx \u003c newerIdx ? 'older-first' : 'newer-first'; })()",
+      "expect": "older-first"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-conversation-id='{{OLDER}}'] svg.conversation-pin"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": "[data-conversation-id='{{OLDER}}'] [data-tag='pin']"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-conversation-id='{{OLDER}}'] [data-tag='docs']"
+    },
+    {
+      "action": "reload"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const rows = [...document.querySelectorAll('[data-conversation-id]')]; const newerIdx = rows.findIndex(r =\u003e r.dataset.conversationId === '{{NEWER}}'); const olderIdx = rows.findIndex(r =\u003e r.dataset.conversationId === '{{OLDER}}'); return olderIdx \u003c newerIdx ? 'older-first' : 'newer-first'; })()",
+      "expect": "older-first"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-conversation-id='{{OLDER}}'] svg.conversation-pin"
+    },
+    {
+      "action": "click",
+      "selector": "[data-conversation-id='{{OLDER}}']",
+      "button": "right"
+    },
+    {
+      "action": "click",
+      "role": "menuitem",
+      "name": "Unpin"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const rows = [...document.querySelectorAll('[data-conversation-id]')]; const newerIdx = rows.findIndex(r =\u003e r.dataset.conversationId === '{{NEWER}}'); const olderIdx = rows.findIndex(r =\u003e r.dataset.conversationId === '{{OLDER}}'); return newerIdx \u003c olderIdx ? 'newer-first' : 'older-first'; })()",
+      "expect": "newer-first"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": "[data-conversation-id='{{OLDER}}'] svg.conversation-pin"
+    },
+    {
+      "action": "assert_visible",
+      "selector": "[data-conversation-id='{{OLDER}}'] [data-tag='docs']"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-28T11:15:44.501382981Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 59429,
+    "output_tokens": 2434,
+    "estimated_cost_usd": 0.1007946,
+    "mode": "generated"
+  }
+}

@@ -56,7 +56,7 @@ func TestForkConversationCopiesUpToCutoff(t *testing.T) {
 	_, database, _ := newTestServer(t)
 	ctx := t.Context()
 	sourceID, msgs := seedForkConversation(t, database)
-	source, err := database.UpdateConversationTags(ctx, sourceID, []string{"bug", "cheap"})
+	_, err := database.UpdateConversationTags(ctx, sourceID, []string{"bug", "pin", "cheap"})
 	if err != nil {
 		t.Fatalf("tag source: %v", err)
 	}
@@ -71,8 +71,8 @@ func TestForkConversationCopiesUpToCutoff(t *testing.T) {
 	if forked.ParentConversationID != nil {
 		t.Fatal("forked conversation should be top-level (no parent)")
 	}
-	if forked.Tags != source.Tags {
-		t.Fatalf("forked tags = %s, want %s", forked.Tags, source.Tags)
+	if forked.Tags != `["bug","cheap"]` {
+		t.Fatalf("fork should copy all tags except pin, got %s", forked.Tags)
 	}
 
 	copied, err := database.ListMessages(ctx, forked.ConversationID)

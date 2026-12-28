@@ -2812,10 +2812,12 @@ func (db *DB) ForkConversation(ctx context.Context, sourceConversationID string,
 		if err != nil {
 			return fmt.Errorf("failed to create forked conversation: %w", err)
 		}
-		conversation, err = q.UpdateConversationTags(ctx, generated.UpdateConversationTagsParams{
-			Tags:           source.Tags,
-			ConversationID: conversationID,
-		})
+		var tags []string
+		if err := json.Unmarshal([]byte(source.Tags), &tags); err != nil {
+			return fmt.Errorf("failed to read fork source tags: %w", err)
+		}
+		tags = slices.DeleteFunc(tags, func(tag string) bool { return tag == "pin" })
+		conversation, err = writeConversationTags(ctx, q, conversationID, tags)
 		if err != nil {
 			return fmt.Errorf("failed to copy conversation tags: %w", err)
 		}

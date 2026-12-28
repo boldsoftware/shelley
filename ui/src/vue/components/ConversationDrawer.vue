@@ -1830,6 +1830,26 @@ async function refreshConversationSnapshots(updated: Conversation) {
 }
 
 // --- Tags ---
+function pinnedFirst(rows: ConversationWithState[]) {
+  const pinned: ConversationWithState[] = [];
+  const rest: ConversationWithState[] = [];
+  for (const row of rows) {
+    (parseTags(row).includes("pin") ? pinned : rest).push(row);
+  }
+  return pinned.concat(rest);
+}
+
+async function setPinned(id: string, add: boolean) {
+  try {
+    rowError.value = "";
+    const updated = await api.editConversationTags(id, [{ tag: "pin", add }]);
+    emit("renamed", updated);
+    await refreshConversationSnapshots(updated);
+  } catch (err) {
+    rowError.value = errorMessage(err);
+  }
+}
+
 function handleOpenTagEditor(e: MouseEvent, conversationId: string) {
   e.stopPropagation();
   tagEditorId.value = tagEditorId.value === conversationId ? null : conversationId;
@@ -1927,7 +1947,13 @@ function conversationActions(conversation: Conversation): MenuItem[] {
       ];
   if (workspace.isPinnedAssistant(id)) return [rename, ...markUnread];
   const note = workspace.archiveNote(id);
+  const pinned = parseTags(conversation).includes("pin");
   const items: MenuItem[] = [
+    {
+      label: t(pinned ? "unpin" : "pin"),
+      icon: "pi pi-thumbtack",
+      command: () => void setPinned(id, !pinned),
+    },
     {
       label: note ? `${t("archive")}…` : t("archive"),
       icon: "pi pi-inbox",
@@ -2252,7 +2278,7 @@ const stableTopLevelConversations = computed(() => {
   );
   const { items, order } = applyStableOrder(sorted, topOrder);
   topOrder = order;
-  return items;
+  return pinnedFirst(items);
 });
 const topLevelConversations = computed(() =>
   filterDrawerQuery(
@@ -2898,7 +2924,7 @@ const groupedConversations = computed<[string, Group][] | null>(() => {
       groupOrder[key] || [],
     );
     nextGroupOrder[key] = order;
-    return items;
+    return pinnedFirst(items);
   };
   for (const [key, group] of groups)
     group.conversations = stableGroupRows(key, group.conversations);

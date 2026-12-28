@@ -133,6 +133,9 @@ export interface TranslationKeys {
   backToConversations: string;
   viewArchived: string;
   rename: string;
+  pin: string;
+  unpin: string;
+  pinned: string;
   editTags: string;
   markUnread: string;
   addTagPlaceholder: string;
