@@ -1,0 +1,245 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "Executable tools are registered globally and granted explicitly per profile. To \"open the model picker\": wait for \".header\" to be visible; when the window is narrower than 768px, the picker is in the overflow menu: if \".chat-overflow-popover\" is not visible, click the button with aria-label exactly \"More options\", then click the visible \".model-picker.p-select\" inside \".chat-overflow-popover\"; on a wider window, click the visible \".model-picker.p-select\" inside \".status-bar\". The element clicked is \"the picker\"; its panel is \".model-picker-panel\". \nThe grant controls are buttons, not native inputs. The \"grant\" is [role=radiogroup][aria-label=\"printf\"]. Its \"On\" and \"Off\" buttons have role=\"radio\"; assert the selected button's aria-checked attribute equals \"true\".\n1. On /new, wait for [data-testid=\"message-input\"] to be visible. Press \"k\" with modifier \"Control\". Fill \".command-palette-input\" with \"Executable tools\", wait for the first \".command-palette-item\" to show the exact title \"Executable tools\", then press Enter. In the registry dialog, click \"+ Add executable\". In \"Select Executable\", fill the path input with \"{{EXECUTABLE}}\", then verify the picker warns that it runs on the Shelley host before saving. Click \"Read help\" in the picker. Verify the review shows \"Usage:\" and \"FORMAT\". Click \"Add tool\". Wait for .review-profiles to show \"Changes to tool access save immediately.\" Click the \"Close\" footer button. Verify the printf registry row shows \"No profiles\". Click the visible [aria-label=\"Close modal\"] button in the registry dialog and wait for that dialog to be hidden.\n2. Open the model picker, then click \"Edit profiles\" within [data-testid=\"model-picker-profiles\"]. Click \"New profile\" and fill #profiles-name with \"E2E executable\" without pressing Enter. Assert the grant's Off radio has aria-checked=\"true\", click its On radio, and click the profile dialog's Save button.\n3. Click Edit in the [data-testid=\"profile-row\"] containing \"E2E executable\". Assert the grant's On radio has aria-checked=\"true\". Click its Off radio and click Save. Edit the same row again and assert its Off radio has aria-checked=\"true\".",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/new"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='message-input']"
+    },
+    {
+      "action": "press_key",
+      "key": "k",
+      "modifiers": "Control"
+    },
+    {
+      "action": "fill",
+      "selector": ".command-palette-input",
+      "value": "Executable tools"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".command-palette-item"
+    },
+    {
+      "action": "assert_text",
+      "selector": ".command-palette-item:first-child .command-palette-item-title",
+      "text": "Executable tools"
+    },
+    {
+      "action": "press_key",
+      "key": "Enter"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[role='dialog']",
+      "has_text": "Executable tools"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "+ Add executable"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[role='dialog']",
+      "has_text": "Select Executable"
+    },
+    {
+      "action": "fill",
+      "selector": ".directory-picker-input",
+      "value": "{{EXECUTABLE}}"
+    },
+    {
+      "action": "wait_text",
+      "text": "Read help runs the selected program on the Shelley host"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Read help"
+    },
+    {
+      "action": "wait_text",
+      "text": "Usage:",
+      "timeout": "30s"
+    },
+    {
+      "action": "wait_text",
+      "text": "FORMAT"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Add tool"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".review-profiles"
+    },
+    {
+      "action": "wait_text",
+      "text": "Changes to tool access save immediately."
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Close"
+    },
+    {
+      "action": "wait_text",
+      "text": "No profiles"
+    },
+    {
+      "action": "click",
+      "selector": "[aria-label='Close modal']",
+      "visible": true
+    },
+    {
+      "action": "wait_hidden",
+      "selector": "[role='dialog']",
+      "has_text": "Executable tools"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".header"
+    },
+    {
+      "action": "click",
+      "selector": ".model-picker.p-select",
+      "within": {
+        "selector": ".status-bar"
+      },
+      "visible": true
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".model-picker-panel"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Edit profiles",
+      "within": {
+        "selector": "[data-testid='model-picker-profiles']"
+      }
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[role='dialog']"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "New profile"
+    },
+    {
+      "action": "fill",
+      "selector": "#profiles-name",
+      "value": "E2E executable"
+    },
+    {
+      "action": "assert_attribute",
+      "selector": "[role='radiogroup'][aria-label='printf'] [role='radio'][aria-checked='true']",
+      "attribute": "aria-checked",
+      "value": "true"
+    },
+    {
+      "action": "assert_text",
+      "selector": "[role='radiogroup'][aria-label='printf'] [role='radio'][aria-checked='true']",
+      "text": "Off"
+    },
+    {
+      "action": "click",
+      "selector": "[role='radiogroup'][aria-label='printf'] [role='radio']",
+      "has_text": "On"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Save"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='profile-row']",
+      "has_text": "E2E executable"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Edit",
+      "within": {
+        "selector": "[data-testid='profile-row']",
+        "has_text": "E2E executable"
+      }
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[role='radiogroup'][aria-label='printf']"
+    },
+    {
+      "action": "assert_attribute",
+      "selector": "[role='radiogroup'][aria-label='printf'] [role='radio'][aria-checked='true']",
+      "attribute": "aria-checked",
+      "value": "true"
+    },
+    {
+      "action": "assert_text",
+      "selector": "[role='radiogroup'][aria-label='printf'] [role='radio'][aria-checked='true']",
+      "text": "On"
+    },
+    {
+      "action": "click",
+      "selector": "[role='radiogroup'][aria-label='printf'] [role='radio']",
+      "has_text": "Off"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Save"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='profile-row']",
+      "has_text": "E2E executable"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Edit",
+      "within": {
+        "selector": "[data-testid='profile-row']",
+        "has_text": "E2E executable"
+      }
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[role='radiogroup'][aria-label='printf']"
+    },
+    {
+      "action": "assert_attribute",
+      "selector": "[role='radiogroup'][aria-label='printf'] [role='radio'][aria-checked='true']",
+      "attribute": "aria-checked",
+      "value": "true"
+    },
+    {
+      "action": "assert_text",
+      "selector": "[role='radiogroup'][aria-label='printf'] [role='radio'][aria-checked='true']",
+      "text": "Off"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-28T12:17:02.838526693Z",
+    "hostname": "exe-ci-07",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 172456,
+    "output_tokens": 5026,
+    "estimated_cost_usd": 0.20424869999999998,
+    "ci_run": "https://buildkite.com/bold-software/exe-kite-queue/builds/32139",
+    "mode": "generated"
+  }
+}
