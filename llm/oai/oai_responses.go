@@ -710,6 +710,9 @@ func responsesStopReason(resp *responsesResponse, stopReason llm.StopReason) llm
 func toLLMUsageFromResponses(usage responsesUsage) llm.Usage {
 	u := splitOpenAIInputUsage(usage.InputTokens, usage.InputTokensDetails)
 	u.OutputTokens = uint64(usage.OutputTokens)
+	if usage.OutputTokensDetails != nil && usage.OutputTokensDetails.ReasoningTokens > 0 {
+		u.ReasoningTokens = uint64(usage.OutputTokensDetails.ReasoningTokens)
+	}
 	return u
 }
 
@@ -724,7 +727,7 @@ func (s *ResponsesService) DefaultReasoningLevel() string {
 	return defaultReasoningLevel(s.DisableReasoning, s.ReasoningOverride, s.ThinkingLevel, s.ReasoningEffort, s.SupportedReasoningLevels())
 }
 
-func (s *ResponsesService) SupportsServerSideWebSearch() bool { return true }
+func (s *ResponsesService) SupportsServerSideWebSearch() bool { return s.isOpenAIResponses() }
 
 // SetReasoningOverride configures endpoint controls before the service is used.
 func (s *ResponsesService) SetReasoningOverride(caps *modelsdev.ReasoningCapabilities) {

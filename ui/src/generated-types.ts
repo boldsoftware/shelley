@@ -35,6 +35,7 @@ export interface Usage {
   cache_creation_input_tokens: number;
   cache_read_input_tokens: number;
   output_tokens: number;
+  reasoning_tokens?: number;
   context_window_tokens?: number;
   model?: string;
   url?: string;

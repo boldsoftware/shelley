@@ -43,6 +43,22 @@ func TestResolveReasoningReplay(t *testing.T) {
 			name: "auto without metadata", endpoint: "https://llm.int.exe.xyz/v1",
 			model: "accounts/fireworks/models/gpt-oss-120b",
 		},
+		{
+			name: "auto custom DeepSeek model on local endpoint", endpoint: "https://crawdesk-llm.int.exe.xyz/v1",
+			model: "crawdesk/DeepSeek-V4.1-Flash-1214-MLX-Serve-Lossless", want: ReasoningReplayContent,
+		},
+		{
+			name: "explicit disable custom DeepSeek model", endpoint: "https://crawdesk-llm.int.exe.xyz/v1",
+			model: "crawdesk/DeepSeek-V4.1-Flash-1214-MLX-Serve-Lossless", configured: ReasoningReplayNone, want: ReasoningReplayNone,
+		},
+		{
+			name: "known models.dev non-interleaved DeepSeek model stays unset in auto", endpoint: "https://api.mistral.ai/v1",
+			model: "deepseek-v4-1-flash-1017",
+		},
+		{
+			name: "auto DeepSeek on OpenRouter keeps OpenRouter handling", endpoint: "https://openrouter.ai/api/v1",
+			model: "deepseek/deepseek-v4.1-custom",
+		},
 		{name: "explicit enable", endpoint: "https://example.test/v1", model: "custom", configured: ReasoningReplayContent, want: ReasoningReplayContent},
 		{name: "explicit disable", endpoint: "https://api.deepseek.com", model: "deepseek-v4-pro", configured: ReasoningReplayNone, want: ReasoningReplayNone},
 		{name: "unsupported mode disables replay", endpoint: "https://example.test/v1", model: "custom", configured: "reasoning_details", want: ReasoningReplayNone},
@@ -71,6 +87,10 @@ func TestServiceDoAutoReasoningReplayEmptyField(t *testing.T) {
 		{
 			name: "OpenRouter exact slug does not inherit native metadata", endpoint: "https://openrouter.ai/api/v1",
 			model: "moonshotai/kimi-k3",
+		},
+		{
+			name: "Unknown DeepSeek model off api.deepseek.com does not force blank reasoning_content", endpoint: "http://localhost:11434/v1",
+			model: "deepseek-coder", want: false,
 		},
 		{
 			name: "Fireworks provider through gateway", endpoint: "https://llm.int.exe.xyz/v1",

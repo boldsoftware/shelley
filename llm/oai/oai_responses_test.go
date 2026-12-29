@@ -2201,3 +2201,89 @@ func TestResponsesFinishedPublicCommentaryBeforeResponse(t *testing.T) {
 		t.Fatal("unexpected extra commentary")
 	}
 }
+
+func TestResponsesServiceCustomDeepSeekSummaryReplayAndWebSearch(t *testing.T) {
+	if (&ResponsesService{ProviderName: "crawdesk"}).SupportsServerSideWebSearch() {
+		t.Fatal("non-OpenAI ResponsesService must not advertise server-side web search")
+	}
+	if (&ResponsesService{ProviderName: "openrouter"}).SupportsServerSideWebSearch() {
+		t.Fatal("OpenRouter ResponsesService must not advertise server-side web search")
+	}
+	if !(&ResponsesService{ProviderName: "openai"}).SupportsServerSideWebSearch() {
+		t.Fatal("OpenAI ResponsesService must advertise server-side web search")
+	}
+
+	var gotReq responsesRequest
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&gotReq); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(responsesResponse{
+			ID:     "resp_1",
+			Status: "completed",
+			Model:  "crawdesk/DeepSeek-V4.1-Flash-1214-MLX-Serve-Lossless",
+			Output: []responsesOutputItem{{
+				Type:    "message",
+				Role:    "assistant",
+				Content: []responsesContent{{Type: "output_text", Text: "42"}},
+			}},
+			Usage: responsesUsage{
+				InputTokens:         300,
+				OutputTokens:        40,
+				OutputTokensDetails: &responsesOutputTokensDetails{ReasoningTokens: 32},
+			},
+		})
+	}))
+	defer server.Close()
+
+	svc := &ResponsesService{
+		APIKey:       "implicit",
+		Model:        modelForTest("crawdesk/DeepSeek-V4.1-Flash-1214-MLX-Serve-Lossless"),
+		ModelURL:     server.URL + "/v1",
+		ProviderName: "crawdesk",
+	}
+	origin := svc.messageOrigin(svc.Model)
+	resp, err := svc.Do(t.Context(), &llm.Request{
+		Messages: []llm.Message{
+			{Role: llm.MessageRoleUser, Content: []llm.Content{{Type: llm.ContentTypeText, Text: "go"}}},
+			{
+				Role:   llm.MessageRoleAssistant,
+				Origin: &origin,
+				Content: []llm.Content{
+					{
+						Type: llm.ContentTypeThinking,
+						OpenAIResponsesReasoning: &llm.OpenAIResponsesReasoningMetadata{
+							ID:      "rs_1",
+							Summary: []llm.OpenAIResponsesReasoningSummary{{Type: "summary_text", Text: "remember multiply by 7"}},
+						},
+					},
+					{Type: llm.ContentTypeToolUse, ID: "call_1", ToolName: "get_num", ToolInput: json.RawMessage(`{}`)},
+				},
+			},
+			{
+				Role: llm.MessageRoleUser,
+				Content: []llm.Content{{
+					Type:       llm.ContentTypeToolResult,
+					ToolUseID:  "call_1",
+					ToolResult: []llm.Content{{Type: llm.ContentTypeText, Text: "6"}},
+				}},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Do() error = %v", err)
+	}
+	if resp.Usage.ReasoningTokens != 32 {
+		t.Fatalf("Usage.ReasoningTokens = %d, want 32", resp.Usage.ReasoningTokens)
+	}
+	var replayedSummary string
+	for _, item := range gotReq.Input {
+		if item.Type == "reasoning" && item.Summary != nil && len(*item.Summary) > 0 {
+			replayedSummary = (*item.Summary)[0].Text
+		}
+	}
+	if replayedSummary != "remember multiply by 7" {
+		t.Fatalf("replayed reasoning summary = %q, want %q (input=%+v)", replayedSummary, "remember multiply by 7", gotReq.Input)
+	}
+}

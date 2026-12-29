@@ -352,7 +352,7 @@ var (
 	}
 	fromLLMToolChoiceType = map[llm.ToolChoiceType]string{
 		llm.ToolChoiceTypeAuto: "auto",
-		llm.ToolChoiceTypeAny:  "any",
+		llm.ToolChoiceTypeAny:  "required",
 		llm.ToolChoiceTypeNone: "none",
 		llm.ToolChoiceTypeTool: "function", // OpenAI uses "function" instead of "tool"
 	}
@@ -771,9 +771,14 @@ func toLLMContents(msg openai.ChatCompletionMessage) []llm.Content {
 // chatCompletionUsage is the Chat Completions usage object, decoded locally
 // because go-openai's PromptTokensDetails lacks cache_write_tokens.
 type chatCompletionUsage struct {
-	PromptTokens        int                      `json:"prompt_tokens"`
-	CompletionTokens    int                      `json:"completion_tokens"`
-	PromptTokensDetails openAIInputTokensDetails `json:"prompt_tokens_details"`
+	PromptTokens            int                        `json:"prompt_tokens"`
+	CompletionTokens        int                        `json:"completion_tokens"`
+	PromptTokensDetails     openAIInputTokensDetails   `json:"prompt_tokens_details"`
+	CompletionTokensDetails *openAIOutputTokensDetails `json:"completion_tokens_details,omitempty"`
+}
+
+type openAIOutputTokensDetails struct {
+	ReasoningTokens int `json:"reasoning_tokens"`
 }
 
 // openAIInputTokensDetails is prompt_tokens_details (Chat Completions) and
@@ -797,6 +802,9 @@ func chatCompletionUsageFromOpenAI(au openai.Usage) chatCompletionUsage {
 	if au.PromptTokensDetails != nil {
 		u.PromptTokensDetails.CachedTokens = au.PromptTokensDetails.CachedTokens
 	}
+	if au.CompletionTokensDetails != nil && au.CompletionTokensDetails.ReasoningTokens > 0 {
+		u.CompletionTokensDetails = &openAIOutputTokensDetails{ReasoningTokens: au.CompletionTokensDetails.ReasoningTokens}
+	}
 	return u
 }
 
@@ -804,6 +812,9 @@ func chatCompletionUsageFromOpenAI(au openai.Usage) chatCompletionUsage {
 func toLLMUsage(au chatCompletionUsage) llm.Usage {
 	u := splitOpenAIInputUsage(au.PromptTokens, au.PromptTokensDetails)
 	u.OutputTokens = uint64(au.CompletionTokens)
+	if au.CompletionTokensDetails != nil && au.CompletionTokensDetails.ReasoningTokens > 0 {
+		u.ReasoningTokens = uint64(au.CompletionTokensDetails.ReasoningTokens)
+	}
 	return u
 }
 
@@ -1304,7 +1315,7 @@ func (s *Service) Do(ctx context.Context, ir *llm.Request) (*llm.Response, error
 	}
 	streaming := ir.OnStream != nil
 	req.Stream = streaming
-	if streaming && (s.ProviderName == "fireworks" || s.ProviderName == "openai") {
+	if streaming && !isOpenRouterEndpoint(s.ProviderName, baseURL) {
 		req.StreamOptions = &openai.StreamOptions{IncludeUsage: true}
 	}
 

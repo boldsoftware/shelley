@@ -798,6 +798,7 @@ type Usage struct {
 	CacheCreationInputTokens uint64 `json:"cache_creation_input_tokens"`
 	CacheReadInputTokens     uint64 `json:"cache_read_input_tokens"`
 	OutputTokens             uint64 `json:"output_tokens"`
+	ReasoningTokens          uint64 `json:"reasoning_tokens,omitempty"`
 	// ContextWindowTokens separates the context size of a continued answer from
 	// its billable usage, whose input tokens count the prompt again on each hop.
 	ContextWindowTokens uint64 `json:"context_window_tokens,omitempty"`
@@ -823,6 +824,7 @@ func (u *Usage) Add(other Usage) {
 	u.CacheCreationInputTokens += other.CacheCreationInputTokens
 	u.CacheReadInputTokens += other.CacheReadInputTokens
 	u.OutputTokens += other.OutputTokens
+	u.ReasoningTokens += other.ReasoningTokens
 }
 
 func (u *Usage) String() string {

@@ -10,9 +10,13 @@ import (
 	"shelley.exe.dev/llm/llmhttp"
 )
 
+func isOpenRouterEndpoint(provider, endpoint string) bool {
+	return provider == "openrouter" ||
+		endpointHostMatches(endpoint, "openrouter.ai", "openrouter.int.exe.xyz")
+}
+
 func (s *ResponsesService) isOpenRouter() bool {
-	return s.ProviderName == "openrouter" ||
-		endpointHostMatches(cmp.Or(s.ModelURL, s.Model.URL), "openrouter.ai", "openrouter.int.exe.xyz")
+	return isOpenRouterEndpoint(s.ProviderName, cmp.Or(s.ModelURL, s.Model.URL))
 }
 
 func (s *ResponsesService) replaysOpenRouterReasoning() bool {

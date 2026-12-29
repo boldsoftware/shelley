@@ -483,11 +483,11 @@ func TestFromLLMToolChoice(t *testing.T) {
 		t.Errorf("fromLLMToolChoice(auto) = %v, expected %q", result, "auto")
 	}
 
-	// Test any tool choice
+	// Test any tool choice (OpenAI uses "required" for must-call-any-tool)
 	anyChoice := &llm.ToolChoice{Type: llm.ToolChoiceTypeAny}
 	result = fromLLMToolChoice(anyChoice)
-	if result != "any" {
-		t.Errorf("fromLLMToolChoice(any) = %v, expected %q", result, "any")
+	if result != "required" {
+		t.Errorf("fromLLMToolChoice(any) = %v, expected %q", result, "required")
 	}
 
 	// Test none tool choice
@@ -1665,6 +1665,7 @@ func TestServiceDoStreamsCompatibleProviders(t *testing.T) {
 	}{
 		{provider: "openrouter", streamOption: false, reasoningKey: "reasoning"},
 		{provider: "openai", streamOption: true, reasoningKey: "reasoning_content"},
+		{provider: "crawdesk", streamOption: true, reasoningKey: "reasoning_content"},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			var gotReq map[string]any
@@ -1673,18 +1674,21 @@ func TestServiceDoStreamsCompatibleProviders(t *testing.T) {
 					t.Fatalf("decode req: %v", err)
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
-				_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"%s\":\"think\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", tc.reasoningKey)
+				_, _ = fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"%s\":\"think\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":25,\"completion_tokens_details\":{\"reasoning_tokens\":20}}}\n\ndata: [DONE]\n\n", tc.reasoningKey)
 			}))
 			defer server.Close()
 
 			svc := &Service{APIKey: "test-key", Model: modelForTest("test"), ModelURL: server.URL, ProviderName: tc.provider}
 			var deltas []llm.StreamDelta
-			_, err := svc.Do(t.Context(), &llm.Request{
+			resp, err := svc.Do(t.Context(), &llm.Request{
 				Messages: []llm.Message{{Role: llm.MessageRoleUser}},
 				OnStream: func(delta llm.StreamDelta) { deltas = append(deltas, delta) },
 			})
 			if err != nil {
 				t.Fatalf("Do() error = %v", err)
+			}
+			if resp.Usage.ReasoningTokens != 20 {
+				t.Fatalf("Usage.ReasoningTokens = %d, want 20", resp.Usage.ReasoningTokens)
 			}
 			gotStream, _ := gotReq["stream"].(bool)
 			if !gotStream {

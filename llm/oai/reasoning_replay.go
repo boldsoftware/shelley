@@ -29,6 +29,15 @@ func ResolveReasoningReplay(endpoint, modelName string, configured ReasoningRepl
 		if found {
 			return ReasoningReplayNone
 		}
+		if !endpointHostMatches(endpoint, "openrouter.ai", "openrouter.int.exe.xyz") && isDeepSeekModelName(modelName) {
+			_, known := modelsdev.LookupReasoningCapabilities(endpoint, modelName)
+			if !known {
+				_, known = modelsdev.LookupProviderModel(endpoint, modelName)
+			}
+			if !known {
+				return ReasoningReplayContent
+			}
+		}
 		return ""
 	case ReasoningReplayNone, ReasoningReplayContent:
 		return configured
@@ -53,10 +62,15 @@ func resolveReasoningPolicy(provider, endpoint, model string, configured Reasoni
 	mode := ResolveReasoningReplay(endpoint, model, configured)
 	deepSeek := isDeepSeekBaseURL(endpoint)
 	replay := mode == ReasoningReplayContent || deepSeek && mode == ""
+	requireToolField := deepSeek || configured == ReasoningReplayContent
+	if !requireToolField && replay {
+		field, _ := modelsdev.LookupInterleavedReasoningField(endpoint, model)
+		requireToolField = field == string(ReasoningReplayContent)
+	}
 	return reasoningPolicy{
 		replay:           replay,
 		omitBlank:        isFireworks(provider, endpoint, model),
-		requireToolField: replay || deepSeek,
+		requireToolField: requireToolField,
 	}
 }
 
@@ -80,6 +94,10 @@ func (p reasoningPolicy) content(m openai.ChatCompletionMessage) *string {
 
 func isDeepSeekBaseURL(endpoint string) bool {
 	return endpointHostMatches(endpoint, "deepseek.com")
+}
+
+func isDeepSeekModelName(model string) bool {
+	return strings.Contains(strings.ToLower(model), "deepseek")
 }
 
 // Fireworks routes may use a gateway URL or a custom OpenAI-compatible service.
