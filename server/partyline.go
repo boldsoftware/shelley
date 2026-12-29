@@ -64,7 +64,8 @@ type partylines struct {
 	ctx    context.Context
 	stop   context.CancelFunc
 
-	// deliver serializes what moves cursors: deliveries, joins and posts.
+	// deliver serializes what moves cursors: deliveries, joins, posts and
+	// closes.
 	deliver sync.Mutex
 
 	mu       sync.Mutex
@@ -186,7 +187,7 @@ type plInfo struct {
 }
 
 // call makes a request to party line lineURL and decodes a 2xx or 409
-// answer into out. Its errors never hold the URL, which may hold a secret.
+// answer into out, unless out is nil. Its errors never hold the URL, which may hold a secret.
 func (p *partylines) call(ctx context.Context, method, lineURL, path string, body io.Reader, out any) (int, error) {
 	req, err := http.NewRequestWithContext(ctx, method, lineURL+path, body)
 	if err != nil {
@@ -206,7 +207,9 @@ func (p *partylines) call(ctx context.Context, method, lineURL, path string, bod
 		return 0, fmt.Errorf("party line: %w", err)
 	case resp.StatusCode == http.StatusNotFound:
 		return resp.StatusCode, errPartylineGone
-	case resp.StatusCode/100 == 2, resp.StatusCode == http.StatusConflict:
+	case resp.StatusCode/100 == 2 && out == nil:
+		return resp.StatusCode, nil
+	case resp.StatusCode/100 == 2, resp.StatusCode == http.StatusConflict && out != nil:
 		if err := json.Unmarshal(b, out); err != nil {
 			return 0, fmt.Errorf("party line: %s: %w", resp.Status, err)
 		}
@@ -421,6 +424,56 @@ func (p *partylines) leave(ctx context.Context, conversationID, ref string) (str
 	}
 	p.kick(sub.Url)
 	return fmt.Sprintf("Left party line %s.\n", sub.LineID), nil
+}
+
+// close closes the line ref names, which this VM must have started. If
+// conversationID is on the line, it leaves, and the output has what it had
+// not been given.
+func (p *partylines) close(ctx context.Context, conversationID, ref string) (string, error) {
+	r, err := parseLineRef(ref)
+	if err != nil {
+		return "", err
+	}
+	base, err := p.vmBase()
+	if err != nil {
+		return "", err
+	}
+	if r.url != "" {
+		var info plInfo
+		if _, err := p.call(ctx, http.MethodGet, r.url, "", nil, &info); err != nil {
+			return "", err
+		}
+		if !validLineID(info.ID) {
+			return "", errors.New("party line: bad answer to a close")
+		}
+		r = lineRef{id: info.ID}
+	}
+	lineURL := base + "/l/" + r.id
+
+	// Held throughout, so that the watcher does not wake the conversation
+	// with its own close.
+	p.deliver.Lock()
+	defer p.deliver.Unlock()
+	if _, err := p.call(ctx, http.MethodPost, lineURL, "/close", nil, nil); err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Closed party line %s.\n", r.id)
+	sub, err := p.subscription(ctx, conversationID, r.id)
+	if err != nil {
+		return b.String(), nil // not on it
+	}
+	// If this fails, the watcher delivers the rest, and leaves.
+	page, err := p.readAll(ctx, lineURL, sub.Cursor)
+	if err != nil || p.unsubscribe(ctx, sub) != nil {
+		return b.String(), nil
+	}
+	p.kick(sub.Url)
+	if len(page.Messages) > 0 {
+		b.WriteString("You hadn't seen:\n")
+		writeMessages(&b, page.Messages)
+	}
+	return b.String(), nil
 }
 
 func (p *partylines) unsubscribe(ctx context.Context, sub generated.PartylineSubscription) error {
@@ -690,7 +743,7 @@ func (s *Server) registerPartylineRoutes(api *http.ServeMux) {
 }
 
 // PartylineRequest is the body of POST /api/conversation/{id}/partylines/
-// {join,post,leave,new}. Line is any form of reference to a party line.
+// {join,post,leave,close,new}. Line is any form of reference to a party line.
 type PartylineRequest struct {
 	Line  string `json:"line"`
 	Name  string `json:"name,omitempty"`  // join's
@@ -718,6 +771,8 @@ func (s *Server) handlePartyline(w http.ResponseWriter, r *http.Request) {
 		out, err = s.partylines.post(ctx, id, req.Line, req.Text)
 	case "leave":
 		out, err = s.partylines.leave(ctx, id, req.Line)
+	case "close":
+		out, err = s.partylines.close(ctx, id, req.Line)
 	case "new":
 		out, err = s.partylines.create(ctx, req.Slug, req.Topic)
 	default:

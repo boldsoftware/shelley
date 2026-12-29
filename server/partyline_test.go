@@ -40,6 +40,8 @@ type fakePartylined struct {
 	// testLineB, and anything else is a 429's hint.
 	creates string
 	created []string // create request bodies
+	// theirs are the lines a VM may not close: it did not start them.
+	theirs map[string]bool
 }
 
 type fakeLine struct {
@@ -56,6 +58,7 @@ func newFakePartylined(t *testing.T, tlsServer bool) *fakePartylined {
 		mux.HandleFunc("POST "+l+"/messages", f.servePost)
 	}
 	mux.HandleFunc("POST /api/lines", f.serveCreate)
+	mux.HandleFunc("POST /l/{id}/close", f.serveClose)
 	if tlsServer {
 		f.srv = httptest.NewTLSServer(mux)
 	} else {
@@ -227,6 +230,22 @@ func (f *fakePartylined) servePost(w http.ResponseWriter, r *http.Request) {
 		l.msgs = append(l.msgs, plMessage{ID: last + 1, From: name, Via: "vm:test", Text: string(text)})
 		f.changeLocked()
 		json.NewEncoder(w).Encode(map[string]int64{"id": last + 1, "last": last + 1})
+	}
+}
+
+func (f *fakePartylined) serveClose(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id, l := f.lineOf(w, r)
+	switch {
+	case l == nil:
+	case f.theirs[id]:
+		w.WriteHeader(http.StatusForbidden)
+		io.WriteString(w, `{"error":"not_starter","hint":"Not yours to close."}`)
+	default:
+		l.closed = true
+		f.changeLocked()
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
@@ -610,6 +629,11 @@ func TestPartylineExternalLink(t *testing.T) {
 	if out := pt.ok("leave", PartylineRequest{Line: link}); out != "Left party line "+testLineA+".\n" {
 		t.Fatalf("leave: %q", out)
 	}
+	// A link names a line to close, but the VM closes it as itself.
+	pt.server.partylines.vmBase = func() (string, error) { return fake.srv.URL, nil }
+	if out := pt.ok("close", PartylineRequest{Line: link}); out != "Closed party line "+testLineA+".\n" {
+		t.Fatalf("close: %q", out)
+	}
 }
 
 // One read serves every conversation on a line.
@@ -640,6 +664,19 @@ func TestPartylineFanout(t *testing.T) {
 		if subs := pt.subscriptions(); subs[0].Cursor != 1 {
 			t.Fatalf("%s: %+v", conv, subs)
 		}
+	}
+
+	// One closes it: only the other is told.
+	pt.conv = first
+	pt.ok("close", PartylineRequest{Line: testLineA})
+	call := pt.held.waitCallContaining(t, "Party line "+testLineA+" is closed, so this conversation left it.")
+	if subs := pt.subscriptions(); len(subs) != 0 {
+		t.Fatalf("the closer's subscriptions: %+v", subs)
+	}
+	releaseAndWaitIdle(t, pt.server, other.ConversationID, call)
+	pt.conv = other.ConversationID
+	if subs := pt.subscriptions(); len(subs) != 0 {
+		t.Fatalf("the other's subscriptions: %+v", subs)
 	}
 }
 
@@ -672,5 +709,62 @@ func TestPartylineNew(t *testing.T) {
 	}
 	if out := pt.ok("", PartylineRequest{}); strings.Contains(out, testLineB) {
 		t.Fatalf("new joined the conversation: %q", out)
+	}
+}
+
+// close closes a line this VM started. A conversation on the line leaves
+// it, and is given what it had not read, not woken with a notice.
+func TestPartylineClose(t *testing.T) {
+	pt := newPartylineTest(t)
+	pt.fake.line(testLineA, "a")
+	pt.fake.line(testLineB, "b")
+
+	pt.fake.theirs = map[string]bool{testLineB: true}
+	pt.ok("join", PartylineRequest{Line: testLineB})
+	if code, out := pt.do("close", PartylineRequest{Line: testLineB}); code != http.StatusBadRequest || !strings.Contains(out, "Not yours to close.") {
+		t.Fatalf("close another's line: %d %q", code, out)
+	}
+	if subs := pt.subscriptions(); len(subs) != 1 {
+		t.Fatalf("subscriptions after a refused close: %+v", subs)
+	}
+	if code, out := pt.do("close", PartylineRequest{Line: strings.Repeat("Z", 26)}); code != http.StatusBadRequest || !strings.Contains(out, "no such party line") {
+		t.Fatalf("close another account's line: %d %q", code, out)
+	}
+
+	pt.fake.say(testLineA, "alice", "web", "hi")
+	pt.ok("join", PartylineRequest{Line: testLineA})
+	pt.fake.waitReader(1) // line A's: line B is at 0
+	if out := pt.ok("close", PartylineRequest{Line: "https://partyline.exe.dev/p/" + testLineA}); out != "Closed party line "+testLineA+".\n" {
+		t.Fatalf("close: %q", out)
+	}
+	if subs := pt.subscriptions(); len(subs) != 1 || subs[0].LineID != testLineB {
+		t.Fatalf("subscriptions after a close: %+v", subs)
+	}
+	if !pt.fake.lines[testLineA].closed || pt.fake.lines[testLineB].closed {
+		t.Fatal("closed the wrong lines")
+	}
+	// The next thing the conversation is given is line B's.
+	pt.fake.say(testLineB, "bob", "web", "still here")
+	call := pt.held.waitCallContaining(t, "#1 bob (web): still here")
+	if requestHasText(call.request, "is closed") {
+		t.Fatalf("woken by its own close: %#v", call.request.Messages)
+	}
+	releaseAndWaitIdle(t, pt.server, pt.conv, call)
+}
+
+// What a conversation had not read when it closed a line is in close's
+// output.
+func TestPartylineCloseUnread(t *testing.T) {
+	pt := newPartylineTest(t)
+	pt.fake.line(testLineA, "a")
+	pt.ok("join", PartylineRequest{Line: testLineA})
+	pt.server.partylines.stop() // no deliveries
+	pt.fake.say(testLineA, "alice", "web", "wait")
+	want := "Closed party line " + testLineA + ".\nYou hadn't seen:\n#1 alice (web): wait\n"
+	if out := pt.ok("close", PartylineRequest{Line: testLineA}); out != want {
+		t.Fatalf("close: %q, want %q", out, want)
+	}
+	if subs := pt.subscriptions(); len(subs) != 0 {
+		t.Fatalf("subscriptions left: %+v", subs)
 	}
 }

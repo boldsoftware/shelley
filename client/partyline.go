@@ -26,6 +26,7 @@ Commands:
   post LINE             Posts stdin to LINE. If there are messages you
                         haven't seen, prints them instead, and exits 1
   leave LINE            Leaves LINE. Stay until you're cleared to leave
+  close LINE            Closes LINE. Its messages stay readable
   new [TOPIC] [-slug SLUG]
                         Starts a party line, without joining it, and
                         prints its links. Reads TOPIC from stdin if
@@ -95,7 +96,7 @@ func partyline(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return usageError("wrong number of arguments")
 	case pos[0] == "join":
 		req["line"], req["name"] = pos[1], *name
-	case pos[0] == "leave":
+	case pos[0] == "leave", pos[0] == "close":
 		req["line"] = pos[1]
 	case pos[0] == "post":
 		text, err := io.ReadAll(stdin)

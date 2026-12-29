@@ -36,7 +36,7 @@ func TestPartylineCommand(t *testing.T) {
 		return code, stdout.String(), stderr.String()
 	}
 
-	for _, args := range [][]string{{"join", "L", "-as", "me"}, {"post", "L"}, {"leave", "L"}, {}, {"new", "-slug", "s", "the topic"}, {"new"}} {
+	for _, args := range [][]string{{"join", "L", "-as", "me"}, {"post", "L"}, {"leave", "L"}, {"close", "L"}, {}, {"new", "-slug", "s", "the topic"}, {"new"}} {
 		if code, out, errOut := run("hello\n", args...); code != 0 || out != "answer\n" || errOut != "" {
 			t.Fatalf("%q: exit %d, %q, %q", args, code, out, errOut)
 		}
@@ -51,6 +51,7 @@ func TestPartylineCommand(t *testing.T) {
 		"POST /api/conversation/c1/partylines/join L|me|||",
 		"POST /api/conversation/c1/partylines/post L||hello\n||",
 		"POST /api/conversation/c1/partylines/leave L||||",
+		"POST /api/conversation/c1/partylines/close L||||",
 		"GET /api/conversation/c1/partylines ||||",
 		"POST /api/conversation/c1/partylines/new |||s|the topic",
 		"POST /api/conversation/c1/partylines/new ||||hello\n",
