@@ -967,8 +967,16 @@ func TestSubdirGuidanceSummaryScopesDiscovery(t *testing.T) {
 		info.SubdirGuidanceFiles = append(info.SubdirGuidanceFiles, filepath.Join("/repo", strconv.Itoa(i), "AGENTS.md"))
 	}
 	summary := info.SubdirGuidanceSummary()
-	if strings.Count(summary, "AGENTS.md") != 10 || !strings.Contains(summary, "...and 1 more. Use `find` within the repository") {
+	if strings.Count(summary, "AGENTS.md") != 10 || !strings.Contains(summary, "...and more. Use `find` within the repository") {
 		t.Fatalf("unexpected guidance summary:\n%s", summary)
+	}
+	// Adding extra files past the 10-entry cap must not alter the prompt text
+	// and bust the system-prompt KV cache on compaction.
+	for i := 11; i < 25; i++ {
+		info.SubdirGuidanceFiles = append(info.SubdirGuidanceFiles, filepath.Join("/repo", strconv.Itoa(i), "AGENTS.md"))
+	}
+	if got := info.SubdirGuidanceSummary(); got != summary {
+		t.Fatalf("summary changed when extra guidance files were added:\nbefore:\n%s\nafter:\n%s", summary, got)
 	}
 }
 

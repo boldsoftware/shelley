@@ -272,7 +272,9 @@ type CodebaseInfo struct {
 }
 
 // SubdirGuidanceSummary returns a prompt-friendly summary of subdirectory guidance files.
-// If ≤10, lists them explicitly. If >10, lists the first 10 and notes how many more exist.
+// If ≤10, lists them explicitly. If >10, lists the first 10 without an exact
+// tail count so adding worktrees or extra files does not alter the system
+// prompt and bust the prompt KV cache on compaction.
 func (c *CodebaseInfo) SubdirGuidanceSummary() string {
 	if len(c.SubdirGuidanceFiles) == 0 {
 		return ""
@@ -288,7 +290,7 @@ func (c *CodebaseInfo) SubdirGuidanceSummary() string {
 		b.WriteByte('\n')
 	}
 	if len(c.SubdirGuidanceFiles) > 10 {
-		fmt.Fprintf(&b, "...and %d more. Use `find` within the repository to discover others.\n", len(c.SubdirGuidanceFiles)-10)
+		b.WriteString("...and more. Use `find` within the repository to discover others.\n")
 	}
 	return b.String()
 }

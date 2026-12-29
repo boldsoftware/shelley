@@ -534,12 +534,40 @@ func TestContextNudger(t *testing.T) {
 		{90_000, ""}, // compacted: re-arms
 		{199_000, ""},
 		{203_000, "Context is 200k."},
+		{195_000, ""}, // small dip within hysteresis does not re-arm
+		{204_000, ""}, // no duplicate nudge after small dip
+		{170_000, ""}, // compacted past hysteresis: re-arms
+		{203_000, "Context is 200k."},
 		{410_000, "Context is 410k."},
 	} {
 		observe(step.tokens)
 		if got, _ := n.take(); got != step.want {
 			t.Fatalf("at %d: got %q, want %q", step.tokens, got, step.want)
 		}
+	}
+
+	// Current-turn reasoning tokens do not trigger a false context nudge.
+	rn, err := newContextNudger(0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rn.observe(llm.Usage{InputTokens: 185_000, OutputTokens: 32_000, ReasoningTokens: 30_000})
+	if got, due := rn.take(); due {
+		t.Fatalf("reasoning token burst triggered nudge %q", got)
+	}
+
+	// Restart seed matches observe when the last response carried reasoning tokens.
+	seededUsage := `{"input_tokens":193000,"output_tokens":12000,"reasoning_tokens":10000}`
+	seeded, err := newContextNudger(0, []generated.Message{{UsageData: &seededUsage}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seeded.level != -1 {
+		t.Fatalf("seeded level = %d, want -1 when reasoning-adjusted context is below threshold", seeded.level)
+	}
+	seeded.observe(llm.Usage{InputTokens: 201_000, OutputTokens: 500})
+	if got, ok := seeded.take(); !ok || got != "Context is 200k." {
+		t.Fatalf("after crossing 200k post-restart: (%q, %v), want (%q, true)", got, ok, "Context is 200k.")
 	}
 }
 

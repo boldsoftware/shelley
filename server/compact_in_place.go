@@ -34,8 +34,11 @@ const (
 	// ConversationOptions.CompactNudgeTokens is unset.
 	defaultCompactNudgeTokens = 200_000
 	// compactNudgeStep is the distance between later nudges.
-	compactNudgeStep     = 50_000
-	targetCollapseTokens = 20_000
+	compactNudgeStep = 50_000
+	// compactNudgeHysteresis is how far below a nudge level context must drop
+	// (e.g. after compaction) before that level re-arms.
+	compactNudgeHysteresis = compactNudgeStep / 2
+	targetCollapseTokens   = 20_000
 )
 
 // inPlaceCompactor is the claudetool.InPlaceCompactor of the loop of one
@@ -933,28 +936,44 @@ func (n *contextNudger) levelOf(tokens uint64) int {
 	return int((tokens - n.at) / compactNudgeStep)
 }
 
+// nudgerContextTokens returns the context size used by contextNudger,
+// excluding current-turn reasoning tokens (when replayed, they appear in the
+// next response's input tokens).
+func nudgerContextTokens(usage llm.Usage) uint64 {
+	tokens := usage.ContextWindowUsed()
+	if usage.ContextWindowTokens == 0 && usage.ReasoningTokens > 0 {
+		tokens -= min(usage.ReasoningTokens, usage.OutputTokens)
+	}
+	return tokens
+}
+
 // observe records the context size reported by a model response.
 func (n *contextNudger) observe(usage llm.Usage) {
 	if usage.IsZero() {
 		return
 	}
+	tokens := nudgerContextTokens(usage)
 	n.mu.Lock()
-	n.tokens = usage.ContextWindowUsed()
+	n.tokens = tokens
 	n.mu.Unlock()
 }
 
-// take returns the size line of the nudge due now, if any. Dropping below a
-// level (after a compaction) re-arms it.
+// take returns the size line of the nudge due now, if any. Dropping well below
+// a level (after a compaction) re-arms it, with hysteresis so single-turn
+// jitter across the threshold does not fire duplicate nudges.
 func (n *contextNudger) take() (string, bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	level := n.levelOf(n.tokens)
-	due := level > n.level
-	n.level = level
-	if !due {
-		return "", false
+	if level > n.level {
+		n.level = level
+		return fmt.Sprintf("Context is %dk.", (n.tokens+5000)/10000*10), true
 	}
-	return fmt.Sprintf("Context is %dk.", (n.tokens+5000)/10000*10), true
+	hysteresis := min(compactNudgeHysteresis, n.at/2)
+	if rearm := n.levelOf(n.tokens + hysteresis); rearm < n.level {
+		n.level = rearm
+	}
+	return "", false
 }
 
 // recordContextNudge records a user message marked context_nudge: size,
@@ -981,11 +1000,18 @@ func (cm *ConversationManager) recordContextNudge(ctx context.Context, size stri
 	return message, cm.publishCreated(ctx, *created)
 }
 
-// lastContextWindowSize returns the context size reported by the newest of
-// rows (one generation's context rows) that carries usage.
+// lastContextWindowSize returns the nudger context size reported by the newest
+// of rows (one generation's context rows) that carries usage.
 func lastContextWindowSize(rows []generated.Message) uint64 {
 	for i := len(rows) - 1; i >= 0; i-- {
-		if n := calculateContextWindowSizeFromMsg(&rows[i]); n > 0 {
+		if rows[i].UsageData == nil || *rows[i].UsageData == "" {
+			continue
+		}
+		var usage llm.Usage
+		if err := json.Unmarshal([]byte(*rows[i].UsageData), &usage); err != nil {
+			continue
+		}
+		if n := nudgerContextTokens(usage); n > 0 {
 			return n
 		}
 	}
