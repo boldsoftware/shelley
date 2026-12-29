@@ -1533,3 +1533,42 @@ func TestIntegrationBuildsGeminiModels(t *testing.T) {
 		}
 	}
 }
+
+func TestIntegrationModelLimits(t *testing.T) {
+	raw := `{
+		"id": "crawdesk/DeepSeek-V4.1-Flash-1214-MLX-Serve-Lossless",
+		"provider": "crawdesk",
+		"native_id": "DeepSeek-V4.1-Flash-1214-MLX-Serve-Lossless",
+		"apis": ["openai_chat", "openai_responses"],
+		"architecture": {"input_modalities": ["text", "image"]},
+		"limits": {"context_window": 1048576, "max_output_tokens": 65536},
+		"exe_dev": {"mode": "byok"}
+	}`
+	var m IntegrationModel
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	bs := Build(models.All(), []Source{LLMIntegration(&LLMIntegrationConfig{
+		Name:   "crawdesk-llm",
+		Host:   "crawdesk-llm.int.exe.xyz",
+		URL:    "https://crawdesk-llm.int.exe.xyz",
+		Models: []IntegrationModel{m},
+	}, "")}, &http.Client{}, nil)
+	if len(bs) != 1 {
+		t.Fatalf("built %d models, want 1", len(bs))
+	}
+	b := bs[0]
+	if b.ContextWindow != 1048576 {
+		t.Errorf("ContextWindow = %d, want 1048576", b.ContextWindow)
+	}
+	if !b.Service.SupportsImages() {
+		t.Errorf("SupportsImages = false, want true")
+	}
+	rs, ok := b.Service.(*oai.ResponsesService)
+	if !ok {
+		t.Fatalf("service = %T, want *oai.ResponsesService", b.Service)
+	}
+	if rs.MaxTokens != 65536 {
+		t.Errorf("MaxTokens = %d, want 65536", rs.MaxTokens)
+	}
+}

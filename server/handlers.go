@@ -3359,6 +3359,9 @@ func (s *Server) getModelList() []ModelInfo {
 				info.APIType = modelInfo.APIType
 				info.APIModelName = modelInfo.APIModelName
 				info.MaxContextTokens, _ = modelsdev.LookupContextLimit(modelInfo.BaseURL, modelInfo.APIModelName)
+				if info.MaxContextTokens == 0 {
+					info.MaxContextTokens = modelInfo.ContextWindow
+				}
 			}
 			modelList = append(modelList, info)
 		}

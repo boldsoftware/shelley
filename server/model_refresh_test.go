@@ -156,6 +156,7 @@ func TestHandleModelsReportsMaxContextTokens(t *testing.T) {
 	mgr, err := models.NewManager(&models.Config{Models: []models.Built{
 		{ID: "sol", Provider: models.ProviderOpenAI, APIModelName: "gpt-5.6-sol", BaseURL: "https://api.openai.com", Service: predictable.NewService()},
 		{ID: "opus", Provider: models.ProviderAnthropic, APIModelName: "claude-opus-5", BaseURL: "https://llm.int.exe.xyz", Service: predictable.NewService()},
+		{ID: "crawdesk-ds", Provider: models.Provider("crawdesk"), APIModelName: "DeepSeek-V4.1-Flash-1214-MLX-Serve-Lossless", BaseURL: "https://crawdesk-llm.int.exe.xyz", ContextWindow: 1048576, Service: predictable.NewService()},
 		{ID: "mystery", Provider: models.ProviderBuiltIn, APIModelName: "not-in-models-dev", Service: predictable.NewService()},
 	}})
 	if err != nil {
@@ -169,7 +170,7 @@ func TestHandleModelsReportsMaxContextTokens(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]int{"sol": 272000, "opus": 1000000, "mystery": 0}
+	want := map[string]int{"sol": 272000, "opus": 1000000, "crawdesk-ds": 1048576, "mystery": 0}
 	for _, m := range got {
 		if m.MaxContextTokens != want[m.ID] {
 			t.Errorf("%s max_context_tokens = %d, want %d", m.ID, m.MaxContextTokens, want[m.ID])

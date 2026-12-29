@@ -236,6 +236,7 @@ func Build(catalog []models.Model, sources []Source, httpc *http.Client, logger 
 					APIType:         apiType,
 					BaseURL:         src.integration.URL,
 					APIModelName:    m.apiModelName(),
+					ContextWindow:   m.contextWindow(),
 
 					DefaultReasoningLevel: reasoning,
 				})
@@ -465,6 +466,7 @@ func newIntegrationService(catalog []models.Model, model IntegrationModel, baseU
 		APIType: apiType, URL: models.APIEndpoint(apiType, baseURL), APIKey: "implicit", HTTPC: httpc,
 		Model: modelName, SupportsImages: model.supportsImages(baseURL, apiType),
 		ProviderName: model.Provider, ThinkingBinding: model.Provider == "anthropic",
+		MaxTokens: model.maxOutputTokens(),
 	}), true
 }
 
@@ -551,9 +553,29 @@ type IntegrationModel struct {
 	NativeID     string                       `json:"native_id,omitempty"`
 	APIs         []string                     `json:"apis,omitempty"`
 	Architecture IntegrationModelArchitecture `json:"architecture,omitempty"`
+	Limits       *IntegrationModelLimits      `json:"limits,omitempty"`
 
 	ExeDev   IntegrationModelExeDev    `json:"exe_dev"`
 	Upstream *IntegrationModelUpstream `json:"upstream,omitempty"`
+}
+
+type IntegrationModelLimits struct {
+	ContextWindow   int `json:"context_window,omitempty"`
+	MaxOutputTokens int `json:"max_output_tokens,omitempty"`
+}
+
+func (m IntegrationModel) contextWindow() int {
+	if m.Limits == nil || m.Limits.ContextWindow <= 0 {
+		return 0
+	}
+	return m.Limits.ContextWindow
+}
+
+func (m IntegrationModel) maxOutputTokens() int {
+	if m.Limits == nil || m.Limits.MaxOutputTokens <= 0 {
+		return 0
+	}
+	return m.Limits.MaxOutputTokens
 }
 
 type IntegrationModelExeDev struct {

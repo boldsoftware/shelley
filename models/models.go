@@ -142,6 +142,11 @@ type Built struct {
 	// override on top of the catalog's DefaultBaseURL).
 	BaseURL string
 
+	// ContextWindow is the model's context window from its source catalog
+	// (e.g. an integration's /models.json limits.context_window), used when
+	// models.dev does not have an entry for the model.
+	ContextWindow int
+
 	// DefaultReasoningLevel, when the service supports it, replaces the
 	// service's own default reasoning level.
 	DefaultReasoningLevel string
@@ -537,7 +542,8 @@ type serviceEntry struct {
 	baseURL         string
 	apiType         APIType
 	// apiModelName is the wire model name used for models.dev lookups.
-	apiModelName string
+	apiModelName  string
+	contextWindow int
 	// defaultReasoning replaces the service's default reasoning level;
 	// ThinkingLevelDefault keeps the service's own.
 	defaultReasoning llm.ThinkingLevel
@@ -735,6 +741,7 @@ func (m *Manager) registerBuiltModelsLocked(built []Built) {
 			baseURL:         b.BaseURL,
 			apiType:         b.APIType,
 			apiModelName:    b.APIModelName,
+			contextWindow:   b.ContextWindow,
 		}
 		if level := llm.ParseThinkingLevel(b.DefaultReasoningLevel); slices.Contains(llm.SupportedReasoningLevels(b.Service), level) {
 			entry.defaultReasoning = level
@@ -950,6 +957,9 @@ type ModelInfo struct {
 	// APIModelName is the wire model name (e.g. "claude-opus-5"), for
 	// models.dev lookups.
 	APIModelName string
+	// ContextWindow is the source-reported context window when models.dev
+	// does not know the model.
+	ContextWindow int
 }
 
 func (m *Manager) GetModelInfo(modelID string) *ModelInfo {
@@ -970,7 +980,7 @@ func (m *Manager) GetModelInfo(modelID string) *ModelInfo {
 			return nil
 		}
 	}
-	return &ModelInfo{SourceID: entry.sourceID, Aliases: aliases, DisplayName: entry.displayName, Provider: entry.provider, Mode: entry.mode, Source: entry.source, ReleaseDate: entry.releaseDate, BaseURL: entry.baseURL, APIType: string(entry.apiType), APIModelName: entry.apiModelName}
+	return &ModelInfo{SourceID: entry.sourceID, Aliases: aliases, DisplayName: entry.displayName, Provider: entry.provider, Mode: entry.mode, Source: entry.source, ReleaseDate: entry.releaseDate, BaseURL: entry.baseURL, APIType: string(entry.apiType), APIModelName: entry.apiModelName, ContextWindow: entry.contextWindow}
 }
 
 type reasoningMapping struct {

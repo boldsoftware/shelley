@@ -548,7 +548,11 @@ func setupToolSetConfig(llmProvider claudetool.LLMServiceProvider, llmManager se
 			return info != nil && info.SourceID != ""
 		})
 		if parentInfo == nil || !isChatGPTSubscriptionRoute(parentInfo, parentInfo.BaseURL) {
-			return buildAvailableModelsForIDs(availableIDs, "", "")
+			alwaysInclude := ""
+			if parentInfo != nil && parentInfo.Mode != "chatgpt" && parentInfo.BaseURL != "" {
+				alwaysInclude = parentModelID
+			}
+			return buildAvailableModelsForIDs(availableIDs, "", alwaysInclude)
 		}
 
 		// Prefer the parent's ChatGPT subscription when it also serves a

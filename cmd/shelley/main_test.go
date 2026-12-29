@@ -1061,3 +1061,28 @@ func TestToolModelsStayWithinSavedAccount(t *testing.T) {
 		t.Fatalf("legacy choices gained saved-account routes: %+v", got)
 	}
 }
+
+func TestToolModelsKeepNonCatalogParentIntegrationRoute(t *testing.T) {
+	const parentModel = "crawdesk/DeepSeek-V4.1-Flash-1214-MLX-Serve-Lossless@crawdesk-llm"
+	provider := &tieredModelProvider{
+		ids: []string{
+			"gpt-5.6-sol",
+			parentModel,
+			"other-upstream@crawdesk-llm",
+		},
+		infos: map[string]*models.ModelInfo{
+			"gpt-5.6-sol":                 {Source: "llm.int.exe.xyz"},
+			parentModel:                   {Source: "crawdesk-llm.int.exe.xyz", Mode: "byok", BaseURL: "https://crawdesk-llm.int.exe.xyz"},
+			"other-upstream@crawdesk-llm": {Source: "crawdesk-llm.int.exe.xyz", Mode: "byok", BaseURL: "https://crawdesk-llm.int.exe.xyz"},
+		},
+	}
+
+	got := setupToolSetConfig(nil, provider).BuildAvailableModels(parentModel)
+	want := []claudetool.AvailableModel{
+		{Name: "gpt-5.6-sol", ID: "gpt-5.6-sol"},
+		{Name: parentModel, ID: parentModel},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("available tool models = %+v, want %+v", got, want)
+	}
+}
