@@ -1562,7 +1562,7 @@ func TestAssistantPromptExeDevAccount(t *testing.T) {
 			if strings.Contains(got, "http://localhost:<port>") == tt.want {
 				t.Errorf("has localhost services: %v, want %v:\n%s", tt.want, !tt.want, got)
 			}
-			if strings.Contains(got, "Prefer to start new agents on VMs other than this one") != tt.want {
+			if strings.Contains(got, "When you delegate work to agents, prefer to start them on a VM other than this one") != tt.want {
 				t.Errorf("prefers other VMs for agents: %v, want %v:\n%s", !tt.want, tt.want, got)
 			}
 			if strings.Contains(got, "You are Shelley") {
