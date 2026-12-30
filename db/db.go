@@ -1561,8 +1561,11 @@ func (db *DB) AutoRenameConversation(ctx context.Context, conversationID string,
 				return nil
 			}
 			m, err := insertMessageTx(ctx, tx, CreateMessageParams{
-				ConversationID:      conversationID,
-				Type:                MessageTypeRename,
+				ConversationID: conversationID,
+				Type:           MessageTypeRename,
+				// A client that doesn't know the type may show user_data as
+				// text if there is no llm_data. Empty content shows nothing.
+				LLMData:             llm.Message{Role: llm.MessageRoleAssistant, Content: []llm.Content{}},
 				UserData:            RenameNotice{From: names[0].Slug, To: candidate},
 				ExcludedFromContext: true,
 			})

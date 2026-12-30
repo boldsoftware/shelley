@@ -2432,6 +2432,15 @@ func TestAutoRenameConversation(t *testing.T) {
 	if want := (RenameNotice{From: "agent-bridge", To: "partyline-1"}); got != want || notice.Type != string(MessageTypeRename) || !notice.ExcludedFromContext {
 		t.Fatalf("notice = %+v (%s, excluded %v), want %+v", got, notice.Type, notice.ExcludedFromContext, want)
 	}
+	// Clients that don't know the type may show user_data unless llm_data has
+	// a Content array.
+	var shown struct{ Content []llm.Content }
+	if notice.LlmData == nil {
+		t.Fatal("notice has no llm_data")
+	}
+	if err := json.Unmarshal([]byte(*notice.LlmData), &shown); err != nil || shown.Content == nil || len(shown.Content) != 0 {
+		t.Fatalf("notice llm_data = %s, %v; want empty Content", *notice.LlmData, err)
+	}
 	if name, _, err := db.AutoRenameConversation(ctx, a, endSeq, "other", "x"); err != nil || name != "" || slugOf(a) != "partyline-1" {
 		t.Fatalf("second AutoRenameConversation = %q, %v; slug %s", name, err, slugOf(a))
 	}
