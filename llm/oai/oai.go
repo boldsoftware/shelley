@@ -850,6 +850,13 @@ func (s *Service) toLLMResponse(r *openai.ChatCompletionResponse) *llm.Response 
 
 	// Process the primary choice
 	choice := r.Choices[0]
+	// go-openai decodes Mistral's list of content chunks into MultiContent;
+	// keep the text chunks. (go-openai drops thinking chunks' text.)
+	for _, part := range choice.Message.MultiContent {
+		if part.Type == openai.ChatMessagePartTypeText {
+			choice.Message.Content += part.Text
+		}
+	}
 
 	return &llm.Response{
 		ID:         r.ID,
@@ -867,7 +874,7 @@ type chatCompletionStreamResponse struct {
 	Choices []struct {
 		Index int `json:"index"`
 		Delta struct {
-			Content          string            `json:"content"`
+			Content          chatDeltaContent  `json:"content"`
 			Role             string            `json:"role"`
 			ToolCalls        []openai.ToolCall `json:"tool_calls"`
 			ReasoningContent string            `json:"reasoning_content"`
@@ -879,6 +886,43 @@ type chatCompletionStreamResponse struct {
 	// Error reports a failure inside an accepted stream, alone or, from
 	// OpenRouter, beside a choice with finish_reason "error".
 	Error *openai.APIError `json:"error"`
+}
+
+// chatDeltaContent is a streamed delta's content: a string (or null), as
+// OpenAI sends it, or a list of typed chunks, as Mistral sends it while its
+// reasoning models think: text chunks carry answer text, thinking chunks hold
+// text chunks of reasoning, and other chunks (references) carry neither.
+type chatDeltaContent struct{ Text, Thinking string }
+
+func (c *chatDeltaContent) UnmarshalJSON(b []byte) error {
+	if len(b) == 0 || b[0] != '[' {
+		return json.Unmarshal(b, &c.Text)
+	}
+	var chunks []struct {
+		Type     string `json:"type"`
+		Text     string `json:"text"`
+		Thinking []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"thinking"`
+	}
+	if err := json.Unmarshal(b, &chunks); err != nil {
+		return err
+	}
+	*c = chatDeltaContent{}
+	for _, chunk := range chunks {
+		switch chunk.Type {
+		case "text":
+			c.Text += chunk.Text
+		case "thinking":
+			for _, t := range chunk.Thinking {
+				if t.Type == "text" {
+					c.Thinking += t.Text
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // chatStreamInterruptedError marks an accepted chat completion stream that
@@ -1042,21 +1086,21 @@ func (s *Service) consumeChatCompletionStream(ctx context.Context, r io.Reader, 
 		if delta.Role != "" {
 			msg.Role = delta.Role
 		}
-		reasoning := cmp.Or(delta.ReasoningContent, delta.Reasoning)
+		reasoning := cmp.Or(delta.ReasoningContent, delta.Reasoning) + delta.Content.Thinking
 		if reasoning != "" {
 			msg.ReasoningContent += reasoning
 			if onStream != nil {
 				onStream(llm.StreamDelta{Type: "thinking", Text: reasoning, Index: 0})
 			}
 		}
-		if delta.Content != "" {
-			msg.Content += delta.Content
+		if delta.Content.Text != "" {
+			msg.Content += delta.Content.Text
 			if onStream != nil {
 				index := 0
 				if msg.ReasoningContent != "" {
 					index = 1
 				}
-				onStream(llm.StreamDelta{Type: "text", Text: delta.Content, Index: index})
+				onStream(llm.StreamDelta{Type: "text", Text: delta.Content.Text, Index: index})
 			}
 		}
 		for _, fragment := range delta.ToolCalls {

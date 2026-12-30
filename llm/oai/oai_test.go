@@ -2699,3 +2699,88 @@ func TestFromLLMContentRepeatedToolInputNames(t *testing.T) {
 		t.Fatalf("tool calls %+v", calls)
 	}
 }
+
+// Mistral reasoning models send content as a list of typed chunks instead of
+// a string, switching back to strings mid-stream.
+func TestServiceDoStreamsMistralContentChunks(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		events := []string{
+			`{"id":"m","model":"mistral-5-flash","choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}`,
+			`{"id":"m","model":"mistral-5-flash","choices":[{"index":0,"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":"The user "}]}]}}]}`,
+			`{"id":"m","model":"mistral-5-flash","choices":[{"index":0,"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":"said hi."}],"closed":true},{"type":"text","text":"Hel"}]}}]}`,
+			`{"id":"m","model":"mistral-5-flash","choices":[{"index":0,"delta":{"content":[{"type":"reference","reference_ids":[1]},{"type":"text","text":""},{"type":"text","text":"lo"}]}}]}`,
+			`{"id":"m","model":"mistral-5-flash","choices":[{"index":0,"delta":{"content":[]}}]}`,
+			`{"id":"m","model":"mistral-5-flash","choices":[{"index":0,"delta":{"content":" there","tool_calls":[{"index":0,"id":"call_0","type":"function","function":{"name":"ping","arguments":"{}"}}]}}]}`,
+			`{"id":"m","model":"mistral-5-flash","choices":[{"index":0,"delta":{"content":null},"finish_reason":"tool_calls"}]}`,
+		}
+		for _, event := range events {
+			fmt.Fprintf(w, "data: %s\n\n", event)
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	var deltas []llm.StreamDelta
+	svc := &Service{APIKey: "test-key", Model: modelForTest("mistral-5-flash"), ModelURL: server.URL}
+	resp, err := svc.Do(t.Context(), &llm.Request{
+		Messages: []llm.Message{{Role: llm.MessageRoleUser, Content: []llm.Content{{Type: llm.ContentTypeText, Text: "hi"}}}},
+		OnStream: func(d llm.StreamDelta) { deltas = append(deltas, d) },
+	})
+	if err != nil {
+		t.Fatalf("Do() error = %v", err)
+	}
+	wantDeltas := []llm.StreamDelta{
+		{Type: "thinking", Text: "The user ", Index: 0},
+		{Type: "thinking", Text: "said hi.", Index: 0},
+		{Type: "text", Text: "Hel", Index: 1},
+		{Type: "text", Text: "lo", Index: 1},
+		{Type: "text", Text: " there", Index: 1},
+	}
+	if !reflect.DeepEqual(deltas, wantDeltas) {
+		t.Fatalf("deltas = %#v, want %#v", deltas, wantDeltas)
+	}
+	if len(resp.Content) != 3 ||
+		resp.Content[0].Thinking != "The user said hi." ||
+		resp.Content[1].Text != "Hello there" ||
+		resp.Content[2].ToolName != "ping" {
+		t.Fatalf("content = %#v", resp.Content)
+	}
+}
+
+func TestServiceDoRejectsMalformedStreamContent(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, `data: {"choices":[{"index":0,"delta":{"content":{"type":"text","text":"x"}},"finish_reason":"stop"}]}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	svc := &Service{APIKey: "test-key", Model: modelForTest("test"), ModelURL: server.URL, Backoff: []time.Duration{0}}
+	_, err := svc.Do(t.Context(), &llm.Request{
+		Messages: []llm.Message{{Role: llm.MessageRoleUser, Content: []llm.Content{{Type: llm.ContentTypeText, Text: "hi"}}}},
+		OnStream: func(llm.StreamDelta) {},
+	})
+	if err == nil {
+		t.Fatal("Do() error = nil, want error for object content")
+	}
+}
+
+func TestServiceDoNonStreamingMistralContentChunks(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":"m","model":"mistral-5-flash","choices":[{"index":0,"message":{"role":"assistant","content":[{"type":"thinking","thinking":[{"type":"text","text":"hmm"}]},{"type":"text","text":"Hel"},{"type":"text","text":"lo"}]},"finish_reason":"stop"}]}`)
+	}))
+	defer server.Close()
+
+	svc := &Service{APIKey: "test-key", Model: modelForTest("mistral-5-flash"), ModelURL: server.URL}
+	resp, err := svc.Do(t.Context(), &llm.Request{
+		Messages: []llm.Message{{Role: llm.MessageRoleUser, Content: []llm.Content{{Type: llm.ContentTypeText, Text: "hi"}}}},
+	})
+	if err != nil {
+		t.Fatalf("Do() error = %v", err)
+	}
+	if len(resp.Content) != 1 || resp.Content[0].Type != llm.ContentTypeText || resp.Content[0].Text != "Hello" {
+		t.Fatalf("content = %#v", resp.Content)
+	}
+}
