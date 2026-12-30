@@ -37,7 +37,7 @@ const maxIdleCompactionMinutes = int(math.MaxInt64 / time.Minute)
 var idleNudgePrompt string
 
 // cancelIdleCompactionLocked cancels all idle work: compaction, cache
-// warming, chapters, and the next prompt suggestion. Activity, settings changes, and
+// warming, and the next prompt suggestion. Activity, settings changes, and
 // compaction all go through here.
 func (cm *ConversationManager) cancelIdleCompactionLocked() {
 	cm.idleCompactionVersion++
@@ -53,10 +53,6 @@ func (cm *ConversationManager) cancelIdleCompactionLocked() {
 	if cm.cancelSuggestion != nil {
 		cm.cancelSuggestion()
 		cm.cancelSuggestion = nil
-	}
-	if cm.cancelChapterIndex != nil {
-		cm.cancelChapterIndex()
-		cm.cancelChapterIndex = nil
 	}
 }
 
@@ -124,9 +120,7 @@ func (cm *ConversationManager) scheduleIdleWork(endSeq int64) bool {
 	}
 	now := time.Now()
 	cm.scheduleCacheWarmLocked(version, now.Add(warmFor), now)
-	asked := cm.requestAfterTurnLocked(endSeq)
-	cm.indexChaptersLocked(endSeq)
-	return asked
+	return cm.requestAfterTurnLocked(endSeq)
 }
 
 // scheduleCacheWarmLocked arms a refresh shortly before the cache last

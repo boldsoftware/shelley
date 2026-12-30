@@ -192,8 +192,9 @@ type ConversationManager struct {
 	cacheWarmTail []llm.Message
 	// cancelSuggestion stops the next prompt suggestion request, if one is
 	// in flight. Idle work cancellation calls it. Guarded by mu.
-	cancelSuggestion   context.CancelFunc
-	cancelChapterIndex context.CancelFunc
+	cancelSuggestion  context.CancelFunc
+	chapterDone       chan struct{}
+	chapterRetryAfter time.Time
 
 	// changingSettings holds queued messages back, from both the drain and
 	// the running turn, while ApplySettings or StartNewGeneration interrupts
@@ -755,6 +756,9 @@ func (cm *ConversationManager) AcceptUserMessage(ctx context.Context, service ll
 	cm.lastActivity = time.Now()
 	cm.mu.Unlock()
 	loopInstance.QueueTurn(modelMessage, run)
+	if typedUserForLLM(message, userData) {
+		cm.scheduleChapterIndex(created.SequenceID - 1)
+	}
 
 	return isFirst, nil
 }
@@ -1613,7 +1617,7 @@ func (cm *ConversationManager) takeInjectable(ctx context.Context, generation ui
 		return inj, err
 	}
 	for _, qm := range injectable {
-		_, fed, err := cm.recordQueued(ctx, qm)
+		_, fed, _, err := cm.recordQueued(ctx, qm)
 		switch {
 		case errors.Is(err, db.ErrQueuedMessageNotFound):
 			cm.logger.Info("Skipping cancelled queued message", "queued_id", qm.ID)
@@ -1678,30 +1682,30 @@ func (cm *ConversationManager) CancelQueuedMessage(ctx context.Context, queuedID
 // that a later drain would feed twice. A ready transcription records its audit
 // pair too, but only the transcript reaches the model. It returns the user
 // message as recorded and as fed to the model, with sender provenance.
-func (cm *ConversationManager) recordQueued(ctx context.Context, qm db.QueuedMessage) (user, fed llm.Message, err error) {
+func (cm *ConversationManager) recordQueued(ctx context.Context, qm db.QueuedMessage) (user, fed llm.Message, sequenceID int64, err error) {
 	var messages []llm.Message
 	if qm.Kind == db.QueuedMessageKindTranscription {
 		if messages, err = readyTranscriptionMessages(qm); err != nil {
-			return user, fed, fmt.Errorf("failed to decode queued transcription %s: %w", qm.ID, err)
+			return user, fed, 0, fmt.Errorf("failed to decode queued transcription %s: %w", qm.ID, err)
 		}
 	} else {
 		if err := json.Unmarshal(qm.Llm, &user); err != nil {
-			return user, fed, fmt.Errorf("failed to decode queued message %s: %w", qm.ID, err)
+			return user, fed, 0, fmt.Errorf("failed to decode queued message %s: %w", qm.ID, err)
 		}
 		messages = []llm.Message{user}
 	}
 	user = messages[len(messages)-1]
 	if fed, err = messageWithSenderProvenance(user, qm.UserData); err != nil {
-		return user, fed, err
+		return user, fed, 0, err
 	}
-	sequenceID, err := cm.recordDrainedQueued(ctx, qm, messages)
+	sequenceID, err = cm.recordDrainedQueued(ctx, qm, messages)
 	if err != nil {
-		return user, fed, err
+		return user, fed, 0, err
 	}
 	if cm.showsSequenceIDs() && typedUserForLLM(user, qm.UserData) {
 		fed, err = messageWithSequenceID(fed, qm.ExternalMessageID, sequenceID)
 	}
-	return user, fed, err
+	return user, fed, sequenceID, err
 }
 
 // messageText concatenates a message's text blocks.
@@ -1994,11 +1998,16 @@ func (cm *ConversationManager) feedQueued(ctx context.Context, queued []db.Queue
 	// includes them all rather than starting on the first.
 	var messages []llm.Message
 	var runner loop.TurnRunner
+	var firstSeq int64
+	var typed bool
 	defer func() {
 		if runner != nil {
 			loopInstance.QueueTurn(messages[0], runner)
 		} else {
 			loopInstance.QueueMessages(messages...)
+		}
+		if typed {
+			cm.scheduleChapterIndex(firstSeq - 1)
 		}
 	}()
 	for _, qm := range queued {
@@ -2014,7 +2023,7 @@ func (cm *ConversationManager) feedQueued(ctx context.Context, queued []db.Queue
 		if len(messages) > 0 && run != nil {
 			break
 		}
-		user, message, err := cm.recordQueued(ctx, qm)
+		user, message, seq, err := cm.recordQueued(ctx, qm)
 		if errors.Is(err, db.ErrQueuedMessageNotFound) {
 			cm.logger.Info("Skipping cancelled queued message", "queued_id", qm.ID)
 			continue
@@ -2022,6 +2031,10 @@ func (cm *ConversationManager) feedQueued(ctx context.Context, queued []db.Queue
 		if err != nil {
 			return err
 		}
+		if len(messages) == 0 {
+			firstSeq = seq
+		}
+		typed = typed || typedUserForLLM(user, qm.UserData)
 		if qm.Kind == db.QueuedMessageKindTranscription {
 			cm.server.generateSlugAsync(cm.conversationID, messageText(user), qm.Model)
 		}

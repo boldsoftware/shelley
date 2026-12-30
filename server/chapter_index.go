@@ -5,7 +5,6 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -20,18 +19,33 @@ import (
 	"shelley.exe.dev/models"
 )
 
-const chapterIndexUserTurns = 4
+const chapterIndexUserTurns = 8
+const chapterBatchSize = 20
+const chapterContextTurns = 2
 
 //go:embed chapter_index_prompt.txt
 var chapterIndexPrompt string
 
-func (cm *ConversationManager) indexChaptersLocked(endSeq int64) {
+func (cm *ConversationManager) scheduleChapterIndex(endSeq int64) {
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
+	if cm.role != roleTopLevel || endSeq <= 0 || cm.chapterDone != nil || time.Now().Before(cm.chapterRetryAfter) {
+		return
+	}
 	modelID := cm.modelID
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	cm.cancelChapterIndex = cancel
+	cm.chapterDone = make(chan struct{})
 	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		if err := cm.indexChapters(ctx, endSeq, modelID); err != nil && !errors.Is(ctx.Err(), context.Canceled) {
+		err := cm.indexChapters(ctx, endSeq, modelID)
+		cm.mu.Lock()
+		close(cm.chapterDone)
+		cm.chapterDone = nil
+		if err != nil {
+			cm.chapterRetryAfter = time.Now().Add(10 * time.Minute)
+		}
+		cm.mu.Unlock()
+		if err != nil {
 			cm.logger.Warn("chapter indexing failed", "error", err)
 		}
 	}()
@@ -79,9 +93,17 @@ func (cm *ConversationManager) indexChapters(ctx context.Context, endSeq int64, 
 		return cmp.Compare(a.SequenceID, b.SequenceID)
 	})
 	first := slices.IndexFunc(users, func(m generated.Message) bool { return m.SequenceID > through })
-	if first < 0 || len(users)-first < chapterIndexUserTurns {
+	minTurns := chapterIndexUserTurns
+	if through == 0 {
+		minTurns = 4
+	}
+	if first < 0 || len(users)-first < minTurns {
 		return nil
 	}
+	// One batch per user input. The next turn resumes at the saved checkpoint.
+	start := max(0, first-chapterContextTurns)
+	users = users[start:min(first+chapterBatchSize, len(users))]
+	first -= start
 	registry, ok := cm.server.llmManager.(*models.Manager)
 	if !ok {
 		return fmt.Errorf("chapter indexing requires the native model registry")
@@ -109,8 +131,11 @@ func (cm *ConversationManager) indexChapters(ctx context.Context, endSeq int64, 
 		if text == "" {
 			continue
 		}
-		id := fmt.Sprintf("u%d", i+1)
-		eligible[id] = i
+		var id string
+		if i >= first {
+			id = fmt.Sprintf("u%d", i-first+1)
+			eligible[id] = i
+		}
 		var answer string
 		if i+1 < len(users) {
 			for len(answers) > 0 && answers[0].SequenceID < users[i+1].SequenceID {
@@ -129,16 +154,21 @@ func (cm *ConversationManager) indexChapters(ctx context.Context, endSeq int64, 
 		}
 		transcript = append(transcript, entry{id, text, answer})
 	}
+	var previous []string
+	for _, chapter := range themes.Chapters[max(0, len(themes.Chapters)-12):] {
+		previous = append(previous, chapter.Title)
+	}
 	payload, err := json.Marshal(struct {
-		Transcript []entry `json:"transcript"`
-	}{transcript})
+		Previous   []string `json:"previous_chapters,omitempty"`
+		Transcript []entry  `json:"transcript"`
+	}{previous, transcript})
 	if err != nil {
 		return err
 	}
 	ctx = llmhttp.WithConversationID(llm.WithPurpose(ctx, "chapter_index"), cm.conversationID)
 	response, err := service.Do(ctx, &llm.Request{
 		Messages:      []llm.Message{llm.UserStringMessage(chapterIndexPrompt + "\n" + string(payload))},
-		ThinkingLevel: llm.ThinkingLevelMedium,
+		ThinkingLevel: llm.ThinkingLevelLow,
 	})
 	if err != nil {
 		return err
@@ -163,27 +193,34 @@ func (cm *ConversationManager) indexChapters(ctx context.Context, endSeq int64, 
 		return fmt.Errorf("chapter index response is missing chapters")
 	}
 
-	themes.Chapters = nil
-	var last int64
+	before := len(themes.Chapters)
+	last := through
 	for _, chapter := range *result.Chapters {
 		index, ok := eligible[chapter.MessageID]
 		title := strings.TrimSpace(chapter.Title)
-		if !ok || users[index].SequenceID <= last || title == "" || utf8.RuneCountInString(title) > 50 {
+		if !ok || users[index].SequenceID <= last || title == "" {
 			return fmt.Errorf("invalid indexed chapter: %+v", chapter)
 		}
+		if r := []rune(title); len(r) > 50 {
+			title = string(r[:50])
+			if i := strings.LastIndexByte(title, ' '); i > 0 && r[50] != ' ' {
+				title = title[:i]
+			}
+			title = strings.TrimSpace(title)
+		}
+		last = users[index].SequenceID
 		if len(themes.Chapters) > 0 && strings.EqualFold(themes.Chapters[len(themes.Chapters)-1].Title, title) {
-			return fmt.Errorf("chapter repeats the previous heading")
+			continue
 		}
 		chapter.Title = title
 		chapter.MessageID = users[index].MessageID
 		themes.Chapters = append(themes.Chapters, chapter)
-		last = users[index].SequenceID
 	}
 	themes.ThroughMessageID = users[len(users)-1].MessageID
 	if err := cm.db.SetConversationThemes(ctx, cm.conversationID, themes); err != nil {
 		return err
 	}
-	cm.logger.Info("chapter index updated", "user_turns", len(users)-first, "chapters", len(*result.Chapters))
+	cm.logger.Info("chapter index updated", "user_turns", len(users)-first, "chapters", len(themes.Chapters)-before)
 	return nil
 }
 
