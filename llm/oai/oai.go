@@ -491,10 +491,19 @@ func maxOutputTokens(endpoint, modelName string, configured int) int {
 
 // fromLLMMessage converts llm.Message to OpenAI ChatCompletionMessage format
 func fromLLMMessage(msg llm.Message) []openai.ChatCompletionMessage {
+	msgs, _ := fromLLMChatMessage(msg)
+	return msgs
+}
+
+// fromLLMChatMessage converts llm.Message to OpenAI ChatCompletionMessage format
+// along with per-message reasoning metadata for providers whose wire format
+// cannot be represented in go-openai's ChatCompletionMessage.
+func fromLLMChatMessage(msg llm.Message) ([]openai.ChatCompletionMessage, []chatMessageMeta) {
 	// For OpenAI, we need to handle tool results differently than regular messages
 	// Each tool result becomes its own message with role="tool"
 
 	var messages []openai.ChatCompletionMessage
+	var metas []chatMessageMeta
 
 	// Check if this is a regular message or contains tool results
 	var regularContent []llm.Content
@@ -545,6 +554,7 @@ func fromLLMMessage(msg llm.Message) []openai.ChatCompletionMessage {
 			ToolCallID: tr.ToolUseID,
 		}
 		messages = append(messages, m)
+		metas = append(metas, chatMessageMeta{})
 
 		if len(imageParts) > 0 {
 			parts := []openai.ChatMessagePart{openAITextPart("Images returned by tool " + tr.ToolUseID + ":")}
@@ -556,11 +566,15 @@ func fromLLMMessage(msg llm.Message) []openai.ChatCompletionMessage {
 		}
 	}
 	messages = append(messages, toolImageMessages...)
+	for range toolImageMessages {
+		metas = append(metas, chatMessageMeta{})
+	}
 	// Process regular content second
 	if len(regularContent) > 0 {
 		m := openai.ChatCompletionMessage{
 			Role: fromLLMRole[msg.Role],
 		}
+		var meta chatMessageMeta
 
 		// For assistant messages that contain tool calls
 		var toolCalls []openai.ToolCall
@@ -575,8 +589,13 @@ func fromLLMMessage(msg llm.Message) []openai.ChatCompletionMessage {
 				hasImage = true
 				continue
 			}
-			if c.Type == llm.ContentTypeThinking && c.Thinking != "" {
-				thinking = append(thinking, c.Thinking)
+			if c.Type == llm.ContentTypeThinking {
+				if c.Thinking != "" {
+					thinking = append(thinking, c.Thinking)
+				}
+				if c.Thinking != "" || c.Signature != "" {
+					meta.thinking = append(meta.thinking, chatThinkingBlock{Text: c.Thinking, Signature: c.Signature})
+				}
 				continue
 			}
 			content, tools := fromLLMContent(c)
@@ -596,6 +615,7 @@ func fromLLMMessage(msg llm.Message) []openai.ChatCompletionMessage {
 			// If multiContent is somehow empty and we have no tool calls, fall back to Content.
 			if len(multiContent) == 0 && len(toolCalls) == 0 {
 				m.Content = " "
+				meta.syntheticPad = true
 			} else {
 				m.MultiContent = multiContent
 			}
@@ -604,7 +624,12 @@ func fromLLMMessage(msg llm.Message) []openai.ChatCompletionMessage {
 			// but only when there are no tool calls (tool calls field will prevent bare message).
 			// See Issue #223: llama.cpp rejects bare assistant messages.
 			if len(toolCalls) == 0 {
-				m.Content = cmp.Or(textContent, " ")
+				if textContent == "" {
+					m.Content = " "
+					meta.syntheticPad = true
+				} else {
+					m.Content = textContent
+				}
 			} else {
 				m.Content = textContent
 			}
@@ -615,9 +640,10 @@ func fromLLMMessage(msg llm.Message) []openai.ChatCompletionMessage {
 		}
 
 		messages = append(messages, m)
+		metas = append(metas, meta)
 	}
 
-	return messages
+	return messages, metas
 }
 
 // fromLLMToolChoice converts llm.ToolChoice to the format expected by OpenAI.
@@ -892,16 +918,17 @@ type chatCompletionStreamResponse struct {
 // OpenAI sends it, or a list of typed chunks, as Mistral sends it while its
 // reasoning models think: text chunks carry answer text, thinking chunks hold
 // text chunks of reasoning, and other chunks (references) carry neither.
-type chatDeltaContent struct{ Text, Thinking string }
+type chatDeltaContent struct{ Text, Thinking, Signature string }
 
 func (c *chatDeltaContent) UnmarshalJSON(b []byte) error {
 	if len(b) == 0 || b[0] != '[' {
 		return json.Unmarshal(b, &c.Text)
 	}
 	var chunks []struct {
-		Type     string `json:"type"`
-		Text     string `json:"text"`
-		Thinking []struct {
+		Type      string `json:"type"`
+		Text      string `json:"text"`
+		Signature string `json:"signature"`
+		Thinking  []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"thinking"`
@@ -915,6 +942,9 @@ func (c *chatDeltaContent) UnmarshalJSON(b []byte) error {
 		case "text":
 			c.Text += chunk.Text
 		case "thinking":
+			if chunk.Signature != "" {
+				c.Signature = chunk.Signature
+			}
 			for _, t := range chunk.Thinking {
 				if t.Type == "text" {
 					c.Thinking += t.Text
@@ -1029,12 +1059,13 @@ func chatErrorResponse(resp *http.Response) error {
 func (s *Service) consumeChatCompletionStream(ctx context.Context, r io.Reader, headers http.Header, onStream func(llm.StreamDelta)) (*llm.Response, error) {
 	msg := openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant}
 	var (
-		id           string
-		model        string
-		finishReason openai.FinishReason
-		usage        chatCompletionUsage
-		started      bool
-		eventErr     error
+		id                string
+		model             string
+		finishReason      openai.FinishReason
+		usage             chatCompletionUsage
+		thinkingSignature string
+		started           bool
+		eventErr          error
 	)
 
 	err := llmhttp.ReadSSE(r, func(event llmhttp.SSEEvent) error {
@@ -1087,6 +1118,9 @@ func (s *Service) consumeChatCompletionStream(ctx context.Context, r io.Reader, 
 			msg.Role = delta.Role
 		}
 		reasoning := cmp.Or(delta.ReasoningContent, delta.Reasoning) + delta.Content.Thinking
+		if delta.Content.Signature != "" {
+			thinkingSignature = delta.Content.Signature
+		}
 		if reasoning != "" {
 			msg.ReasoningContent += reasoning
 			if onStream != nil {
@@ -1147,11 +1181,19 @@ func (s *Service) consumeChatCompletionStream(ctx context.Context, r io.Reader, 
 		}
 		return nil, &chatStreamInterruptedError{err: errors.New("incomplete chat completion stream: no finish reason")}
 	}
+	contents := toLLMContents(msg)
+	if thinkingSignature != "" {
+		if len(contents) > 0 && contents[0].Type == llm.ContentTypeThinking {
+			contents[0].Signature = thinkingSignature
+		} else {
+			contents = append([]llm.Content{{Type: llm.ContentTypeThinking, Signature: thinkingSignature}}, contents...)
+		}
+	}
 	return &llm.Response{
 		ID:         id,
 		Model:      model,
 		Role:       toRoleFromString(msg.Role),
-		Content:    toLLMContents(msg),
+		Content:    contents,
 		StopReason: toStopReason(string(finishReason)),
 		Usage:      toLLMUsage(usage),
 	}, nil
@@ -1318,9 +1360,11 @@ func (s *Service) Do(ctx context.Context, ir *llm.Request) (*llm.Response, error
 
 	// Start with system messages if provided
 	var allMessages []openai.ChatCompletionMessage
+	var allMeta []chatMessageMeta
 	if len(ir.System) > 0 {
 		sysMessages := fromLLMSystem(ir.System)
 		allMessages = append(allMessages, sysMessages...)
+		allMeta = append(allMeta, make([]chatMessageMeta, len(sysMessages))...)
 	}
 
 	// Add regular and tool messages. Opaque reasoning is only valid for the
@@ -1329,8 +1373,9 @@ func (s *Service) Do(ctx context.Context, ir *llm.Request) (*llm.Response, error
 	origin := s.messageOrigin(model)
 	for _, msg := range ir.Messages {
 		msg = llm.StripForeignThinking(msg, origin)
-		msgs := fromLLMMessage(msg)
+		msgs, metas := fromLLMChatMessage(msg)
 		allMessages = append(allMessages, msgs...)
+		allMeta = append(allMeta, metas...)
 	}
 
 	policy := resolveReasoningPolicy(s.ProviderName, baseURL, model.ModelName, s.ReasoningReplay)
@@ -1410,7 +1455,7 @@ func (s *Service) Do(ctx context.Context, ir *llm.Request) (*llm.Response, error
 	if effort, ok := overrideReasoningEffort(s.ReasoningOverride, ir, s.ThinkingLevel, s.ReasoningEffort); ok && !s.DisableReasoning {
 		req.ReasoningEffort = effort
 	}
-	body, err := prepareChatRequest(&req, policy)
+	body, err := prepareChatRequest(&req, policy, allMeta...)
 	if err != nil {
 		return nil, fmt.Errorf("serialize chat request: %w", err)
 	}

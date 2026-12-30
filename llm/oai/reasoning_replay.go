@@ -12,9 +12,10 @@ import (
 type ReasoningReplay string
 
 const (
-	ReasoningReplayAuto    ReasoningReplay = "auto"
-	ReasoningReplayNone    ReasoningReplay = "none"
-	ReasoningReplayContent ReasoningReplay = "reasoning_content"
+	ReasoningReplayAuto           ReasoningReplay = "auto"
+	ReasoningReplayNone           ReasoningReplay = "none"
+	ReasoningReplayContent        ReasoningReplay = "reasoning_content"
+	ReasoningReplayThinkingChunks ReasoningReplay = "thinking_chunks"
 )
 
 // ResolveReasoningReplay resolves auto from models.dev while preserving
@@ -22,6 +23,18 @@ const (
 func ResolveReasoningReplay(endpoint, modelName string, configured ReasoningReplay) ReasoningReplay {
 	switch configured {
 	case "", ReasoningReplayAuto:
+		if isMistral(endpoint, modelName) {
+			if caps, found := modelsdev.LookupReasoningCapabilities(endpoint, modelName); found {
+				if !caps.Supported {
+					return ""
+				}
+				return ReasoningReplayThinkingChunks
+			}
+			if pm, found := modelsdev.LookupProviderModel(endpoint, modelName); found && !pm.Reasoning.Supported {
+				return ""
+			}
+			return ReasoningReplayThinkingChunks
+		}
 		field, found := modelsdev.LookupInterleavedReasoningField(endpoint, modelName)
 		if field == string(ReasoningReplayContent) {
 			return ReasoningReplayContent
@@ -39,7 +52,7 @@ func ResolveReasoningReplay(endpoint, modelName string, configured ReasoningRepl
 			}
 		}
 		return ""
-	case ReasoningReplayNone, ReasoningReplayContent:
+	case ReasoningReplayNone, ReasoningReplayContent, ReasoningReplayThinkingChunks:
 		return configured
 	default:
 		return ReasoningReplayNone
@@ -51,15 +64,20 @@ func ResolveReasoningReplay(endpoint, modelName string, configured ReasoningRepl
 // Route          Real reasoning                 Missing tool reasoning
 // Fireworks      Follow the replay setting      Omit, including stored blanks
 // DeepSeek       Replay unknown models in auto  Empty string, even with replay disabled
+// Mistral        Replay as content chunks       Omit (reasoning_content is rejected)
 // Other          Follow the replay setting      Empty string when replay is enabled
 type reasoningPolicy struct {
 	replay           bool
+	thinkingChunks   bool
 	omitBlank        bool
 	requireToolField bool
 }
 
 func resolveReasoningPolicy(provider, endpoint, model string, configured ReasoningReplay) reasoningPolicy {
 	mode := ResolveReasoningReplay(endpoint, model, configured)
+	if mode == ReasoningReplayThinkingChunks {
+		return reasoningPolicy{thinkingChunks: true}
+	}
 	deepSeek := isDeepSeekBaseURL(endpoint)
 	replay := mode == ReasoningReplayContent || deepSeek && mode == ""
 	requireToolField := deepSeek || configured == ReasoningReplayContent
@@ -105,4 +123,15 @@ func isFireworks(provider, endpoint, model string) bool {
 	return provider == "fireworks" || endpointHostMatches(endpoint, "fireworks.ai") ||
 		strings.HasPrefix(model, "accounts/fireworks/models/") ||
 		strings.HasPrefix(model, "fireworks/")
+}
+
+// isMistral reports whether endpoint/model speaks Mistral's Chat Completions
+// API, where thinking is carried as typed content chunks rather than
+// reasoning_content. OpenRouter normalizes Mistral models to its own format.
+func isMistral(endpoint, model string) bool {
+	if endpointHostMatches(endpoint, "openrouter.ai", "openrouter.int.exe.xyz") {
+		return false
+	}
+	return endpointHostMatches(endpoint, "mistral.ai", "mistral.int.exe.xyz") ||
+		strings.HasPrefix(strings.ToLower(model), "mistral/")
 }

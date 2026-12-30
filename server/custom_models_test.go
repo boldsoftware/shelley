@@ -114,6 +114,7 @@ func TestValidReasoningReplay(t *testing.T) {
 		{in: "auto", want: "auto"},
 		{in: "none", want: "none"},
 		{in: "reasoning_content", want: "reasoning_content"},
+		{in: "thinking_chunks", want: "thinking_chunks"},
 		{in: "reasoning_details", wantErr: true},
 	} {
 		got, err := validReasoningReplay(tt.in)
@@ -327,6 +328,27 @@ func TestCustomModelAutoInfersReasoningReplay(t *testing.T) {
 	}
 	if fetched.ReasoningReplay != "auto" || fetched.ResolvedReasoningReplay != "reasoning_content" {
 		t.Fatalf("fetched auto replay fields = (%q, %q)", fetched.ReasoningReplay, fetched.ResolvedReasoningReplay)
+	}
+
+	mistralBody := []byte(`{
+		"display_name":"Mistral 5 Flash",
+		"provider_type":"openai",
+		"endpoint":"https://mistral.int.exe.xyz/v1",
+		"api_key":"test-key",
+		"model_name":"mistral-5-flash"
+	}`)
+	mistralReq := httptest.NewRequest(http.MethodPost, "/api/custom-models", bytes.NewReader(mistralBody))
+	mistralRec := httptest.NewRecorder()
+	h.server.handleCreateModel(mistralRec, mistralReq)
+	if mistralRec.Code != http.StatusCreated {
+		t.Fatalf("mistral create status=%d body=%s", mistralRec.Code, mistralRec.Body.String())
+	}
+	var mistralCreated ModelAPI
+	if err := json.Unmarshal(mistralRec.Body.Bytes(), &mistralCreated); err != nil {
+		t.Fatal(err)
+	}
+	if mistralCreated.ReasoningReplay != "auto" || mistralCreated.ResolvedReasoningReplay != oai.ReasoningReplayThinkingChunks {
+		t.Fatalf("mistral auto replay fields = (%q, %q)", mistralCreated.ReasoningReplay, mistralCreated.ResolvedReasoningReplay)
 	}
 }
 

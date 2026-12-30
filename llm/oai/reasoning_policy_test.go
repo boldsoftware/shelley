@@ -141,3 +141,191 @@ func TestServiceDoReasoningPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceDoMistralThinkingChunkReplay(t *testing.T) {
+	for _, streaming := range []bool{false, true} {
+		for _, tt := range []struct {
+			name        string
+			endpoint    string
+			model       string
+			replay      ReasoningReplay
+			otherModel  bool
+			content     []llm.Content
+			wantContent string
+			wantTool    bool
+		}{
+			{
+				name:     "thinking and tool call",
+				endpoint: "https://mistral.int.exe.xyz/v1",
+				model:    "mistral-5-flash",
+				content: []llm.Content{
+					{Type: llm.ContentTypeThinking, Thinking: "Plan: call lookup."},
+					{Type: llm.ContentTypeToolUse, ID: "call_1", ToolName: "lookup", ToolInput: json.RawMessage(`{}`)},
+				},
+				wantContent: `[{"type":"thinking","thinking":[{"type":"text","text":"Plan: call lookup."}]}]`,
+				wantTool:    true,
+			},
+			{
+				name:     "thinking with signature and text",
+				endpoint: "https://api.mistral.ai/v1",
+				model:    "mistral-5-flash",
+				content: []llm.Content{
+					{Type: llm.ContentTypeThinking, Thinking: "Step 1.", Signature: "sig_abc"},
+					{Type: llm.ContentTypeText, Text: "Ready."},
+				},
+				wantContent: `[{"type":"thinking","thinking":[{"type":"text","text":"Step 1."}],"signature":"sig_abc"},{"type":"text","text":"Ready."}]`,
+			},
+			{
+				name:     "multiple thinking blocks with text and tool call",
+				endpoint: "https://mistral.int.exe.xyz/v1",
+				model:    "mistral/mistral-5-flash",
+				content: []llm.Content{
+					{Type: llm.ContentTypeThinking, Thinking: "First."},
+					{Type: llm.ContentTypeThinking, Thinking: "Second."},
+					{Type: llm.ContentTypeText, Text: "Checking."},
+					{Type: llm.ContentTypeToolUse, ID: "call_1", ToolName: "lookup", ToolInput: json.RawMessage(`{}`)},
+				},
+				wantContent: `[{"type":"thinking","thinking":[{"type":"text","text":"First."}]},{"type":"thinking","thinking":[{"type":"text","text":"Second."}]},{"type":"text","text":"Checking."}]`,
+				wantTool:    true,
+			},
+			{
+				name:     "thinking only omits synthetic space text",
+				endpoint: "https://mistral.int.exe.xyz/v1",
+				model:    "mistral-5-flash",
+				content: []llm.Content{
+					{Type: llm.ContentTypeThinking, Thinking: "Truncated thought."},
+				},
+				wantContent: `[{"type":"thinking","thinking":[{"type":"text","text":"Truncated thought."}]}]`,
+			},
+			{
+				name:     "thinking with literal space text keeps text part",
+				endpoint: "https://mistral.int.exe.xyz/v1",
+				model:    "mistral-5-flash",
+				content: []llm.Content{
+					{Type: llm.ContentTypeThinking, Thinking: "Emit a space."},
+					{Type: llm.ContentTypeText, Text: " "},
+				},
+				wantContent: `[{"type":"thinking","thinking":[{"type":"text","text":"Emit a space."}]},{"type":"text","text":" "}]`,
+			},
+			{
+				name:     "no thinking with tool call stays plain",
+				endpoint: "https://mistral.int.exe.xyz/v1",
+				model:    "mistral-5-flash",
+				content: []llm.Content{
+					{Type: llm.ContentTypeToolUse, ID: "call_1", ToolName: "lookup", ToolInput: json.RawMessage(`{}`)},
+				},
+				wantContent: ``,
+				wantTool:    true,
+			},
+			{
+				name:       "model switch strips foreign thinking",
+				endpoint:   "https://mistral.int.exe.xyz/v1",
+				model:      "mistral-5-flash",
+				otherModel: true,
+				content: []llm.Content{
+					{Type: llm.ContentTypeThinking, Thinking: "Other model's thought."},
+					{Type: llm.ContentTypeToolUse, ID: "call_1", ToolName: "lookup", ToolInput: json.RawMessage(`{}`)},
+				},
+				wantContent: ``,
+				wantTool:    true,
+			},
+			{
+				name:     "disabled replay strips thinking",
+				endpoint: "https://mistral.int.exe.xyz/v1",
+				model:    "mistral-5-flash",
+				replay:   ReasoningReplayNone,
+				content: []llm.Content{
+					{Type: llm.ContentTypeThinking, Thinking: "Hidden."},
+					{Type: llm.ContentTypeText, Text: "Answer."},
+				},
+				wantContent: `"Answer."`,
+			},
+			{
+				name:     "explicit thinking_chunks on custom endpoint",
+				endpoint: "https://custom-proxy.example/v1",
+				model:    "my-mistral",
+				replay:   ReasoningReplayThinkingChunks,
+				content: []llm.Content{
+					{Type: llm.ContentTypeThinking, Thinking: "Custom thought."},
+					{Type: llm.ContentTypeText, Text: "Done."},
+				},
+				wantContent: `[{"type":"thinking","thinking":[{"type":"text","text":"Custom thought."}]},{"type":"text","text":"Done."}]`,
+			},
+		} {
+			t.Run(fmt.Sprintf("%s/stream=%t", tt.name, streaming), func(t *testing.T) {
+				var request struct {
+					Messages []map[string]json.RawMessage `json:"messages"`
+					Stream   bool                         `json:"stream"`
+				}
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+						t.Error(err)
+					}
+					if streaming {
+						w.Header().Set("Content-Type", "text/event-stream")
+						fmt.Fprint(w, `data: {"id":"m","choices":[{"index":0,"delta":{"role":"assistant","content":[{"type":"thinking","thinking":[{"type":"text","text":"ok"}],"signature":"sig_out"}]}}]}`+"\n\n")
+						fmt.Fprint(w, `data: {"id":"m","choices":[{"index":0,"delta":{"content":[{"type":"text","text":"done"}]},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					fmt.Fprint(w, `{"id":"m","choices":[{"index":0,"message":{"role":"assistant","content":[{"type":"text","text":"done"}]},"finish_reason":"stop"}]}`)
+				}))
+				defer server.Close()
+
+				target, err := url.Parse(server.URL)
+				if err != nil {
+					t.Fatal(err)
+				}
+				svc := &Service{
+					APIKey: "k", Model: modelForTest(tt.model),
+					ModelURL: tt.endpoint, ProviderName: "openai", ReasoningReplay: tt.replay,
+					HTTPC: &http.Client{Transport: rewriteHostTransport{addr: target.Host}},
+				}
+				origin := svc.messageOrigin(svc.Model)
+				if tt.otherModel {
+					origin.Model = "other-model"
+				}
+				ir := &llm.Request{Messages: []llm.Message{{
+					Role: llm.MessageRoleAssistant, Origin: &origin, Content: tt.content,
+				}}}
+				before, err := json.Marshal(ir.Messages)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if streaming {
+					ir.OnStream = func(llm.StreamDelta) {}
+				}
+				resp, err := svc.Do(t.Context(), ir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(request.Messages) != 1 {
+					t.Fatalf("messages = %+v", request.Messages)
+				}
+				msg := request.Messages[0]
+				if _, hasRC := msg["reasoning_content"]; hasRC {
+					t.Fatalf("unexpected reasoning_content in Mistral request: %s", msg["reasoning_content"])
+				}
+				gotContent := string(msg["content"])
+				if gotContent != tt.wantContent {
+					t.Fatalf("content = %s, want %s", gotContent, tt.wantContent)
+				}
+				if _, hasTools := msg["tool_calls"]; hasTools != tt.wantTool {
+					t.Fatalf("tool_calls present = %v, want %v", hasTools, tt.wantTool)
+				}
+				after, err := json.Marshal(ir.Messages)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(before, after) {
+					t.Fatal("request conversion mutated history")
+				}
+				if streaming {
+					if len(resp.Content) != 2 || resp.Content[0].Type != llm.ContentTypeThinking || resp.Content[0].Thinking != "ok" || resp.Content[0].Signature != "sig_out" {
+						t.Fatalf("streamed thinking/signature = %#v", resp.Content)
+					}
+				}
+			})
+		}
+	}
+}

@@ -329,6 +329,7 @@ const reasoningReplayOptions = computed(() => [
   { label: t("reasoningReplayAuto"), value: "auto" },
   { label: t("reasoningReplayNone"), value: "none" },
   { label: "reasoning_content", value: "reasoning_content" },
+  { label: "thinking_chunks", value: "thinking_chunks" },
 ]);
 
 const form = reactive<FormData>({ ...emptyForm });

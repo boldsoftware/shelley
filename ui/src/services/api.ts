@@ -1400,8 +1400,8 @@ export interface CustomModel {
   model_name: string;
   max_tokens: number;
   reasoning_effort: string; // Legacy provider-verbatim default
-  reasoning_replay: "auto" | "none" | "reasoning_content";
-  resolved_reasoning_replay?: "none" | "reasoning_content";
+  reasoning_replay: "auto" | "none" | "reasoning_content" | "thinking_chunks";
+  resolved_reasoning_replay?: "none" | "reasoning_content" | "thinking_chunks";
   reasoning_support: "auto" | "yes" | "no";
   reasoning_map: string;
   supports_reasoning: boolean;
@@ -1417,7 +1417,7 @@ export interface CreateCustomModelRequest {
   model_name: string;
   max_tokens: number;
   reasoning_effort: string; // Legacy provider-verbatim default
-  reasoning_replay: "auto" | "none" | "reasoning_content";
+  reasoning_replay: "auto" | "none" | "reasoning_content" | "thinking_chunks";
   reasoning_support: "auto" | "yes" | "no";
   reasoning_map: string;
   image_support: "auto" | "yes" | "no";
@@ -1431,7 +1431,7 @@ export interface TestCustomModelRequest {
   model_name: string;
   max_tokens?: number;
   reasoning_effort?: string;
-  reasoning_replay?: "auto" | "none" | "reasoning_content";
+  reasoning_replay?: "auto" | "none" | "reasoning_content" | "thinking_chunks";
   reasoning_support?: "auto" | "yes" | "no";
   reasoning_map?: string;
 }

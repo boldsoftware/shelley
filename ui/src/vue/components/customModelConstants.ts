@@ -148,7 +148,7 @@ export interface FormData {
   model_name: string;
   max_tokens: number;
   reasoning_effort: string;
-  reasoning_replay: "auto" | "none" | "reasoning_content";
+  reasoning_replay: "auto" | "none" | "reasoning_content" | "thinking_chunks";
   reasoning_support: "auto" | "yes" | "no";
   reasoning_map: ReasoningMap;
   image_support: "auto" | "yes" | "no";

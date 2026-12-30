@@ -52,8 +52,60 @@ func TestResolveReasoningReplay(t *testing.T) {
 			model: "crawdesk/DeepSeek-V4.1-Flash-1214-MLX-Serve-Lossless", configured: ReasoningReplayNone, want: ReasoningReplayNone,
 		},
 		{
-			name: "known models.dev non-interleaved DeepSeek model stays unset in auto", endpoint: "https://api.mistral.ai/v1",
-			model: "deepseek-v4-1-flash-1017",
+			name: "known models.dev non-interleaved DeepSeek model stays unset in auto", endpoint: "https://llm.chutes.ai/v1",
+			model: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+		},
+		{
+			name: "auto DeepSeek on Mistral uses thinking chunks", endpoint: "https://api.mistral.ai/v1",
+			model: "deepseek-v4-1-flash-1017", want: ReasoningReplayThinkingChunks,
+		},
+		{
+			name: "auto Mistral reasoning model on api.mistral.ai", endpoint: "https://api.mistral.ai/v1",
+			model: "mistral-5-flash", want: ReasoningReplayThinkingChunks,
+		},
+		{
+			name: "auto Mistral reasoning model on mistral.int.exe.xyz", endpoint: "https://mistral.int.exe.xyz/v1",
+			model: "mistral-5-flash", want: ReasoningReplayThinkingChunks,
+		},
+		{
+			name: "auto Mistral prefixed model on gateway", endpoint: "https://llm.int.exe.xyz/v1",
+			model: "mistral/mistral-5-flash", want: ReasoningReplayThinkingChunks,
+		},
+		{
+			name: "auto unknown future Mistral model on api.mistral.ai", endpoint: "https://api.mistral.ai/v1",
+			model: "mistral-6-future", want: ReasoningReplayThinkingChunks,
+		},
+		{
+			name: "auto non-reasoning Mistral model stays unset", endpoint: "https://api.mistral.ai/v1",
+			model: "codestral-2508",
+		},
+		{
+			name: "auto non-reasoning Mistral model alias on api.mistral.ai stays unset", endpoint: "https://api.mistral.ai/v1",
+			model: "codestral-latest",
+		},
+		{
+			name: "auto non-reasoning Mistral model on mistral.int.exe.xyz stays unset", endpoint: "https://mistral.int.exe.xyz/v1",
+			model: "mistral/mistral-large-2512",
+		},
+		{
+			name: "auto Mistral model on OpenRouter stays unset", endpoint: "https://openrouter.ai/api/v1",
+			model: "mistralai/mistral-5-flash",
+		},
+		{
+			name: "auto Mistral model on opencode stays unset", endpoint: "https://opencode.ai/zen/v1",
+			model: "mistral-large-4",
+		},
+		{
+			name: "auto lookalike mistral hostname stays unset", endpoint: "https://api.mistral.ai.example/v1",
+			model: "mistral-5-flash",
+		},
+		{
+			name: "explicit disable on Mistral", endpoint: "https://mistral.int.exe.xyz/v1",
+			model: "mistral-5-flash", configured: ReasoningReplayNone, want: ReasoningReplayNone,
+		},
+		{
+			name: "explicit thinking_chunks on custom endpoint", endpoint: "https://example.test/v1",
+			model: "custom", configured: ReasoningReplayThinkingChunks, want: ReasoningReplayThinkingChunks,
 		},
 		{
 			name: "auto DeepSeek on OpenRouter keeps OpenRouter handling", endpoint: "https://openrouter.ai/api/v1",

@@ -25,7 +25,7 @@ type ModelAPI struct {
 	ModelName       string `json:"model_name"`
 	MaxTokens       int64  `json:"max_tokens"`
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
-	// ReasoningReplay is "auto", "none", or "reasoning_content".
+	// ReasoningReplay is "auto", "none", "reasoning_content", or "thinking_chunks".
 	ReasoningReplay         oai.ReasoningReplay `json:"reasoning_replay"`
 	ResolvedReasoningReplay oai.ReasoningReplay `json:"resolved_reasoning_replay,omitempty"`
 	// ImageSupport is one of "auto", "yes", or "no". "auto" is resolved
@@ -93,10 +93,10 @@ func validReasoningReplay(v oai.ReasoningReplay) (oai.ReasoningReplay, error) {
 	switch v {
 	case "", oai.ReasoningReplayAuto:
 		return oai.ReasoningReplayAuto, nil
-	case oai.ReasoningReplayNone, oai.ReasoningReplayContent:
+	case oai.ReasoningReplayNone, oai.ReasoningReplayContent, oai.ReasoningReplayThinkingChunks:
 		return v, nil
 	default:
-		return "", fmt.Errorf("reasoning_replay must be one of 'auto', 'none', or 'reasoning_content'; got %q", v)
+		return "", fmt.Errorf("reasoning_replay must be one of 'auto', 'none', 'reasoning_content', or 'thinking_chunks'; got %q", v)
 	}
 }
 
