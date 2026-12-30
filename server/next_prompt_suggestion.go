@@ -140,7 +140,7 @@ func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int6
 		}
 	}
 	ask.vocabulary = len(dictated) > 0
-	if ask.rename, err = s.autoRenameOffer(ctx, cm.conversationID); err != nil {
+	if ask.rename, err = s.autoRenameOffer(ctx, cm.conversationID, endSeq); err != nil {
 		cm.logger.Warn("Not offering a rename", "error", err)
 	}
 	if !ask.awaitingUser {

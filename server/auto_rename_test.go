@@ -6,6 +6,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
 )
 
@@ -91,6 +92,39 @@ func TestAutoRename(t *testing.T) {
 		synctest.Wait()
 		if got := slugOf(t, h); got != "herb-garden" || renameOffers(h) != 1 {
 			t.Fatalf("after turn 2: slug %q, offers %d; want herb-garden, 1", got, renameOffers(h))
+		}
+	})
+}
+
+// A turn that nobody typed for, such as a finished job's, is a later turn
+// all the same.
+func TestAutoRenameNotAfterUntypedTurn(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newAutoRenameHarness(t)
+		defer stopActiveConversationLoops(h.server)
+		h.NewConversation("echo: water the basil", "")
+		synctest.Wait()
+		if n := renameOffers(h); n != 1 {
+			t.Fatalf("offers after turn 1 = %d, want 1", n)
+		}
+		job := claudetool.BackgroundJob{ConversationID: h.convID}
+		data := backgroundJobUserData{Text: "echo: job done\nRename: job-done | the job finished"}
+		if err := h.server.queueBackgroundJobNotice(t.Context(), job, data); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		ends := 0
+		for _, row := range listMessages(t, h.db, h.convID) {
+			if row.Type == string(db.MessageTypeAgent) {
+				ends++
+			}
+		}
+		if ends != 2 {
+			t.Fatalf("agent replies = %d, want 2", ends)
+		}
+		if n := renameOffers(h); n != 1 || slugOf(t, h) == "job-done" {
+			t.Fatalf("after the job's turn: slug %q, offers %d; want 1 offer", slugOf(t, h), n)
 		}
 	})
 }

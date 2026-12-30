@@ -36,10 +36,21 @@ type renameOffer struct {
 }
 
 // autoRenameOffer returns the conversation's chance to be renamed after the
-// turn that just ended, or nil if it has none: only the first turn may
+// turn that ended at endSeq, or nil if it has none: only the first turn may
 // rename it, and only from the name its first message got, or none.
-func (s *Server) autoRenameOffer(ctx context.Context, conversationID string) (*renameOffer, error) {
+func (s *Server) autoRenameOffer(ctx context.Context, conversationID string, endSeq int64) (*renameOffer, error) {
 	if on, err := s.flagOn(ctx, FlagAutoRename); err != nil || !on {
+		return nil, err
+	}
+	conversation, err := s.db.GetConversationByID(ctx, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	names, err := s.db.ListConversationNames(ctx, conversationID)
+	if err != nil || !db.FirstTurnMayRename(conversation, names) {
+		return nil, err
+	}
+	if later, err := s.db.HasTurnEndBefore(ctx, conversationID, endSeq); err != nil || later {
 		return nil, err
 	}
 	users, err := s.db.ListTypedUserMessages(ctx, conversationID)
@@ -56,14 +67,6 @@ func (s *Server) autoRenameOffer(ctx context.Context, conversationID string) (*r
 	}
 	if len(turns) != 1 {
 		return nil, nil
-	}
-	conversation, err := s.db.GetConversationByID(ctx, conversationID)
-	if err != nil {
-		return nil, err
-	}
-	names, err := s.db.ListConversationNames(ctx, conversationID)
-	if err != nil || !db.FirstTurnMayRename(conversation, names) {
-		return nil, err
 	}
 	return &renameOffer{current: derefString(conversation.Slug)}, nil
 }

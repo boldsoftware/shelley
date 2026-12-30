@@ -406,3 +406,11 @@ ORDER BY m.sequence_id, CAST(c.key AS INTEGER);
 
 -- name: HasMessageOfTypeAfter :one
 SELECT EXISTS (SELECT 1 FROM messages WHERE conversation_id = ? AND type = ? AND sequence_id > ?);
+
+-- name: HasTurnEndBefore :one
+-- Whether an agent message ended a turn before sequence_id.
+SELECT EXISTS (
+  SELECT 1 FROM messages
+  WHERE conversation_id = ? AND type = 'agent' AND sequence_id < ?
+    AND json_extract(llm_data, '$.EndOfTurn') = 1
+);

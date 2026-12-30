@@ -2605,6 +2605,15 @@ func (db *DB) ListMessagesByType(ctx context.Context, conversationID string, mes
 	})
 }
 
+// HasTurnEndBefore reports whether an agent message ended a turn of the
+// conversation before sequenceID.
+func (db *DB) HasTurnEndBefore(ctx context.Context, conversationID string, sequenceID int64) (bool, error) {
+	n, err := db.QueriesRes(ctx, func(q *generated.Queries) (int64, error) {
+		return q.HasTurnEndBefore(ctx, generated.HasTurnEndBeforeParams{ConversationID: conversationID, SequenceID: sequenceID})
+	})
+	return n != 0, err
+}
+
 // ListTypedUserMessages returns the messages the user typed in a
 // conversation, newest first.
 func (db *DB) ListTypedUserMessages(ctx context.Context, conversationID string) ([]generated.Message, error) {

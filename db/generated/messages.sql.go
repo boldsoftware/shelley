@@ -531,6 +531,27 @@ func (q *Queries) HasMessagesBefore(ctx context.Context, arg HasMessagesBeforePa
 	return column_1, err
 }
 
+const hasTurnEndBefore = `-- name: HasTurnEndBefore :one
+SELECT EXISTS (
+  SELECT 1 FROM messages
+  WHERE conversation_id = ? AND type = 'agent' AND sequence_id < ?
+    AND json_extract(llm_data, '$.EndOfTurn') = 1
+)
+`
+
+type HasTurnEndBeforeParams struct {
+	ConversationID string `json:"conversation_id"`
+	SequenceID     int64  `json:"sequence_id"`
+}
+
+// Whether an agent message ended a turn before sequence_id.
+func (q *Queries) HasTurnEndBefore(ctx context.Context, arg HasTurnEndBeforeParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, hasTurnEndBefore, arg.ConversationID, arg.SequenceID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const hasUserMessageAfter = `-- name: HasUserMessageAfter :one
 SELECT CAST(EXISTS (
     SELECT 1 FROM messages m
