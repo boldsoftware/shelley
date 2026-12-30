@@ -18,7 +18,7 @@ import (
 var FlagAutoRename = featureflags.Register(featureflags.Flag{
 	Name:        "auto-rename",
 	Description: "After its first reply, Shelley may rename a conversation. Names you set are never changed.",
-	Default:     false,
+	Default:     true,
 })
 
 //go:embed auto_rename_prompt.txt

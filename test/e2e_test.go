@@ -721,6 +721,7 @@ func (s *shelley) start() {
 	// Turn-end requests would race the tests' own prompts.
 	s.flag("next-prompt-suggestions", false)
 	s.flag("awaiting-user", false)
+	s.flag("auto-rename", false)
 }
 
 // logTail is the end of the server's log.

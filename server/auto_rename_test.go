@@ -14,7 +14,7 @@ func newAutoRenameHarness(t *testing.T) *TestHarness {
 	t.Helper()
 	h := NewTestHarness(t)
 	h.convOpts = &db.ConversationOptions{DisableNotifications: true}
-	if err := h.db.SetFeatureFlagOverride(t.Context(), FlagAutoRename.Name, "true"); err != nil {
+	if err := h.db.DeleteFeatureFlagOverride(t.Context(), FlagAutoRename.Name); err != nil {
 		t.Fatal(err)
 	}
 	return h
