@@ -432,8 +432,8 @@ func TestGeminiInteractionsProviderEntry(t *testing.T) {
 	if !rs.SupportsServerSideWebSearch() {
 		t.Errorf("expected server-side web search support for gemini-3.8-flash")
 	}
-	if got := workhorseThinkingLevel(entry.service); got != llm.ThinkingLevelLow {
-		t.Errorf("workhorseThinkingLevel = %v, want low", got)
+	if got := WorkhorseThinkingLevel(entry.service); got != llm.ThinkingLevelLow {
+		t.Errorf("WorkhorseThinkingLevel = %v, want low", got)
 	}
 	neonEntry, err := manager.providerEntry(db.ModelProvider{
 		ProviderID: "google-inter", ProviderType: "gemini-interactions", APIKey: "secret",

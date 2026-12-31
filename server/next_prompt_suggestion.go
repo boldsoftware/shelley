@@ -15,6 +15,7 @@ import (
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/llm"
 	"shelley.exe.dev/llm/llmhttp"
+	"shelley.exe.dev/models"
 )
 
 //go:embed next_prompt_suggestion_prompt.txt
@@ -90,7 +91,8 @@ func turnEndPrompt(ask turnEndAsk) string {
 // what the user will type next, which terms the transcription of the turn's
 // dictation got wrong, and whether to rename the conversation, whichever are
 // on and apply.
-// The request is the next turn's would-be prefix, the turn's last request and
+// Except for a standalone awaiting judgment, the request is the next
+// turn's would-be prefix, the turn's last request and
 // what followed it, plus the prompt, so the provider's prompt cache covers
 // nearly all of it. Idle work cancellation stops it. It reports whether it
 // asked: if so, it tells the server the verdict on awaiting the user, or that
@@ -105,11 +107,12 @@ func (cm *ConversationManager) requestAfterTurnLocked(endSeq int64) bool {
 	req := *cm.cacheWarmRequest
 	req.Messages = slices.Concat(req.Messages, tail)
 	service := cm.cacheWarmService
+	modelID := cm.cacheWarmModelID
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	cm.cancelSuggestion = cancel
 	go func() {
 		defer cancel()
-		awaiting, err := cm.requestAfterTurn(ctx, endSeq, service, &req)
+		awaiting, err := cm.requestAfterTurn(ctx, endSeq, modelID, service, &req)
 		if err != nil && !errors.Is(ctx.Err(), context.Canceled) {
 			cm.logger.Warn("turn-end request failed", "error", err)
 		}
@@ -120,7 +123,7 @@ func (cm *ConversationManager) requestAfterTurnLocked(endSeq int64) bool {
 
 // requestAfterTurn returns the model's verdict on what the conversation
 // awaits, once recorded; "" if it wasn't asked or didn't say.
-func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int64, service llm.Service, req *llm.Request) (string, error) {
+func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int64, modelID string, service llm.Service, req *llm.Request) (string, error) {
 	s := cm.server
 	var ask turnEndAsk
 	var err error
@@ -151,7 +154,24 @@ func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int6
 		return "", nil
 	}
 	history := req.Messages
-	req.Messages = append(history, llm.UserStringMessage(turnEndPrompt(ask)))
+	parse := parseAwaiting
+	registry, native := s.llmManager.(*models.Manager)
+	if native && !s.predictableOnly && ask == (turnEndAsk{awaitingUser: true}) {
+		recent, older, err := s.awaitingWork(ctx, cm.conversationID)
+		if err != nil {
+			return "", err
+		}
+		service, err = registry.GetWorkhorseServiceNoFallback(modelID)
+		if err != nil {
+			return "", err
+		}
+		req = awaitingRequest(history, recent, older)
+		req.ThinkingLevel = models.WorkhorseThinkingLevel(service)
+		parse = parseWorkhorseVerdict
+	} else {
+		req.Messages = append(history, llm.UserStringMessage(turnEndPrompt(ask)))
+	}
+
 	purpose := ask.purpose()
 	ctx = llmhttp.WithConversationID(llm.WithPurpose(ctx, purpose), cm.conversationID)
 	// Without a verdict the conversation is judged by what is running, so
@@ -175,7 +195,7 @@ func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int6
 		if !ask.awaitingUser {
 			break
 		}
-		reply.Awaiting, noVerdict = parseAwaiting(r)
+		reply.Awaiting, noVerdict = parse(r)
 		if noVerdict == nil || attempt == turnEndAttempts || ctx.Err() != nil {
 			break
 		}

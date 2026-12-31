@@ -8,6 +8,7 @@ package generated
 import (
 	"context"
 	"strings"
+	"time"
 )
 
 const copyMessagesForFork = `-- name: CopyMessagesForFork :exec
@@ -591,6 +592,22 @@ func (q *Queries) LatestExternalMessageWithPrefix(ctx context.Context, arg Lates
 	var message_id string
 	err := row.Scan(&message_id)
 	return message_id, err
+}
+
+const latestTurnInputTime = `-- name: LatestTurnInputTime :one
+SELECT created_at FROM messages m
+WHERE m.conversation_id = ? AND m.type = 'user'
+  AND NOT (json_valid(m.user_data) AND json_type(m.user_data, '$.compaction_carried') IS NOT NULL)
+  AND NOT EXISTS (SELECT 1 FROM json_each(m.llm_data, '$.Content') c WHERE json_extract(c.value, '$.Type') = 6)
+ORDER BY m.sequence_id DESC LIMIT 1
+`
+
+// A subagent's output updates the conversation, but doesn't restart its turn.
+func (q *Queries) LatestTurnInputTime(ctx context.Context, conversationID string) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, latestTurnInputTime, conversationID)
+	var created_at time.Time
+	err := row.Scan(&created_at)
+	return created_at, err
 }
 
 const latestUserExternalMessageID = `-- name: LatestUserExternalMessageID :one

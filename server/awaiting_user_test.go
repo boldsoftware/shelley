@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -9,7 +10,61 @@ import (
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
 	"shelley.exe.dev/llm"
+	"shelley.exe.dev/llm/predictable"
+	"shelley.exe.dev/models"
 )
+
+type awaitingTestService struct {
+	llm.Service
+	request *llm.Request
+}
+
+func (s *awaitingTestService) Do(_ context.Context, req *llm.Request) (*llm.Response, error) {
+	s.request = req
+	return &llm.Response{Content: llm.TextContent("USER")}, nil
+}
+
+func TestAwaitingUserCompactWorkhorse(t *testing.T) {
+	h := newAwaitingUserHarness(t, false)
+	defer stopActiveConversationLoops(h.server)
+	h.convID = seedConversation(t, h.db, 2)
+	workhorse := &awaitingTestService{Service: predictable.NewService()}
+	registry, err := models.NewManager(&models.Config{Models: []models.Built{
+		{ID: "gpt-6-sol", Provider: models.ProviderOpenAI, Service: predictable.NewService()},
+		{ID: "gpt-6-luna", Provider: models.ProviderOpenAI, Service: workhorse},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.server.llmManager = registry
+	h.server.predictableOnly = false
+	if err := h.db.QueriesTx(t.Context(), func(q *generated.Queries) error {
+		return q.InsertBackgroundJob(t.Context(), generated.InsertBackgroundJobParams{JobID: "job", ConversationID: h.convID, StartedAt: time.Now()})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cm := &ConversationManager{server: h.server, conversationID: h.convID, db: h.db, logger: h.server.logger}
+	req := &llm.Request{Messages: []llm.Message{
+		llm.UserStringMessage("omit" + strings.Repeat("界", 450)),
+		{Role: llm.MessageRoleUser, Content: []llm.Content{{Type: llm.ContentTypeToolResult, Text: "omit"}}},
+		{Role: llm.MessageRoleAssistant, Content: llm.TextContent("omit" + strings.Repeat("a", 1200))},
+	}, Tools: []*llm.Tool{{}}}
+	got, err := cm.requestAfterTurn(t.Context(), 2, "gpt-6-sol", nil, req)
+	if err != nil || got != db.AwaitingUser {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	r := workhorse.request
+	if r == nil || len(r.Messages) != 1 || len(r.Tools) != 0 || r.ThinkingLevel != llm.ThinkingLevelOff {
+		t.Fatalf("unexpected workhorse request: %+v", r)
+	}
+	text := r.Messages[0].Content[0].Text
+	if !strings.Contains(text, `"new_pending":1`) {
+		t.Fatalf("missing recent job: %s", text)
+	}
+	if strings.Contains(text, "omit") || !strings.Contains(text, strings.Repeat("界", 450)) || !strings.Contains(text, strings.Repeat("a", 1200)) {
+		t.Fatalf("unexpected excerpt: %s", text)
+	}
+}
 
 // newAwaitingUserHarness turns awaiting-user judgments on, and next prompt
 // suggestions too if suggest.

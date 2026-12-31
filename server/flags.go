@@ -58,7 +58,7 @@ var FlagDictationVocabulary = featureflags.Register(featureflags.Flag{
 // message log: see db.TurnEnd.
 var FlagAwaitingUser = featureflags.Register(featureflags.Flag{
 	Name:        "awaiting-user",
-	Description: "After each turn, ask the model whether the conversation is now waiting on you, as opposed to on work of its own such as a subagent. Joins the next-prompt suggestion request, or makes its own, mostly prompt-cached.",
+	Description: "After each turn, check whether the conversation is waiting on you. Joins other turn-end requests, otherwise checks recent jobs and subagents before asking the chat’s workhorse.",
 	Default:     true,
 })
 

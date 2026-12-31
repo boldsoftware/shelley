@@ -69,15 +69,16 @@ func (s *workhorseService) Do(ctx context.Context, req *llm.Request) (*llm.Respo
 
 func (s *workhorseService) do(ctx context.Context, service llm.Service, req *llm.Request) (*llm.Response, error) {
 	request := *req
-	request.ThinkingLevel = workhorseThinkingLevel(service)
+	request.ThinkingLevel = WorkhorseThinkingLevel(service)
 	request.ReasoningEffort = ""
 	return service.Do(ctx, &request)
 }
 
-func workhorseThinkingLevel(service llm.Service) llm.ThinkingLevel {
+// WorkhorseThinkingLevel chooses the least reasoning the service supports.
+func WorkhorseThinkingLevel(service llm.Service) llm.ThinkingLevel {
 	switch s := service.(type) {
 	case *loggingService:
-		return workhorseThinkingLevel(s.service)
+		return WorkhorseThinkingLevel(s.service)
 	case *reasoningService:
 		if isNativeGemini(s.Service) {
 			if s.supported {

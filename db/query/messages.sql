@@ -327,6 +327,14 @@ WHERE user_email IS NOT NULL AND user_email <> '' AND conversation_id IN (sqlc.s
 GROUP BY conversation_id, user_email
 ORDER BY conversation_id, user_email;
 
+-- name: LatestTurnInputTime :one
+-- A subagent's output updates the conversation, but doesn't restart its turn.
+SELECT created_at FROM messages m
+WHERE m.conversation_id = ? AND m.type = 'user'
+  AND NOT (json_valid(m.user_data) AND json_type(m.user_data, '$.compaction_carried') IS NOT NULL)
+  AND NOT EXISTS (SELECT 1 FROM json_each(m.llm_data, '$.Content') c WHERE json_extract(c.value, '$.Type') = 6)
+ORDER BY m.sequence_id DESC LIMIT 1;
+
 -- name: LatestUserExternalMessageID :one
 -- The channel id of the conversation's latest user message (but for tool
 -- results, type 6, and the copies a compaction carries forward), or NULL if it
