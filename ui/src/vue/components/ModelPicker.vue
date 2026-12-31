@@ -338,7 +338,8 @@
               </button>
             </div>
             <div
-              v-if="knob.changes.length > 0 || !profileSaved"
+              v-if="profileChanged"
+              ref="changedRow"
               class="model-picker-profile-changed"
               data-testid="model-picker-profile-changed"
             >
@@ -837,6 +838,7 @@ function handleKnob(action: () => void) {
 const profileSaved = computed(
   () => !!props.knob?.profiles.some((p) => p.name === props.knob?.profile),
 );
+const profileChanged = computed(() => !!props.knob?.changes.length || !profileSaved.value);
 const newProfileName = ref<string | null>(null);
 const copyAccess = ref(false);
 const profileGrants = computed(() =>
@@ -845,6 +847,7 @@ const profileGrants = computed(() =>
 const newProfileInput = ref<HTMLInputElement | null>(null);
 const saveAsNewButton = ref<HTMLButtonElement | null>(null);
 const profilePills = ref<HTMLElement | null>(null);
+const changedRow = ref<HTMLElement | null>(null);
 let profileBusy = false;
 const profileError = ref("");
 // Saving the settings into a profile, or switching profiles, from the panel.
@@ -861,9 +864,15 @@ async function profileAction(action: () => Promise<void>) {
   } finally {
     profileBusy = false;
   }
-  // The action may have taken its button away (Revert and Update take the
-  // whole row), which leaves focus on <body>, out of reach of the panel's
-  // Escape; it goes to the profile in use.
+  await keepPanelFocus();
+}
+// Reverting a conversation takes the row away once its new settings arrive,
+// which may be after the action is done.
+watch(profileChanged, (changed) => {
+  if (!changed && changedRow.value?.contains(document.activeElement)) void keepPanelFocus();
+});
+// Focus left on <body> is out of reach of the panel's Escape.
+async function keepPanelFocus() {
   await nextTick();
   if (document.activeElement && document.activeElement !== document.body) return;
   const pills = profilePills.value;
