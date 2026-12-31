@@ -300,11 +300,16 @@ large overwrite. Prefer incremental replace operations over full file overwrites
 }
 `
 
-	PatchSimpleDescription = `Edit one file with precise text replacements and optional content appended at EOF.
+	PatchSimpleDescription = `Edit or create one file.
 
-Each oldText must match exactly once in the original file. Edits must not overlap
-or depend on text produced by another edit in the same call. Append does not need
-an oldText anchor. The file is written only after every edit validates.`
+Use edits for targeted replacements in an existing file: each oldText must match
+exactly once in the original file, and edits must not overlap or depend on text
+produced by another edit in the same call.
+Use append to append text at EOF without an oldText anchor.
+Use content to write the complete contents of a new file or replace an entire
+existing file (cannot be combined with edits or append). Prefer incremental edits
+over replacing the full file when modifying existing files.
+The file is written only after every edit validates.`
 
 	PatchSimpleInputSchema = `
 {
@@ -312,7 +317,7 @@ an oldText anchor. The file is written only after every edit validates.`
   "additionalProperties": false,
   "required": ["path"],
   "properties": {
-    "path": {"type": "string", "description": "Path to the file to edit"},
+    "path": {"type": "string", "description": "Path to the file to edit or create"},
     "edits": {
       "type": "array",
       "description": "Non-overlapping replacements matched against the original file",
@@ -326,7 +331,8 @@ an oldText anchor. The file is written only after every edit validates.`
         }
       }
     },
-    "append": {"type": "string", "description": "Content to append at the end of the file"}
+    "append": {"type": "string", "description": "Content to append at the end of the file"},
+    "content": {"type": "string", "description": "Complete file contents to write when creating a new file or replacing the entire file"}
   }
 }
 `
@@ -349,6 +355,7 @@ type PatchSimpleInput struct {
 	Path      string            `json:"path"`
 	Edits     []PatchSimpleEdit `json:"edits"`
 	Append    *string           `json:"append"`
+	Content   *string           `json:"content"`
 	SSHTarget *string           `json:"ssh_target,omitempty"`
 }
 
@@ -1001,7 +1008,17 @@ func (p *PatchTool) patchParse(m json.RawMessage) (PatchInput, error) {
 	if p.Profile == "simple" {
 		var simple PatchSimpleInput
 		if err := decoder.Decode(&simple); err != nil {
-			return PatchInput{}, fmt.Errorf("invalid patch input: %w; expected path, edits, and append fields", err)
+			return PatchInput{}, fmt.Errorf("invalid patch input: %w; expected path with edits, append, or content", err)
+		}
+		if simple.Content != nil {
+			if len(simple.Edits) > 0 || simple.Append != nil {
+				return PatchInput{}, fmt.Errorf("invalid patch input: content cannot be combined with edits or append")
+			}
+			return validatePatchInput(PatchInput{
+				Path:      simple.Path,
+				Patches:   []PatchRequest{{Operation: "overwrite", NewText: *simple.Content}},
+				SSHTarget: simple.SSHTarget,
+			})
 		}
 		patches := make([]PatchRequest, len(simple.Edits), len(simple.Edits)+1)
 		for i, edit := range simple.Edits {

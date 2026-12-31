@@ -852,6 +852,9 @@ func TestPatchToolRejectsInvalidSimpleContractBeforeFilesystemAccess(t *testing.
 		{name: "missing old text", input: `{"path":"file.txt","edits":[{"newText":"x"}]}`, want: "oldText is required"},
 		{name: "full patches", input: `{"path":"file.txt","patches":[{"operation":"overwrite","newText":"x"}]}`, want: `unknown field "patches"`},
 		{name: "flat operation", input: `{"path":"file.txt","operation":"replace","oldText":"a","newText":"b"}`, want: `unknown field "operation"`},
+		{name: "overwrite field rejected", input: `{"path":"file.txt","overwrite":"x"}`, want: `unknown field "overwrite"`},
+		{name: "content with edits", input: `{"path":"file.txt","content":"full","edits":[{"oldText":"a","newText":"b"}]}`, want: "content cannot be combined with edits or append"},
+		{name: "content with append", input: `{"path":"file.txt","content":"full","append":"tail"}`, want: "content cannot be combined with edits or append"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -876,12 +879,12 @@ func TestPatchToolExposesAndAcceptsSimpleInput(t *testing.T) {
 	if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"path", "edits", "append"} {
+	for _, name := range []string{"path", "edits", "append", "content"} {
 		if _, ok := schema.Properties[name]; !ok {
 			t.Errorf("simple schema missing %q", name)
 		}
 	}
-	for _, name := range []string{"patches", "operation", "oldText", "newText"} {
+	for _, name := range []string{"patches", "operation", "oldText", "newText", "overwrite"} {
 		if _, ok := schema.Properties[name]; ok {
 			t.Errorf("simple schema exposes %q", name)
 		}
@@ -904,6 +907,83 @@ func TestPatchToolExposesAndAcceptsSimpleInput(t *testing.T) {
 	}
 	if info.Mode().Perm() != 0o640 {
 		t.Fatalf("mode = %o, want 640", info.Mode().Perm())
+	}
+}
+
+func TestSimplePatchContentCreatesAndOverwrites(t *testing.T) {
+	tempDir := t.TempDir()
+	tool := (&PatchTool{WorkingDir: NewMutableWorkingDir(tempDir), Profile: "simple"}).Tool()
+
+	// Create a new file.
+	res := tool.Run(t.Context(), json.RawMessage(`{"path":"sub/new.txt","content":"hello\nworld\n"}`))
+	if res.Error != nil {
+		t.Fatalf("create failed: %v", res.Error)
+	}
+	newPath := filepath.Join(tempDir, "sub", "new.txt")
+	got, err := os.ReadFile(newPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "hello\nworld\n" {
+		t.Fatalf("created content = %q, want %q", got, "hello\nworld\n")
+	}
+
+	// Overwrite an existing file, preserving permissions.
+	existingPath := filepath.Join(tempDir, "existing.txt")
+	if err := os.WriteFile(existingPath, []byte("old content\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	res = tool.Run(t.Context(), json.RawMessage(`{"path":"existing.txt","content":"replaced\n"}`))
+	if res.Error != nil {
+		t.Fatalf("overwrite failed: %v", res.Error)
+	}
+	got, err = os.ReadFile(existingPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "replaced\n" {
+		t.Fatalf("overwritten content = %q, want %q", got, "replaced\n")
+	}
+	info, err := os.Stat(existingPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o640 {
+		t.Fatalf("mode = %o, want 640", info.Mode().Perm())
+	}
+
+	// Empty content creates/truncates to empty file.
+	res = tool.Run(t.Context(), json.RawMessage(`{"path":"empty.txt","content":""}`))
+	if res.Error != nil {
+		t.Fatalf("empty create failed: %v", res.Error)
+	}
+	got, err = os.ReadFile(filepath.Join(tempDir, "empty.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("empty content = %q, want empty", got)
+	}
+
+	// content alongside an empty edits array is accepted.
+	res = tool.Run(t.Context(), json.RawMessage(`{"path":"with_empty_edits.txt","content":"ok\n","edits":[]}`))
+	if res.Error != nil {
+		t.Fatalf("content with empty edits failed: %v", res.Error)
+	}
+	got, err = os.ReadFile(filepath.Join(tempDir, "with_empty_edits.txt"))
+	if err != nil || string(got) != "ok\n" {
+		t.Fatalf("with_empty_edits.txt = %q, err=%v", got, err)
+	}
+
+	// content works with a VM ssh_target attached.
+	vmTool := (&PatchTool{WorkingDir: NewMutableWorkingDir(tempDir), Profile: "simple", VM: localVM{}}).Tool()
+	res = vmTool.Run(t.Context(), json.RawMessage(`{"path":"vm_file.txt","content":"remote\n","ssh_target":"localhost"}`))
+	if res.Error != nil {
+		t.Fatalf("VM simple content failed: %v", res.Error)
+	}
+	got, err = os.ReadFile(filepath.Join(tempDir, "vm_file.txt"))
+	if err != nil || string(got) != "remote\n" {
+		t.Fatalf("vm_file.txt = %q, err=%v", got, err)
 	}
 }
 
