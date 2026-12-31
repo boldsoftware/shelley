@@ -513,7 +513,7 @@ func TestE2ETerminalGhosttyCtrlClickWrappedURL(t *testing.T) {
 8. The hyperlink's target, not its text, from either row, second row first: for rows 6 and then 5: Ctrl+click cell (row, 3); the opened list should be ["https://target.example/"]; clear the opened list.
 9. The pointer shows it's a link: hover cell (4, 2); the canvas's style.cursor should become "text". Hover cell (1, 3); it should become "pointer".
 10. Scrolled back to, from the scrollback, where ghostty-web keeps no wrap flags: call "more" (returns "done"). Read the visible screen until it contains a newline followed by the number 2 * window.__size.rows.
-11. Retry the following steps as one block until they pass (timeout 30s): hover cell (0, 0) (inserting the screen moved the pointer to the menu); wheel by x 0 and y minus half the canvas's height (the canvas's getBoundingClientRect().height / 2, measured, written as a negative number); fill the input with ""; choose the terminal menu item "Insert visible screen into input"; the input's value must match /^https:\/\/example\.com\/a+\naaa/m (eval, expect true).
+11. Retry the following steps as one block until they pass (timeout 30s): hover cell (0, 0) (inserting the screen moved the pointer to the menu); wheel by x 0 and y -1500 (to the top of the scrollback, which starts with the URL); fill the input with ""; choose the terminal menu item "Insert visible screen into input"; the input's value must match /^https:\/\/example\.com\/a+\naaa/m (eval, expect true).
 12. Eval: window.__top = the index of the first line of the input's value (split on "\n") that starts with "https://example.com".
 13. Ctrl+click cell (window.__top + 1, 3); the opened list should be [window.__long].`), func(s *shelley) {
 		s.initScript(`const opened = [];
