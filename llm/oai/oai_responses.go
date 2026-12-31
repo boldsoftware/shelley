@@ -180,7 +180,7 @@ type responsesInputItem struct {
 	Name             string              `json:"name,omitempty"`              // for function_call
 	Namespace        string              `json:"namespace,omitempty"`         // for calls to namespaced tools
 	Arguments        string              `json:"arguments,omitempty"`         // for function_call
-	Input            string              `json:"input,omitempty"`             // for custom_tool_call
+	Input            *string             `json:"input,omitempty"`             // for custom_tool_call; pointer preserves ""
 	Output           string              `json:"output,omitempty"`            // for tool outputs
 	Summary          *[]responsesSummary `json:"summary,omitempty"`           // for reasoning; pointer preserves an empty array
 	EncryptedContent string              `json:"encrypted_content,omitempty"` // for reasoning
@@ -377,6 +377,10 @@ const (
 // Summary-only reasoning is display metadata for OpenAI, but Fireworks uses it
 // as the Responses representation of models.dev reasoning_content.
 func fromLLMMessageResponses(msg llm.Message, reasoningReplay responsesReasoningReplay) []responsesInputItem {
+	return fromLLMMessageResponsesWithApplyPatch(msg, reasoningReplay, true)
+}
+
+func fromLLMMessageResponsesWithApplyPatch(msg llm.Message, reasoningReplay responsesReasoningReplay, customApplyPatch bool) []responsesInputItem {
 	var items []responsesInputItem
 
 	// Separate tool results from regular content
@@ -423,7 +427,7 @@ func fromLLMMessageResponses(msg llm.Message, reasoningReplay responsesReasoning
 		}
 
 		outputType := "function_call_output"
-		if tr.ToolName == "apply_patch" {
+		if customApplyPatch && tr.ToolName == "apply_patch" {
 			outputType = "custom_tool_call_output"
 		}
 		items = append(items, responsesInputItem{
@@ -510,12 +514,12 @@ func fromLLMMessageResponses(msg llm.Message, reasoningReplay responsesReasoning
 				})
 			case llm.ContentTypeToolUse:
 				flushMessage()
-				if c.ToolName == "apply_patch" {
+				if customApplyPatch && c.ToolName == "apply_patch" {
 					var input struct {
 						Input string `json:"input"`
 					}
 					_ = json.Unmarshal(c.ToolInput, &input)
-					items = append(items, responsesInputItem{Type: "custom_tool_call", CallID: c.ID, Name: c.ToolName, Input: input.Input})
+					items = append(items, responsesInputItem{Type: "custom_tool_call", CallID: c.ID, Name: c.ToolName, Input: &input.Input})
 				} else {
 					items = append(items, responsesInputItem{Type: "function_call", CallID: c.ID, Name: c.ToolName, Arguments: string(llm.ReplayToolInput(c.ToolInput))})
 				}
@@ -805,6 +809,11 @@ func (s *ResponsesService) buildRequest(ctx context.Context, ir *llm.Request) (r
 		}
 		messages = fittedMessages
 	}
+	// Replay apply_patch as custom_tool_call unless this request explicitly
+	// declares a JSON-function apply_patch tool (CustomGrammar == "").
+	customApplyPatch := !slices.ContainsFunc(ir.Tools, func(t *llm.Tool) bool {
+		return t.Name == "apply_patch" && t.CustomGrammar == ""
+	})
 	origin := s.messageOrigin(model)
 	for i, msg := range messages {
 		msg = llm.StripForeignThinking(msg, origin)
@@ -813,7 +822,7 @@ func (s *ResponsesService) buildRequest(ctx context.Context, ir *llm.Request) (r
 				return responsesRequest{}, "", llm.MessageOrigin{}, fmt.Errorf("openai-responses messages[%d].content[%d]: cannot replay citations on empty assistant text", i, j)
 			}
 		}
-		items := fromLLMMessageResponses(msg, reasoningReplay)
+		items := fromLLMMessageResponsesWithApplyPatch(msg, reasoningReplay, customApplyPatch)
 		if s.ChatGPTPlan != nil {
 			for i := range items {
 				if items[i].Type == "function_call" || items[i].Type == "custom_tool_call" {

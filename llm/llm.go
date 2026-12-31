@@ -146,6 +146,9 @@ func ModelPatchProfile(model string) string {
 	if model == "glm" || strings.HasPrefix(model, "glm-") {
 		return "simple"
 	}
+	if model == "deepseek" || strings.HasPrefix(model, "deepseek-") {
+		return "apply_patch_json"
+	}
 	return "nested"
 }
 

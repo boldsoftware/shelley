@@ -1945,6 +1945,140 @@ func TestResponsesServicePatchProfile(t *testing.T) {
 	if got := (&ResponsesService{ProviderName: "xai", Model: Model{SupportsApplyPatch: true}}).PatchProfile(); got != "nested" {
 		t.Fatalf("non-OpenAI Responses profile = %q", got)
 	}
+	if got := (&ResponsesService{ProviderName: "fireworks", Model: Model{ModelName: "accounts/fireworks/models/deepseek-v4p1-flash-1214"}}).PatchProfile(); got != "apply_patch_json" {
+		t.Fatalf("DeepSeek Responses profile = %q, want apply_patch_json", got)
+	}
+}
+
+func TestResponsesApplyPatchWireFormatAndCrossModelReplay(t *testing.T) {
+	history := []llm.Message{
+		{Role: llm.MessageRoleUser, Content: []llm.Content{{Type: llm.ContentTypeText, Text: "edit file"}}},
+		{Role: llm.MessageRoleAssistant, Content: []llm.Content{{
+			Type:      llm.ContentTypeToolUse,
+			ID:        "call_1",
+			ToolName:  "apply_patch",
+			ToolInput: json.RawMessage(`{"input":"*** Begin Patch\n*** End Patch"}`),
+		}}},
+		{Role: llm.MessageRoleUser, Content: []llm.Content{{
+			Type:       llm.ContentTypeToolResult,
+			ToolUseID:  "call_1",
+			ToolName:   "apply_patch",
+			ToolResult: llm.TextContent("done"),
+		}}},
+	}
+
+	jsonTool := &llm.Tool{
+		Name:        "apply_patch",
+		Description: "json patch",
+		InputSchema: llm.MustSchema(`{"type":"object","required":["input"],"properties":{"input":{"type":"string"}}}`),
+	}
+	customTool := &llm.Tool{
+		Name:          "apply_patch",
+		Description:   "codex patch",
+		CustomGrammar: "start: /.+/s",
+	}
+
+	// JSON function apply_patch (no CustomGrammar) replays as function_call / function_call_output,
+	// including when continuing history originally produced by GPT-6 custom_tool_call.
+	deepseekSvc := &ResponsesService{
+		ProviderName: "custom",
+		Model:        Model{ModelName: "crawdesk/DeepSeek-V4.1-Flash-1214-MLX-Serve-Lossless"},
+	}
+	req, _, _, err := deepseekSvc.buildRequest(t.Context(), &llm.Request{Messages: history, Tools: []*llm.Tool{jsonTool}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(req.Tools) != 1 || req.Tools[0].Type != "function" {
+		t.Fatalf("tools = %+v, want function tool", req.Tools)
+	}
+	var callType, outType string
+	for _, item := range req.Input {
+		if item.CallID == "call_1" {
+			if item.Name != "" {
+				callType = item.Type
+			} else {
+				outType = item.Type
+			}
+		}
+	}
+	if callType != "function_call" || outType != "function_call_output" {
+		t.Fatalf("JSON apply_patch replay types = (%q, %q), want (function_call, function_call_output)", callType, outType)
+	}
+
+	// OpenAI GPT-6 replays apply_patch as custom_tool_call / custom_tool_call_output both
+	// when the custom tool is declared and when no tools are declared (e.g., patch disabled).
+	openaiSvc := &ResponsesService{ProviderName: "openai", Model: GPT6Sol}
+	for _, tc := range []struct {
+		name  string
+		tools []*llm.Tool
+	}{
+		{name: "custom grammar tool", tools: []*llm.Tool{customTool}},
+		{name: "no tools", tools: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reqCustom, _, _, err := openaiSvc.buildRequest(t.Context(), &llm.Request{Messages: history, Tools: tc.tools})
+			if err != nil {
+				t.Fatal(err)
+			}
+			callType, outType := "", ""
+			for _, item := range reqCustom.Input {
+				if item.CallID == "call_1" {
+					if item.Name != "" {
+						callType = item.Type
+					} else {
+						outType = item.Type
+					}
+				}
+			}
+			if callType != "custom_tool_call" || outType != "custom_tool_call_output" {
+				t.Fatalf("replay types = (%q, %q), want (custom_tool_call, custom_tool_call_output)", callType, outType)
+			}
+		})
+	}
+
+	// Cross-model switch: malformed or empty DeepSeek apply_patch arguments replayed to
+	// OpenAI Responses must still serialize "input":"" so OpenAI does not reject with 400.
+	for _, rawInput := range []string{`{}`, `{"input":""}`, `{"patch":"bad"}`, `"raw"`} {
+		t.Run("malformed_"+rawInput, func(t *testing.T) {
+			badHistory := []llm.Message{
+				{Role: llm.MessageRoleAssistant, Content: []llm.Content{{
+					Type:      llm.ContentTypeToolUse,
+					ID:        "call_bad",
+					ToolName:  "apply_patch",
+					ToolInput: json.RawMessage(rawInput),
+				}}},
+			}
+			reqCustom, _, _, err := openaiSvc.buildRequest(t.Context(), &llm.Request{Messages: badHistory, Tools: []*llm.Tool{customTool}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var found bool
+			for _, item := range reqCustom.Input {
+				if item.CallID != "call_bad" {
+					continue
+				}
+				found = true
+				if item.Type != "custom_tool_call" {
+					t.Fatalf("type = %q, want custom_tool_call", item.Type)
+				}
+				raw, err := json.Marshal(item)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var decoded map[string]any
+				if err := json.Unmarshal(raw, &decoded); err != nil {
+					t.Fatal(err)
+				}
+				val, ok := decoded["input"]
+				if !ok || val != "" {
+					t.Fatalf("marshaled custom_tool_call = %s, want explicit empty \"input\" key", raw)
+				}
+			}
+			if !found {
+				t.Fatal("missing call_bad in replayed input")
+			}
+		})
+	}
 }
 
 func TestResponsesCustomGrammarToolWireFormat(t *testing.T) {
@@ -1970,7 +2104,7 @@ func TestResponsesCustomToolCallConversion(t *testing.T) {
 	}
 
 	items := fromLLMMessageResponses(llm.Message{Role: llm.MessageRoleAssistant, Content: response.Content}, responsesReasoningReplayEncrypted)
-	if len(items) != 1 || items[0].Type != "custom_tool_call" || items[0].Input == "" {
+	if len(items) != 1 || items[0].Type != "custom_tool_call" || items[0].Input == nil || *items[0].Input == "" {
 		t.Fatalf("replayed items = %+v", items)
 	}
 }

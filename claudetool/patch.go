@@ -180,9 +180,9 @@ func (p *PatchTool) dirFor(vm VM) string {
 }
 
 func patchToolName(profile string, hasVM bool) string {
-	// apply_patch is freeform, with no room for a target; with a VM, the
-	// nested schema stands in.
-	if profile == "codex_apply_patch" && !hasVM {
+	// apply_patch only edits files on this host (no ssh_target); with a VM,
+	// the patch tool stands in.
+	if (profile == "codex_apply_patch" || profile == "apply_patch_json") && !hasVM {
 		return ApplyPatchName
 	}
 	return PatchName
@@ -191,6 +191,9 @@ func patchToolName(profile string, hasVM bool) string {
 // Tool returns an llm.Tool based on p.
 func (p *PatchTool) Tool() *llm.Tool {
 	if patchToolName(p.Profile, p.VM != nil) == ApplyPatchName {
+		if p.Profile == "apply_patch_json" {
+			return p.applyPatchJSONTool()
+		}
 		return p.applyPatchTool()
 	}
 	schema := PatchNestedInputSchema
@@ -240,10 +243,23 @@ Recipes:
 `
 
 	ApplyPatchName        = "apply_patch"
-	ApplyPatchDescription = `The apply_patch tool edits files using the Codex patch format. This is a FREEFORM tool: send only an envelope beginning with "*** Begin Patch" and ending with "*** End Patch"; do not wrap it in JSON.
-Use "*** Add File: path" with every content line prefixed "+", "*** Delete File: path", or "*** Update File: path" with hunk lines prefixed by exactly one " " (context), "-" (remove), or "+" (add). Place an optional "*** Move to: new-path" immediately after an update header to rename the updated file. Use "*** End of File" after a change to require an end-of-file match. An update containing only "+" lines appends them to the file.
+	applyPatchSharedRules = `, "*** Delete File: path", or "*** Update File: path" with hunk lines prefixed by exactly one " " (context), "-" (remove), or "+" (add). Place an optional "*** Move to: new-path" immediately after an update header to rename the updated file. Use "*** End of File" after a change to require an end-of-file match. An update containing only "+" lines appends them to the file.
 Update chunks search forward through the file and use the first matching location. Matching tries exact text, then ignores trailing whitespace, then surrounding whitespace, then normalizes common Unicode dashes, quotes, and spaces. The tool result reports non-exact matches and selections from multiple candidates. Include enough unchanged context to select the intended location—up to 3 unchanged lines before and after the edit when available. An "@@ text" header starts the search after the matching source line. Stack multiple "@@ text" headers to narrow nested scopes. Use "@@ line N" to start searching at source line N; it is a cursor hint, not an exact selector.
 The patch is validated as a unit: a parse or match failure rejects the entire patch without changing files. If matching fails, reread the current file and retry with current context.`
+	ApplyPatchDescription = `The apply_patch tool edits files using the Codex patch format. This is a FREEFORM tool: send only an envelope beginning with "*** Begin Patch" and ending with "*** End Patch"; do not wrap it in JSON.
+Use "*** Add File: path" with every content line prefixed "+"` + applyPatchSharedRules
+	ApplyPatchJSONDescription = `Edit, create, move, or delete files using the Codex patch format. Use this tool (not bash with python, sed, cat, or heredocs) to create, edit, move, or delete files. Pass the patch string in the "input" field, beginning with "*** Begin Patch" and ending with "*** End Patch".
+Use "*** Add File: path" ONLY for new files that do not exist yet (every content line prefixed "+"; to edit or completely rewrite an existing file, use "*** Update File: path")` + applyPatchSharedRules
+	ApplyPatchJSONInputSchema = `
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["input"],
+  "properties": {
+    "input": {"type": "string", "description": "Codex patch envelope from *** Begin Patch to *** End Patch"}
+  }
+}
+`
 	ApplyPatchGrammar = `start: begin_patch hunk+ end_patch
 begin_patch: "*** Begin Patch" LF
 end_patch: "*** End Patch" LF?
@@ -436,6 +452,24 @@ func (p *PatchTool) applyPatchTool() *llm.Tool {
 			var input applyPatchInput
 			if err := json.Unmarshal(raw, &input); err != nil {
 				return llm.ErrorfToolOut("invalid apply_patch input: %w", err)
+			}
+			return p.runApplyPatch(ctx, input.Input)
+		},
+	}
+}
+
+func (p *PatchTool) applyPatchJSONTool() *llm.Tool {
+	return &llm.Tool{
+		Name:        ApplyPatchName,
+		Description: ApplyPatchJSONDescription,
+		InputSchema: llm.MustSchema(ApplyPatchJSONInputSchema),
+		Run: func(ctx context.Context, raw json.RawMessage) llm.ToolOut {
+			var input applyPatchInput
+			decoder := json.NewDecoder(bytes.NewReader(raw))
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&input); err != nil {
+				p.logResult(ctx, "invalid_input", err)
+				return llm.ErrorfToolOut(`invalid apply_patch input: %w; expected {"input": "*** Begin Patch...*** End Patch"}`, err)
 			}
 			return p.runApplyPatch(ctx, input.Input)
 		},

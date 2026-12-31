@@ -53,6 +53,9 @@ func (specialistModelProvider) GetService(modelID string) (llm.Service, error) {
 	if modelID == "codex" {
 		return &rawPatchService{}, nil
 	}
+	if modelID == "deepseek" {
+		return &oai.Service{Model: oai.Model{ModelName: "deepseek-v4"}}, nil
+	}
 	return &specialistModelService{capable: modelID == "specialist"}, nil
 }
 
@@ -105,6 +108,8 @@ func TestSubagentCatalogUsesChildPatchName(t *testing.T) {
 		patchOff                  bool
 	}{
 		{name: "native child", parent: "plain", child: "codex", want: ApplyPatchName},
+		{name: "deepseek child", parent: "plain", child: "deepseek", want: ApplyPatchName},
+		{name: "deepseek VM child", parent: "plain", child: "deepseek", want: PatchName, vm: localVM{}},
 		{name: "structured child", parent: "codex", child: "plain", want: PatchName},
 		{name: "VM child", parent: "plain", child: "codex", want: PatchName, vm: localVM{}},
 		{name: "disabled", parent: "plain", child: "codex", patchOff: true},
@@ -701,17 +706,22 @@ func (p *patchProfileProvider) GetService(string) (llm.Service, error) {
 
 func TestNewToolSetPatchStrategy(t *testing.T) {
 	for _, tt := range []struct {
-		name, want string
-		service    llm.Service
-		simple     bool
+		name, want    string
+		service       llm.Service
+		simple        bool
+		customGrammar bool
 	}{
-		{name: "native apply_patch", service: &oai.ResponsesService{ProviderName: "openai", Model: oai.GPT6Sol}, want: "apply_patch"},
+		{name: "native apply_patch", service: &oai.ResponsesService{ProviderName: "openai", Model: oai.GPT6Sol}, want: "apply_patch", customGrammar: true},
+		{name: "DeepSeek chat", service: &oai.Service{Model: oai.Model{ModelName: "deepseek-v4"}}, want: "apply_patch"},
+		{name: "DeepSeek fireworks", service: &oai.Service{Model: oai.Model{ModelName: "accounts/fireworks/models/deepseek-v4p1-flash-1214"}}, want: "apply_patch"},
+		{name: "DeepSeek responses", service: &oai.ResponsesService{ProviderName: "fireworks", Model: oai.Model{ModelName: "deepseek-v4"}}, want: "apply_patch"},
+		{name: "DeepSeek messages", service: &ant.Service{Model: "deepseek-v4"}, want: "apply_patch"},
 		{name: "GLM 5.3", service: &oai.Service{Model: oai.GLM53Fireworks}, want: "patch", simple: true},
 		{name: "GLM flash", service: &oai.Service{Model: oai.GLM53FlashFireworks}, want: "patch", simple: true},
 		{name: "GLM responses", service: &oai.ResponsesService{ProviderName: "fireworks", Model: oai.GLM53Fireworks}, want: "patch", simple: true},
 		{name: "GLM messages", service: &ant.Service{Model: "z-ai/GLM-5.3"}, want: "patch", simple: true},
 		{name: "Claude", service: &ant.Service{Model: ant.Claude55Sonnet}, want: "patch"},
-		{name: "other chat model", service: &oai.Service{Model: oai.Model{ModelName: "deepseek-v4"}}, want: "patch"},
+		{name: "other chat model", service: &oai.Service{Model: oai.Model{ModelName: "kimi-k3"}}, want: "patch"},
 		{name: "other responses model", service: &oai.ResponsesService{Model: oai.Model{ModelName: "other"}}, want: "patch"},
 		{name: "unknown service", service: &mockService{}, want: "patch"},
 	} {
@@ -732,6 +742,9 @@ func TestNewToolSetPatchStrategy(t *testing.T) {
 			}
 			if patch == nil || patch.Name != tt.want {
 				t.Fatalf("patch tool = %+v, want %q", patch, tt.want)
+			}
+			if (patch.CustomGrammar != "") != tt.customGrammar {
+				t.Fatalf("customGrammar present = %v, want %v", patch.CustomGrammar != "", tt.customGrammar)
 			}
 			if patch.Name == "patch" {
 				var schema struct {

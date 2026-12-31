@@ -346,13 +346,21 @@ func TestModelPatchProfile(t *testing.T) {
 		{"glm-5.3-fireworks", "simple"},
 		{"accounts/fireworks/models/glm-5p3-flash", "simple"},
 		{"z-ai/GLM-5.3", "simple"},
+		{"deepseek", "apply_patch_json"},
+		{"deepseek-v4", "apply_patch_json"},
+		{"deepseek-v4.1-flash-1214-fireworks", "apply_patch_json"},
+		{"accounts/fireworks/models/deepseek-v4p1-flash-1214", "apply_patch_json"},
+		{"crawdesk/DeepSeek-V4.1-Flash-1214-MLX-Serve-Lossless", "apply_patch_json"},
 		{"", "nested"},
 		{"claude-sonnet-4-6", "nested"},
 		{"gpt-6-sol", "nested"},
-		{"deepseek-v4", "nested"},
+		{"gemini-3-pro", "nested"},
 		{"glmish", "nested"},
 		{"not-glm-5", "nested"},
 		{"glm/other-model", "nested"},
+		{"deepseekish", "nested"},
+		{"not-deepseek-v4", "nested"},
+		{"deepseek/other-model", "nested"},
 	} {
 		t.Run(tt.model, func(t *testing.T) {
 			if got := ModelPatchProfile(tt.model); got != tt.want {

@@ -1048,6 +1048,99 @@ func TestClassifyPatchError(t *testing.T) {
 	}
 }
 
+func TestApplyPatchJSONProfileToolAndExecution(t *testing.T) {
+	tempDir := t.TempDir()
+	patch := &PatchTool{WorkingDir: NewMutableWorkingDir(tempDir), Profile: "apply_patch_json"}
+	tool := patch.Tool()
+	if tool.Name != ApplyPatchName {
+		t.Fatalf("tool.Name = %q, want %q", tool.Name, ApplyPatchName)
+	}
+	if tool.CustomGrammar != "" {
+		t.Fatalf("JSON apply_patch profile must not set CustomGrammar, got %q", tool.CustomGrammar)
+	}
+	var schema struct {
+		AdditionalProperties *bool                      `json:"additionalProperties"`
+		Required             []string                   `json:"required"`
+		Properties           map[string]json.RawMessage `json:"properties"`
+	}
+	if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
+		t.Fatal(err)
+	}
+	if schema.AdditionalProperties == nil || *schema.AdditionalProperties {
+		t.Fatalf("additionalProperties = %v, want false", schema.AdditionalProperties)
+	}
+	if len(schema.Required) != 1 || schema.Required[0] != "input" {
+		t.Fatalf("required = %v, want [input]", schema.Required)
+	}
+	if _, ok := schema.Properties["input"]; !ok {
+		t.Fatalf("schema missing input property: %s", tool.InputSchema)
+	}
+
+	// Reject unknown fields, non-object JSON, and missing/empty input.
+	for _, tc := range []struct {
+		name, raw, want string
+	}{
+		{name: "unknown field", raw: `{"input":"*** Begin Patch\n*** End Patch","extra":1}`, want: `unknown field "extra"`},
+		{name: "non-object", raw: `"*** Begin Patch\n*** End Patch"`, want: `expected {"input":`},
+		{name: "empty object", raw: `{}`, want: "must start with '*** Begin Patch'"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := tool.Run(t.Context(), json.RawMessage(tc.raw))
+			if bad.Error == nil || !strings.Contains(bad.Error.Error(), tc.want) {
+				t.Fatalf("error = %v, want containing %q", bad.Error, tc.want)
+			}
+		})
+	}
+
+	// Add + update + delete via standard JSON {"input": "..."}.
+	if err := os.WriteFile(filepath.Join(tempDir, "keep.txt"), []byte("alpha\nbeta\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tempDir, "gone.txt"), []byte("bye\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	patchBody := "*** Begin Patch\n*** Add File: created.txt\n+fresh\n*** Update File: keep.txt\n@@\n alpha\n-beta\n+BETA\n*** Delete File: gone.txt\n*** End Patch"
+	raw, err := json.Marshal(map[string]string{"input": patchBody})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := tool.Run(t.Context(), raw)
+	if res.Error != nil {
+		t.Fatalf("apply_patch execution failed: %v", res.Error)
+	}
+	gotCreated, err := os.ReadFile(filepath.Join(tempDir, "created.txt"))
+	if err != nil || string(gotCreated) != "fresh\n" {
+		t.Fatalf("created.txt = %q, err=%v", gotCreated, err)
+	}
+	gotKeep, err := os.ReadFile(filepath.Join(tempDir, "keep.txt"))
+	if err != nil || string(gotKeep) != "alpha\nBETA\n" {
+		t.Fatalf("keep.txt = %q, err=%v", gotKeep, err)
+	}
+	if _, err := os.Stat(filepath.Join(tempDir, "gone.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("gone.txt still exists: err=%v", err)
+	}
+
+	// Add File on an existing file is rejected without mutating the file.
+	addExisting, err := json.Marshal(map[string]string{"input": "*** Begin Patch\n*** Add File: keep.txt\n+overwrite\n*** End Patch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res = tool.Run(t.Context(), addExisting)
+	if res.Error == nil || !strings.Contains(res.Error.Error(), "already exists") {
+		t.Fatalf("Add File on existing error = %v, want already exists", res.Error)
+	}
+	gotKeep, err = os.ReadFile(filepath.Join(tempDir, "keep.txt"))
+	if err != nil || string(gotKeep) != "alpha\nBETA\n" {
+		t.Fatalf("keep.txt modified after rejected Add File: %q, err=%v", gotKeep, err)
+	}
+
+	// With a VM attached, falls back to structured patch tool with ssh_target.
+	vmTool := (&PatchTool{WorkingDir: NewMutableWorkingDir(tempDir), Profile: "apply_patch_json", VM: localVM{}}).Tool()
+	if vmTool.Name != PatchName {
+		t.Fatalf("VM fallback tool.Name = %q, want %q", vmTool.Name, PatchName)
+	}
+}
+
 func TestApplyPatchProfileToolAndExecution(t *testing.T) {
 	tempDir := t.TempDir()
 	patch := &PatchTool{WorkingDir: NewMutableWorkingDir(tempDir), Profile: "codex_apply_patch"}
