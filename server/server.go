@@ -258,6 +258,7 @@ type ConversationWithState struct {
 
 // StreamResponse represents the response format for conversation streaming
 type StreamResponse struct {
+	ChatGraphChanged   string                                `json:"chat_graph_changed,omitempty"`
 	HTMLChanged        string                                `json:"html_changed,omitempty"`
 	ConversationReads  *db.ConversationReads                 `json:"conversation_reads,omitempty"`
 	ConversationRead   *generated.ConversationReadMarkersRow `json:"conversation_read,omitempty"`
@@ -565,6 +566,9 @@ func calculateContextWindowSizeFromMsg(msg *generated.Message) uint64 {
 
 // Server manages the HTTP API and active conversations
 type Server struct {
+	graphs                    chatGraphCache
+	chatSpecificGraphsEnabled atomic.Bool
+
 	htmlBackendLocks      [64]sync.Mutex
 	executableRegistryMu  sync.Mutex
 	executableRegistryRev uint64
@@ -827,6 +831,12 @@ func NewServer(database *db.DB, llmManager LLMProvider, toolSetConfig claudetool
 	s.toolSetConfig.ParentMessenger = subagentRunner
 	s.toolSetConfig.DBPath = DBPath
 	s.toolSetConfig.BackgroundJobs = backgroundJobs{server: s}
+	if database != nil {
+		if err := s.featureFlagChanged(context.Background(), FlagChatSpecificGraphs.Name); err != nil {
+			logger.Warn("read chat-specific-graphs flag", "error", err)
+		}
+	}
+	s.toolSetConfig.ChatSpecificGraphsEnabled = s.chatSpecificGraphsEnabled.Load
 	s.toolSetConfig.MaxSubagentDepth = 1 // Only top-level conversations can spawn subagents
 	s.toolSetConfig.Secrets = s.secrets
 	s.toolSetConfig.HTMLViewsEnabled = s.htmlViewsEnabled
@@ -902,6 +912,8 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	api.Handle("GET /api/git/diffs", compressionHandler(http.HandlerFunc(s.handleGitDiffs)))
 	api.Handle("GET /api/git/highlights", compressionHandler(http.HandlerFunc(s.handleGitHighlights)))
 	api.HandleFunc("GET /api/git/checkouts", s.handleRecentCheckouts)
+	api.Handle("GET /api/chat-graph", compressionHandler(http.HandlerFunc(s.handleChatGraph)))
+	api.Handle("POST /api/chat-graph", compressionHandler(http.HandlerFunc(s.handleChatGraph)))
 	api.Handle("GET /api/git/graph", compressionHandler(http.HandlerFunc(s.handleGitGraph)))
 	api.Handle("GET /api/git/commit-detail", compressionHandler(http.HandlerFunc(s.handleGitCommitDetail)))
 	api.Handle("GET /api/git/diffs/", compressionHandler(http.HandlerFunc(s.handleGitDiffFiles)))
@@ -2024,6 +2036,12 @@ func (s *Server) notifySubscribers(ctx context.Context, conversationID string, n
 		return
 	}
 
+	if s.chatSpecificGraphsEnabled.Load() && slices.ContainsFunc(newMsgs, func(m generated.Message) bool {
+		return m.Type == string(db.MessageTypeGitInfo) || m.Type == string(db.MessageTypeTool) ||
+			m.Type == string(db.MessageTypeUser) || isAgentEndOfTurn(&m)
+	}) {
+		s.invalidateChatGraph(ctx, conversation, newMsgs)
+	}
 	if len(newMsgs) == 0 {
 		// Broadcast, not Publish: a metadata-only update has no sequence id and
 		// must not race the sequenced message publications.

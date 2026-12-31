@@ -107,3 +107,9 @@ var FlagDevProdTabs = featureflags.Register(featureflags.Flag{
 	Description: "Workspace mode: sidebar dev/prod tabs; prod lists your exe.dev VMs.",
 	Default:     false,
 })
+
+var FlagChatSpecificGraphs = featureflags.Register(featureflags.Flag{
+	Name:        "chat-specific-graphs",
+	Description: "Open Git Graph with this chat’s changes. Track commits and worktrees and use the chat’s Workhorse model to select linked excerpts from the conversation.",
+	Default:     false,
+})

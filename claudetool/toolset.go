@@ -104,7 +104,8 @@ type ToolSetConfig struct {
 	// add_reaction.
 	Slack Slack
 	// BackgroundJobs is told about bash commands moved to the background.
-	BackgroundJobs BackgroundJobs
+	BackgroundJobs            BackgroundJobs
+	ChatSpecificGraphsEnabled func() bool
 	// BashBackgroundAfter overrides DefaultBashBackgroundAfter when nonzero.
 	BashBackgroundAfter time.Duration
 	// UserWaiting, if set, reports whether a user message waits for the
@@ -310,6 +311,7 @@ func NewToolSet(ctx context.Context, cfg ToolSetConfig) *ToolSet {
 		Env:                        env,
 		CommandEnv:                 cfg.CommandEnv,
 		Jobs:                       cfg.BackgroundJobs,
+		ChatSpecificGraphsEnabled:  cfg.ChatSpecificGraphsEnabled,
 		BackgroundAfter:            cfg.BashBackgroundAfter,
 		VM:                         cfg.VM,
 		HostDir:                    hostWD,

@@ -291,6 +291,7 @@ export interface StreamResponse extends Omit<StreamResponseForTS, "messages"> {
   resource_status?: ResourceStatus;
   models_changed?: boolean;
   html_changed?: string;
+  chat_graph_changed?: string;
   workspace_changed?: boolean;
   customizations?: import("./services/customizations").Customization[];
   tool_progress?: ToolProgress;

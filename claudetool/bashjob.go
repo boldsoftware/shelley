@@ -38,6 +38,8 @@ type BackgroundJob struct {
 	// StoppedByUser reports that the user asked to stop the job; its
 	// BackgroundJobs implementation records it.
 	StoppedByUser bool
+	// GitEvidence is available after exited closes. Recovered jobs have no callback.
+	GitEvidence func() []GitEvidence `json:"-"`
 }
 
 // BackgroundJobs is told about every command bash moves to the background.

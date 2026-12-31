@@ -3,7 +3,7 @@
      .bash-tool-command, .bash-tool-code, .bash-tool-details,
      .bash-tool-header, tool-call-running/completed). -->
 <template>
-  <div class="bash-tool" :data-testid="isComplete ? 'tool-call-completed' : 'tool-call-running'">
+  <div class="bash-tool" @expand-tool="isExpanded = true" :data-testid="isComplete ? 'tool-call-completed' : 'tool-call-running'">
     <div class="bash-tool-header" @click="isExpanded = !isExpanded">
       <div class="bash-tool-summary">
         <span

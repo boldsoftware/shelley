@@ -91,6 +91,7 @@
         <!-- Overflow menu (PrimeVue Popover + Select) -->
         <ChatOverflowMenu
           :git-actions="gitActions"
+          :chat-graph="canOpenChatGraph"
           :show-directory="isMobile && !isAssistant"
           :cwd="currentConversation?.cwd || selectedCwd"
           :links="links"
@@ -103,7 +104,7 @@
           @open-command-palette="props.onOpenCommandPalette?.()"
           @open-directory-picker="showDirectoryPicker = true"
           @open-diffs="openWorkspaceReview('diff')"
-          @open-git-graph="openWorkspaceReview('graph')"
+          @open-git-graph="openChatGraph"
           @open-terminal="openInAppTerminal"
           @open-external-link="openExternalLink"
           @archive="archiveFromMenu"
@@ -894,6 +895,17 @@
         <DiffReviewButton :count="diffDraftNotes.length" @open="openDiffDraftReview" />
       </template>
     </GitGraphViewer>
+    <ChatGraphViewer
+      v-if="canOpenChatGraph"
+      :key="conversationId ?? undefined"
+      :conversation-id="conversationId ?? undefined"
+      :is-open="showChatGraph"
+      :suspended="!!chatDiff"
+      @open-diff="openChatDiff"
+      @jump="jumpFromChatGraph"
+      @close="showChatGraph = false"
+      @open-git-graph="showChatGraph = false; openWorkspaceReview('graph')"
+    />
 
     <!-- Image annotation view. Opened by clicking any image in the
          conversation (see composables/imageComment.ts); its comments land in
@@ -939,7 +951,22 @@
       @edit-review-comment="editDiffDraftNote"
       @open-review="openDiffDraftReview"
       @cwd-change="selectReviewCheckout"
-    />
+    >
+      <template #chat-group="{ diff, locked }">
+        <nav v-if="chatDiff && !showGitGraph" class="chat-diff-nav" aria-label="Chat commits" :inert="locked">
+          <button type="button" class="chat-diff-back" @click="diffViewerRef?.requestClose()">‹ Back to graph</button>
+          <template v-if="chatDiff.commits.length > 1 && (diff ?? reviewSelection?.diff) === chatDiff.commits[chatDiff.index].oid">
+            <button type="button" aria-label="Previous commit" :disabled="!chatDiff.index" @click="goChatDiff(chatDiff.index - 1)">‹</button>
+            <select aria-label="Commit in group" :value="chatDiff.index" @change="goChatDiff(Number(($event.target as HTMLSelectElement).value))">
+              <option v-for="(commit, i) of chatDiff.commits" :key="commit.oid" :value="i">
+                {{ i + 1 }}/{{ chatDiff.commits.length }} · {{ commit.oid.slice(0,8) }} {{ commit.subject }}
+              </option>
+            </select>
+            <button type="button" aria-label="Next commit" :disabled="chatDiff.index === chatDiff.commits.length - 1" @click="goChatDiff(chatDiff.index + 1)">›</button>
+          </template>
+        </nav>
+      </template>
+    </component>
 
     <dialog
       ref="diffDraftDialog"
@@ -1218,6 +1245,8 @@ import type { ReviewConversationStart } from "./useReviewRecording";
 import ImageCommentModal from "./ImageCommentModal.vue";
 import MarkdownDocModal from "./MarkdownDocModal.vue";
 import GitGraphViewer from "./GitGraphViewer.vue";
+import ChatGraphViewer from "./ChatGraphViewer.vue";
+import type { GraphLabel, GraphSource } from "./chatGraphLanes";
 import DiffReviewButton from "./DiffReviewButton.vue";
 import "./draftDiffReview.css";
 import {
@@ -1599,7 +1628,7 @@ function handleStatusHookAction(item: StatusBarItem) {
       focusOrOpenTerminal();
       break;
     case "open_git":
-      openWorkspaceReview("graph");
+      openChatGraph();
       break;
     case "open_directory":
       showDirectoryPicker.value = true;
@@ -2057,10 +2086,55 @@ const isMobile = ref(window.innerWidth < 768);
 const showDiffViewer = ref(false);
 type DiffViewerSelection = { diff: string | null; to: string; file: string | null };
 const diffViewerRef = ref<{
+  requestClose: () => void;
   getSelection: () => DiffViewerSelection & { checkout: GitCheckout | null };
 } | null>(null);
 const reviewSelection = ref<DiffViewerSelection | null>(null);
 const showGitGraph = ref(false);
+const showChatGraph = ref(false);
+const chatSpecificGraphsEnabled = useFeatureFlag("chat-specific-graphs");
+const canOpenChatGraph = computed(() => chatSpecificGraphsEnabled.value && !!props.conversationId);
+const chatDiff = ref<{ root: string; commits: GraphLabel[]; index: number } | null>(null);
+function openChatDiff(root: string, commits: GraphLabel[], index: number) {
+  beginReview("", root);
+  chatDiff.value = { root, commits, index };
+  goChatDiff(index);
+  window.history.pushState({ chatDiff: true }, "");
+}
+// The browser's back button closes the diff, so closing it any other way has
+// to drop the entry openChatDiff added.
+let droppingChatDiffEntry = false;
+watch(chatDiff, (now) => {
+  if (now || !window.history.state?.chatDiff) return;
+  droppingChatDiffEntry = true;
+  window.history.back();
+});
+function onChatDiffBack(event: PopStateEvent) {
+  if (!droppingChatDiffEntry && !chatDiff.value) return;
+  event.stopImmediatePropagation();
+  droppingChatDiffEntry = false;
+  if (!chatDiff.value) return;
+  if (showDiffViewer.value) {
+    diffViewerRef.value?.requestClose();
+    if (showDiffViewer.value) {
+      // Recording prevented the close. Restore the consumed Back entry.
+      window.history.pushState({ chatDiff: true }, "");
+      return;
+    }
+  }
+  if (showGitGraph.value) {
+    returnToDiffFromGraph.value = false;
+    onGitGraphClose();
+  }
+}
+onMounted(() => window.addEventListener("popstate", onChatDiffBack, true));
+onUnmounted(() => window.removeEventListener("popstate", onChatDiffBack, true));
+function goChatDiff(index: number) {
+  const group = chatDiff.value;
+  if (!group) return;
+  group.index = index;
+  onGitGraphOpenDiff(group.commits[index].oid, { gitRoot: group.root, machine: "" });
+}
 const returnToDiffFromGraph = ref(false);
 const showAgentsMdEditor = ref(false);
 const reviewCheckout = ref<string | undefined>(undefined);
@@ -2510,6 +2584,7 @@ function collectChunkTargets(
     case "tool-call":
       if (node.item.toolUseId) {
         into.byTool.set(node.item.toolUseId, index);
+        if (band && node.item.toolResultMessageId) into.bandByMessage.set(node.item.toolResultMessageId, band);
         into.byToolFrag.set(fragPrefix(node.item.toolUseId), index);
       }
       break;
@@ -3214,15 +3289,19 @@ const allCoalescedItems = computed(() => {
   coalescedByMessages.set(msgs, { interruptedGeneration, items });
   return items;
 });
+// Reveal only the requested command when the current view hides tools.
+const revealedSource = shallowRef<GraphSource>();
+watch([() => props.conversationId, conversationViewMode], () => { revealedSource.value = undefined; });
 const coalescedItems = computed(() => {
   const items = allCoalescedItems.value;
   const mode = conversationViewMode.value;
   if (mode === "all") return items;
+  const source = revealedSource.value;
   return items.filter((item) =>
     item.type === "tool"
-      ? mode === "brief" &&
-        (isDeliveredUserMessage(item) || isSlackPost(item) || isFailedChatDelivery(item))
-      : !!item.message && isVisibleConversationMessage(item.message, mode),
+      ? (source?.toolUseId && item.toolUseId === source.toolUseId) ||
+        (mode === "brief" && (isDeliveredUserMessage(item) || isSlackPost(item) || isFailedChatDelivery(item)))
+      : !!item.message && (item.message.message_id === source?.id || isVisibleConversationMessage(item.message, mode)),
   );
 });
 const messageUserResolveTarget = computed(() => targetResolver(messages.value));
@@ -5632,8 +5711,8 @@ function handleMenuShortcut(e: KeyboardEvent) {
       openWorkspaceReview("diff");
       break;
     case "gitGraph":
-      if (!gitActions.value) return;
-      openWorkspaceReview("graph");
+      if (!canOpenChatGraph.value && !gitActions.value) return;
+      openChatGraph();
       break;
     case "terminal":
       if (!e.repeat) focusOrOpenTerminal();
@@ -6055,7 +6134,7 @@ function beginReview(machine?: string, root?: string) {
   };
 }
 
-function openWorkspaceReview(view: "diff" | "graph") {
+async function openWorkspaceReview(view: "diff" | "graph") {
   if (showDiffViewer.value) {
     if (view === "graph") onOpenGitGraphFromDiff();
     return;
@@ -6067,12 +6146,36 @@ function openWorkspaceReview(view: "diff" | "graph") {
   reviewSelection.value = null;
   reviewCheckout.value = undefined;
   beginReview();
+  const target = reviewMachine.value;
+  if (canOpenChatGraph.value && target.conversationId) {
+    try {
+      const { paths } = await api.getRecentCheckouts(reviewWorkspaceCwd.value, target);
+      if (target !== reviewMachine.value || showChatGraph.value) return;
+      if (canOpenChatGraph.value && paths[0]) selectReviewCheckout(paths[0], target.expectedMachine, true);
+    } catch (err) {
+      if (target === reviewMachine.value) error.value = String(err);
+      return;
+    }
+  }
   returnToDiffFromGraph.value = false;
   showDiffViewer.value = view === "diff";
   showGitGraph.value = view === "graph";
 }
 
+function openChatGraph() {
+  if (!canOpenChatGraph.value) return openWorkspaceReview("graph");
+  showChatGraph.value = true;
+}
+
+async function jumpFromChatGraph(id: string, source?: GraphSource) {
+  showChatGraph.value = false;
+  if (conversationViewMode.value !== "all") revealedSource.value = source ?? { id };
+  await nextTick();
+  await jumpToMessage(id, source);
+}
+
 function clearReviewTarget() {
+  chatDiff.value = null;
   reviewSelection.value = null;
   reviewCheckout.value = undefined;
   reviewWorkspaceCwd.value = "";
@@ -6092,6 +6195,7 @@ watch(
     if (id && id === reviewMachine.value.conversationId) return;
     showDiffViewer.value = false;
     showGitGraph.value = false;
+    showChatGraph.value = false;
     returnToDiffFromGraph.value = false;
     clearReviewTarget();
   },
@@ -6110,6 +6214,7 @@ function onDiffViewerClose() {
   showDiffViewer.value = false;
   if (!showGitGraph.value) {
     clearReviewTarget();
+    if (showChatGraph.value) return;
     focusMessageInputIfUnfocused();
   }
 }
@@ -6168,6 +6273,7 @@ function onDiffDraftClose() {
 
 function goToChatDraft() {
   diffDraftDialog.value?.close();
+  showChatGraph.value = false;
   showGitGraph.value = false;
   returnToDiffFromGraph.value = false;
   onDiffViewerClose();
@@ -6216,7 +6322,7 @@ function onGitGraphClose() {
     showDiffViewer.value = true;
   } else {
     clearReviewTarget();
-    focusMessageInputIfUnfocused();
+    if (!showChatGraph.value) focusMessageInputIfUnfocused();
   }
 }
 
@@ -7008,7 +7114,7 @@ watch(
 watch(
   () => props.openGitGraphTrigger,
   (trigger) => {
-    if (trigger && trigger > 0) openWorkspaceReview("graph");
+    if (trigger && trigger > 0) openChatGraph();
   },
 );
 // Trigger: open terminal.
@@ -7075,13 +7181,14 @@ function highlightMessage(targetEl: HTMLElement) {
 
 // Scroll to and highlight a message, mounting its chunk and expanding its
 // carried band first if need be.
-async function jumpToMessage(messageId: string) {
-  if (!messages.value.some((msg) => msg.message_id === messageId)) {
+async function jumpToMessage(messageId: string, source?: GraphSource) {
+  const toolUseId = source?.toolUseId;
+  if (toolUseId ? !chunkTargetIndex().byTool.has(toolUseId) : !messages.value.some((msg) => msg.message_id === messageId)) {
     const id = currentConversationId;
     if (!(await ensureNavigationHistory(false))) return false;
     if (id !== currentConversationId) return false;
   }
-  let pending = revealChunkTarget({ messageId });
+  let pending = revealChunkTarget(toolUseId ? { toolUseId } : { messageId });
   const band = chunkTargetIndex().bandByMessage.get(messageId);
   if (band && !expandedCarriedBands.has(band)) {
     expandedCarriedBands.add(band);
@@ -7089,8 +7196,21 @@ async function jumpToMessage(messageId: string) {
   }
   if (pending) await nextTick();
   const container = messagesContainerRef.value;
-  const el = container?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageId)}"]`);
-  if (!container || !el) return false;
+  if (!container) return false;
+  const selector = toolUseId
+    ? `.toc-tool-anchor[data-tool-use-id="${CSS.escape(toolUseId)}"]`
+    : `[data-message-id="${CSS.escape(messageId)}"]${source ? " .bash-tool" : ""}`;
+  let el = container.querySelector<HTMLElement>(selector);
+  if (toolUseId && el) {
+    el.dispatchEvent(new Event("mount-tool"));
+    await nextTick();
+    el = el.nextElementSibling as HTMLElement | null;
+  }
+  if (!el) return false;
+  if (source) {
+    el.dispatchEvent(new Event("expand-tool"));
+    await nextTick();
+  }
   // A message already in full view only needs the highlight. Scrolling to it
   // would not move, and marking the user scrolled up would then stop
   // following new messages with nothing to undo it.
@@ -7098,7 +7218,7 @@ async function jumpToMessage(messageId: string) {
   const rect = el.getBoundingClientRect();
   if (rect.top < view.top || rect.bottom > view.bottom) {
     markUserScrolledUp();
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.scrollIntoView({ behavior: "smooth", block: source && rect.height > view.height ? "start" : "center" });
   }
   highlightMessage(el);
   return true;
@@ -7821,6 +7941,28 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.chat-diff-nav {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-color);
+  font-size: 13px;
+}
+.chat-diff-nav select, .chat-diff-nav button {
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  min-height: 32px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+.chat-diff-nav select { min-width: 0; flex: 1; text-overflow: ellipsis; }
+.chat-diff-nav button:disabled { opacity: .4; }
+.chat-diff-nav .chat-diff-back { flex: none; margin-right: auto; background: none; color: var(--blue-text, #2560a6); font-size: 15px; font-weight: 600; min-height: 40px; padding: 0 4px; }
 .rename-suggest {
   margin-right: auto;
 }

@@ -3,7 +3,8 @@
      falling back to a generic running/completed card. Preserves the
      tool-running / tool-result-details class + testid contract. -->
 <template>
-  <div v-if="toolUseId" class="toc-tool-anchor" :data-tool-use-id="toolUseId" aria-hidden="true" />
+  <div v-if="toolUseId" class="toc-tool-anchor" :data-tool-use-id="toolUseId"
+    aria-hidden="true" @mount-tool="startedEager = true" />
   <component
     :is="toolComponent"
     v-if="toolComponent && mountSpecializedCard"

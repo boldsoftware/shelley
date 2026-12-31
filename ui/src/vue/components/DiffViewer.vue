@@ -15,6 +15,7 @@
 <template>
   <div v-if="isOpen" class="diff-viewer-overlay">
     <div ref="containerRef" class="diff-viewer-container">
+      <slot name="chat-group" :diff="selectedDiff" :locked="recordingLocked" />
       <!-- Toast notifications -->
       <div
         v-if="saveStatus !== 'idle'"
@@ -779,6 +780,7 @@ const selectedTo = ref("working");
 const files = ref<GitFileInfo[]>([]);
 const selectedFile = ref<string | null>(null);
 defineExpose({
+  requestClose,
   getSelection: () => ({
     checkout: checkout.value,
     diff: selectedDiff.value,

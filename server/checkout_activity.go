@@ -63,8 +63,22 @@ func (s *Server) handleRecentCheckouts(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if workspace != "" && !slices.Contains(paths, workspace) {
-		paths = append(paths, workspace)
+	if s.chatSpecificGraphsEnabled.Load() {
+		paths = slices.DeleteFunc(paths, func(path string) bool {
+			if path == workspace {
+				return false
+			}
+			root, err := m.gitRoot(path)
+			return err != nil || root != path
+		})
 	}
+	paths = includeWorkspace(paths, workspace)
 	writeJSON(w, http.StatusOK, map[string]any{"workspace": workspace, "paths": paths})
+}
+
+func includeWorkspace(paths []string, workspace string) []string {
+	if workspace != "" && !slices.Contains(paths, workspace) {
+		return append(paths, workspace)
+	}
+	return paths
 }

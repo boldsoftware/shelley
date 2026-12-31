@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
 	"shelley.exe.dev/llm"
@@ -47,9 +48,10 @@ type liveDeliveryUserData struct {
 // backgroundJobUserData marks a notice that a backgrounded bash command
 // finished; it is not from a human or another conversation.
 type backgroundJobUserData struct {
-	BackgroundJobID string `json:"background_job_id"`
-	CheckIn         bool   `json:"background_job_check_in,omitempty"`
-	Command         string `json:"command"`
+	GitEvidence     []claudetool.GitEvidence `json:"git_evidence,omitempty"`
+	BackgroundJobID string                   `json:"background_job_id"`
+	CheckIn         bool                     `json:"background_job_check_in,omitempty"`
+	Command         string                   `json:"command"`
 	// ExitCode is absent when the job was lost.
 	ExitCode *int `json:"exit_code,omitempty"`
 	// Duration is the job's run time as a Go duration string, or "" when

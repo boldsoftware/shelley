@@ -18,7 +18,7 @@
       <WorkspaceActionIcon action="diffs" />
     </button>
     <button
-      v-if="gitActions"
+      v-if="gitActions || chatGraph"
       type="button"
       class="btn-icon chat-workspace-action"
       :aria-label="t('gitGraph')"
@@ -393,6 +393,7 @@ import {
 const props = defineProps<{
   // Offer the diff viewer and git graph.
   gitActions: boolean;
+  chatGraph?: boolean;
   showDirectory: boolean;
   cwd: string;
   links: Link[];
@@ -488,6 +489,8 @@ const toolbarActions = computed(() => {
   const actions: ToolbarAction[] = [];
   if (props.gitActions) {
     actions.push({ icon: "diffs", label: t("diffs"), run: onDiffs });
+  }
+  if (props.gitActions || props.chatGraph) {
     actions.push({ icon: "gitGraph", label: t("gitGraph"), run: onGitGraph });
   }
   actions.push({ icon: "terminal", label: t("terminal"), run: onTerminal });

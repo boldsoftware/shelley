@@ -441,6 +441,19 @@ func TestGitDirs(t *testing.T) {
 	}
 }
 
+func TestGitDirsAndCommits(t *testing.T) {
+	script := "git status; git -C sub commit --dry-run; git -C other rebase --continue; git commit -n; git commit --amend"
+	dirs, commits, unknown := GitDirsAndCommits(script, "/wd", "/home/u")
+	if unknown || !slices.Equal(dirs, []string{"/wd", "/wd/sub", "/wd/other"}) || !slices.Equal(commits, []string{"/wd/other", "/wd"}) {
+		t.Fatalf("directories = %v, commit candidates = %v", dirs, commits)
+	}
+	for _, cmd := range []string{`cd "$WT" && git commit`, `git -C "$WT" commit`} {
+		if _, commits, unknown := GitDirsAndCommits(cmd, "/wd", ""); !unknown || len(commits) != 0 {
+			t.Errorf("%s: commits = %v, unknown = %t", cmd, commits, unknown)
+		}
+	}
+}
+
 func TestAddCoauthorTrailer(t *testing.T) {
 	const trailer = "Co-authored-by: Shelley <shelley@exe.dev>"
 	tests := []struct {

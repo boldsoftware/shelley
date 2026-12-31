@@ -2813,6 +2813,10 @@ func (cm *ConversationManager) ensureLoopLocked(service llm.Service, modelID str
 		}
 		cm.mu.Unlock()
 
+		if cm.server != nil && cm.server.chatSpecificGraphsEnabled.Load() {
+			cm.noteCheckoutEdit(context.Background(), toolSetConfig.VM, newDir)
+		}
+
 		// Broadcast conversation update to subscribers so UI gets the new cwd
 		var conv generated.Conversation
 		err := database.Queries(context.Background(), func(q *generated.Queries) error {
@@ -3467,6 +3471,10 @@ func (cm *ConversationManager) SetCwd(ctx context.Context, dir string) error {
 	// cwdMu keeps a concurrent SetCwd from interleaving with this one.
 	if toolSet != nil {
 		toolSet.WorkingDir().Set(dir)
+	}
+
+	if cm.server != nil && cm.server.chatSpecificGraphsEnabled.Load() {
+		cm.noteCheckoutEdit(ctx, cm.toolSetConfig.VM, dir)
 	}
 
 	// The move has happened by this point: the row and the tools are both in the

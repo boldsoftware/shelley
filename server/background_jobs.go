@@ -197,7 +197,9 @@ func (s *Server) reportBackgroundJobExit(ctx context.Context, job claudetool.Bac
 		return fmt.Errorf("record background job %s exit: %w", job.ID, err)
 	}
 	if !row.Notified {
-		go s.notifyBackgroundJobExit(backgroundJobFromRow(row))
+		finished := backgroundJobFromRow(row)
+		finished.GitEvidence = job.GitEvidence
+		go s.notifyBackgroundJobExit(finished)
 	}
 	return nil
 }
@@ -243,6 +245,9 @@ func (s *Server) deliverBackgroundJobNotice(ctx context.Context, job claudetool.
 		Tail:            outcome.Tail,
 		StoppedByUser:   job.StoppedByUser,
 		Text:            text,
+	}
+	if job.GitEvidence != nil {
+		data.GitEvidence = job.GitEvidence()
 	}
 	if outcome.ExitCode != nil {
 		data.Duration = outcome.Elapsed.String()

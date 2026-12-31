@@ -2,6 +2,7 @@
 <template>
   <div v-if="isOpen" class="diff-viewer-overlay" :style="commentViewport ?? undefined">
     <div ref="containerRef" class="diff-viewer-container diff-viewer-rethink diff-viewer-readonly">
+      <slot name="chat-group" :diff="selectedDiff" :locked="recordingLocked" />
       <!-- Toast notifications -->
       <div
         v-if="review.sent.value && !review.error.value"
@@ -449,6 +450,7 @@ const modelVersion = ref(0);
 const files = ref<GitFileInfo[]>([]);
 const selectedFile = ref<string | null>(null);
 defineExpose({
+  requestClose,
   getSelection: () => ({
     checkout: checkout.value,
     diff: selectedDiff.value,

@@ -119,12 +119,21 @@ func TestRecentCheckoutsIncludeHelperEdits(t *testing.T) {
 		}
 	}
 
-	// Visiting A leaves B most recent. A later inline notice for A advances it.
-	for _, dir := range []string{a, workspace} {
+	wantCheckoutPaths(t, server, parent.ConversationID, workspace, []string{b, a, workspace})
+
+	// With the flag off a move does not change the order of recent edits.
+	if err := manager.SetCwd(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	wantCheckoutPaths(t, server, parent.ConversationID, workspace, []string{b, a, workspace})
+	server.chatSpecificGraphsEnabled.Store(true)
+	// An explicit move takes precedence until the next edit or commit.
+	for _, dir := range []string{b, a, workspace} {
 		if err := manager.SetCwd(ctx, dir); err != nil {
 			t.Fatal(err)
 		}
 	}
+	wantCheckoutPaths(t, server, parent.ConversationID, workspace, []string{workspace, a, b})
 	tracker := gitstate.NewTracker(func() string { return a })
 	runGit(t, a, "-c", "user.name=Test", "-c", "user.email=test@test.com", "commit", "-qm", "external", "--allow-empty")
 	states, _ := tracker.Changes()
@@ -133,7 +142,18 @@ func TestRecentCheckoutsIncludeHelperEdits(t *testing.T) {
 	}
 	manager.recordGitStateChange(ctx, states[0])
 
-	wantCheckoutPaths(t, server, parent.ConversationID, workspace, []string{a, b, workspace})
+	wantCheckoutPaths(t, server, parent.ConversationID, workspace, []string{a, workspace, b})
+	if err := os.Rename(filepath.Join(a, ".git"), filepath.Join(root, "removed.git")); err != nil {
+		t.Fatal(err)
+	}
+	server.chatSpecificGraphsEnabled.Store(false)
+	wantCheckoutPaths(t, server, parent.ConversationID, workspace, []string{a, workspace, b})
+	server.chatSpecificGraphsEnabled.Store(true)
+	wantCheckoutPaths(t, server, parent.ConversationID, workspace, []string{workspace, b})
+	trees, err := server.graphWorkingTrees(ctx, parent.ConversationID, nil)
+	if err != nil || len(trees) != 2 || trees[0].GitRoot != workspace || trees[1].GitRoot != b {
+		t.Fatalf("live checkouts = %+v, err = %v", trees, err)
+	}
 }
 
 func wantCheckoutPaths(t *testing.T, server *Server, id, workspace string, paths []string) {

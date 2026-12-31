@@ -32,7 +32,8 @@ type BashTool struct {
 	// EnableJITInstall enables just-in-time tool installation for missing commands
 	EnableJITInstall bool
 	// Jobs is told about commands that outlive BackgroundAfter.
-	Jobs BackgroundJobs
+	Jobs                      BackgroundJobs
+	ChatSpecificGraphsEnabled func() bool
 	// BackgroundAfter is how long a command runs before it is moved to the
 	// background; zero means DefaultBashBackgroundAfter.
 	BackgroundAfter time.Duration
@@ -205,8 +206,9 @@ type bashInput struct {
 
 // BashDisplayData is the display data sent to the UI for bash tool results.
 type BashDisplayData struct {
-	WorkingDir string `json:"workingDir"`
-	ExitCode   *int   `json:"exitCode,omitempty"`
+	WorkingDir  string        `json:"workingDir"`
+	ExitCode    *int          `json:"exitCode,omitempty"`
+	GitEvidence []GitEvidence `json:"git_evidence,omitempty"`
 	// Background is set when the command was moved to the background.
 	Background *BashBackgroundDisplay `json:"background,omitempty"`
 }
@@ -273,6 +275,7 @@ func (b *BashTool) run(ctx context.Context, req bashInput) llm.ToolOut {
 	}
 
 	res, execErr := b.executeBashInDir(ctx, req, wd)
+	display.GitEvidence = res.evidence
 	if execErr != nil {
 		var exitErr *exec.ExitError
 		if errors.As(execErr, &exitErr) && exitErr.ProcessState.Exited() {
@@ -296,16 +299,26 @@ func (b *BashTool) run(ctx context.Context, req bashInput) llm.ToolOut {
 	return llm.ToolOut{LLMContent: llm.TextContent(out), Display: display}
 }
 
-// touchGitDirs tells the git tracker about the directories command runs git
-// in, starting from workingDir. Call release once the command exits.
-func (b *BashTool) touchGitDirs(command, workingDir string) (release func()) {
-	if b.GitTracker == nil {
+// Track directories for the lifetime of the command, including background jobs.
+// Only commands that can create commits need before and after snapshots.
+func (b *BashTool) trackGit(ctx context.Context, job *BackgroundJob, wd string) func() {
+	capture := b.ChatSpecificGraphsEnabled != nil && b.ChatSpecificGraphsEnabled()
+	if b.GitTracker == nil && !capture {
 		return func() {}
 	}
 	home, _ := os.UserHomeDir() // without one, ~ paths are unknown
+	dirs, commits, _ := bashkit.GitDirsAndCommits(job.Command, wd, home)
 	var releases []func()
-	for _, dir := range bashkit.GitDirs(command, workingDir, home) {
-		releases = append(releases, b.GitTracker.Touch(dir))
+	if capture && len(commits) > 0 {
+		finish := observeJob(ctx, commits)
+		var evidence []GitEvidence
+		job.GitEvidence = func() []GitEvidence { return evidence }
+		releases = append(releases, func() { evidence = finish(job.PID != 0) })
+	}
+	if b.GitTracker != nil {
+		for _, dir := range dirs {
+			releases = append(releases, b.GitTracker.Touch(dir))
+		}
 	}
 	return func() {
 		for _, release := range releases {
@@ -387,8 +400,9 @@ const (
 // bashResult is the outcome of a command that finished in the foreground
 // (job == nil) or was moved to the background (job != nil).
 type bashResult struct {
-	out string
-	job *BackgroundJob
+	out      string
+	job      *BackgroundJob
+	evidence []GitEvidence
 }
 
 func (b *BashTool) executeBashInDir(ctx context.Context, req bashInput, wd string) (bashResult, error) {
@@ -416,11 +430,9 @@ func (b *BashTool) executeBashInDir(ctx context.Context, req bashInput, wd strin
 		return bashResult{}, fmt.Errorf("create job log: %w", err)
 	}
 	cmd := b.makeBashCommand(req.vm, req.Command, wd, extraEnv, log, job.ExitPath)
-	// The git tracker watches where the command runs git until it exits,
-	// even if that is after it moves to the background.
 	releaseGitDirs := func() {}
 	if req.vm == nil {
-		releaseGitDirs = b.touchGitDirs(req.Command, wd)
+		releaseGitDirs = b.trackGit(ctx, &job, wd)
 	}
 	job.StartedAt = time.Now()
 	err = cmd.Start()
@@ -438,7 +450,11 @@ func (b *BashTool) executeBashInDir(ctx context.Context, req bashInput, wd strin
 		syscall.Kill(-job.PID, syscall.SIGKILL)
 		cmd.Wait()
 		releaseGitDirs()
-		return bashResult{}, fmt.Errorf("job %s (PGID %d): %w", job.ID, job.PID, err)
+		var res bashResult
+		if job.GitEvidence != nil {
+			res.evidence = job.GitEvidence()
+		}
+		return res, fmt.Errorf("job %s (PGID %d): %w", job.ID, job.PID, err)
 	}
 	var watch *resourceWatch
 	if req.vm == nil {
@@ -502,25 +518,30 @@ foreground:
 	}
 	stopProgress()
 
+	var res bashResult
+	if job.GitEvidence != nil {
+		res.evidence = job.GitEvidence()
+	}
 	content, readErr := os.ReadFile(job.LogPath)
 	os.Remove(job.LogPath)
 	os.Remove(job.ExitPath)
 	if readErr != nil {
-		return bashResult{}, fmt.Errorf("read command output: %w", readErr)
+		return res, fmt.Errorf("read command output: %w", readErr)
 	}
 	out, err := formatForegroundBashOutput(string(content))
 	if err != nil {
-		return bashResult{}, err
+		return res, err
 	}
 	if ctx.Err() != nil {
 		// Preserve the cancellation cause so the loop can classify this as
 		// an interrupted tool rather than an ordinary failure.
-		return bashResult{}, fmt.Errorf("[command cancelled: %w]\n%s", ctx.Err(), out)
+		return res, fmt.Errorf("[command cancelled: %w]\n%s", ctx.Err(), out)
 	}
 	if !cmd.ProcessState.Success() {
-		return bashResult{}, fmt.Errorf("[command failed: %w]\n%s", &exec.ExitError{ProcessState: cmd.ProcessState}, out)
+		return res, fmt.Errorf("[command failed: %w]\n%s", &exec.ExitError{ProcessState: cmd.ProcessState}, out)
 	}
-	return bashResult{out: out}, nil
+	res.out = out
+	return res, nil
 }
 
 // jobWaitGuidance is blunt because models tend to `sleep N; tail log`

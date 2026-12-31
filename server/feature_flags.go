@@ -98,6 +98,16 @@ func (s *Server) handleDeleteFeatureFlag(w http.ResponseWriter, r *http.Request)
 
 // featureFlagChanged applies a change of the named flag to what runs.
 func (s *Server) featureFlagChanged(ctx context.Context, name string) error {
+	if name == FlagChatSpecificGraphs.Name {
+		on, err := s.flagOn(ctx, FlagChatSpecificGraphs)
+		s.chatSpecificGraphsEnabled.Store(on)
+		if !on {
+			s.graphs.Lock()
+			clear(s.graphs.entries)
+			s.graphs.Unlock()
+		}
+		return err
+	}
 	if name == db.WorkspaceFlag {
 		return s.workspaceFlagChanged(ctx)
 	}

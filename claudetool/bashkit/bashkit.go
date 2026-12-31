@@ -149,11 +149,17 @@ func ChainedCdPaths(bashScript string) []string {
 // results. Directories reached through non-constant paths are omitted. A cd
 // in a conditional or loop counts as run.
 func GitDirs(bashScript, workingDir, home string) []string {
+	dirs, _, _ := GitDirsAndCommits(bashScript, workingDir, home)
+	return dirs
+}
+
+// GitDirsAndCommits separates potential commits from reads, checkouts and
+// fetches. A commit through an expanded path has no safe directory to observe.
+func GitDirsAndCommits(bashScript, workingDir, home string) (dirs, commits []string, unknownCommitDir bool) {
 	file, err := syntax.NewParser().Parse(strings.NewReader(bashScript), "")
 	if err != nil {
-		return nil
+		return nil, nil, false
 	}
-	var dirs []string
 	dir := workingDir // where the next command runs; "" if unknown
 	var visit func(syntax.Node) bool
 	// scoped visits nodes that run in a subshell, or in a function body
@@ -192,15 +198,21 @@ func GitDirs(bashScript, workingDir, home string) []string {
 			case "cd":
 				dir = joinPath(dir, cdTarget(n.Args[1:], home))
 			case "git":
-				if d := gitDir(dir, n.Args[1:], home); d != "" && !slices.Contains(dirs, d) {
+				d, mayCommit := gitDir(dir, n.Args[1:], home)
+				if d != "" && !slices.Contains(dirs, d) {
 					dirs = append(dirs, d)
+				}
+				if mayCommit && d == "" {
+					unknownCommitDir = true
+				} else if mayCommit && !slices.Contains(commits, d) {
+					commits = append(commits, d)
 				}
 			}
 		}
 		return true
 	}
 	syntax.Walk(file, visit)
-	return dirs
+	return dirs, commits, unknownCommitDir
 }
 
 // cdTarget returns the directory operand of a cd command with args, home if
@@ -223,8 +235,8 @@ func cdTarget(args []*syntax.Word, home string) string {
 }
 
 // gitDir returns the directory a git command with args runs in when started
-// in dir, applying any -C options.
-func gitDir(dir string, args []*syntax.Word, home string) string {
+// in dir, applying any -C options, and whether it can create commits.
+func gitDir(dir string, args []*syntax.Word, home string) (string, bool) {
 	for i := 0; i < len(args); i++ {
 		switch arg := args[i].Lit(); {
 		case arg == "-C" && i+1 < len(args):
@@ -233,10 +245,29 @@ func gitDir(dir string, args []*syntax.Word, home string) string {
 		case arg == "-c":
 			i++
 		case !strings.HasPrefix(arg, "-"):
-			return dir // the subcommand
+			return dir, mayCommit(arg, args[i+1:])
 		}
 	}
-	return dir
+	return dir, false
+}
+
+func mayCommit(command string, args []*syntax.Word) bool {
+	switch command {
+	case "commit", "cherry-pick", "revert", "rebase", "merge":
+	default:
+		return false
+	}
+	for _, flag := range args {
+		switch flag.Lit() {
+		case "--no-commit", "--dry-run", "--abort", "--quit", "--help":
+			return false
+		case "-n":
+			if command != "commit" {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // joinPath resolves target against dir, as cd and git -C do. A relative

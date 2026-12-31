@@ -288,6 +288,11 @@ export function connectGlobalStream({
     if (data.notification_event && onNotificationEvent) {
       onNotificationEvent(data.notification_event);
     }
+    if (data.chat_graph_changed) {
+      window.dispatchEvent(
+        new CustomEvent("shelley:chat-graph", { detail: data.chat_graph_changed }),
+      );
+    }
     if (data.html_changed) {
       window.dispatchEvent(new CustomEvent("shelley:html-changed", { detail: data.html_changed }));
     }
@@ -429,6 +434,7 @@ export function connectGlobalStream({
         isReconnecting = false;
         messageStore.markAllStale();
         onReconnect?.();
+        window.dispatchEvent(new CustomEvent("shelley:chat-graph"));
       }
       hasEverConnected = true;
     };
