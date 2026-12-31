@@ -57,7 +57,8 @@ func (e *mcpEnv) do(method, path, scope, body string) (int, string) {
 	e.t.Helper()
 	req, err := http.NewRequest(method, e.ts.URL+path, strings.NewReader(body))
 	if err != nil {
-		e.t.Fatal(err)
+		e.t.Error(err)
+		return 0, ""
 	}
 	if scope != "" {
 		req.Header.Set("X-Shelley-Conversation-Id", scope)
@@ -70,12 +71,14 @@ func (e *mcpEnv) do(method, path, scope, body string) (int, string) {
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		e.t.Fatal(err)
+		e.t.Error(err)
+		return 0, ""
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(resp.Body)
 	if err != nil {
-		e.t.Fatal(err)
+		e.t.Error(err)
+		return 0, ""
 	}
 	return resp.StatusCode, string(b)
 }
@@ -345,12 +348,16 @@ func TestMCPRestartDuringCall(t *testing.T) {
 	e := newMCPEnv(t, "")
 	f := mcptest.NewServer(t)
 	e.add("t", f.URL)
-	done := make(chan string)
+	done := make(chan string, 1)
 	go func() {
 		_, b := e.do("POST", "/api/mcp/servers/t/call", "a", `{"tool":"block"}`)
 		done <- b
 	}()
-	<-f.Blocked
+	select {
+	case <-f.Blocked:
+	case b := <-done:
+		t.Fatalf("call ended before the tool ran: %q", b)
+	}
 	if s := e.srv.mcp.Snapshot().Sessions; len(s) != 1 || s[0].InFlight != 1 {
 		t.Fatalf("sessions: %+v", s)
 	}

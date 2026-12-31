@@ -153,7 +153,11 @@ func TestLivePreferencesSavedDuringCallSetup(t *testing.T) {
 		code, body := e.post("/api/conversation/"+conv.ConversationID+"/live-session", `{"sdp":"v=0\r\nm=audio test"}`)
 		started <- fmt.Sprint(code, " ", body)
 	}()
-	<-exchanging
+	select {
+	case <-exchanging:
+	case got := <-started:
+		t.Fatalf("call ended before its session exchange: %s", got)
+	}
 	code, body := e.do("PUT", "/api/live-settings", `{"voice":"cinder","speaking_pace":-1,"progress_updates":true}`)
 	close(release)
 	if code != 200 {

@@ -129,7 +129,7 @@ func postJSON(t *testing.T, h http.Handler, path string, body any) *httptest.Res
 	t.Helper()
 	b, err := json.Marshal(body)
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err)
 	}
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(string(b)))
 	req.Header.Set("Content-Type", "application/json")

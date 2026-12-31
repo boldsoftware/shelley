@@ -25,7 +25,7 @@ func postSetCwd(t *testing.T, s *Server, conversationID, dir string) *httptest.R
 	t.Helper()
 	body, err := json.Marshal(map[string]string{"cwd": dir})
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err)
 	}
 	req := httptest.NewRequest(http.MethodPost, "/api/conversation/"+conversationID+"/cwd", strings.NewReader(string(body)))
 	req.Header.Set("Content-Type", "application/json")

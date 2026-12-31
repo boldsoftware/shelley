@@ -49,20 +49,28 @@ func newProfileEnv(t *testing.T) *profileEnv {
 // want sends a request and fails unless it gets code; it returns the body.
 func (e *profileEnv) want(code int, method, path, body string) string {
 	e.t.Helper()
+	got, b := e.do(method, path, body)
+	if got != code {
+		e.t.Fatalf("%s %s: got %d, want %d: %s", method, path, got, code, b)
+	}
+	return b
+}
+
+func (e *profileEnv) do(method, path, body string) (int, string) {
+	e.t.Helper()
 	req, err := http.NewRequest(method, e.ts.URL+path, strings.NewReader(body))
 	if err != nil {
-		e.t.Fatal(err)
+		e.t.Error(err)
+		return 0, ""
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		e.t.Fatal(err)
+		e.t.Error(err)
+		return 0, ""
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != code {
-		e.t.Fatalf("%s %s: got %d, want %d: %s", method, path, resp.StatusCode, code, b)
-	}
-	return string(b)
+	return resp.StatusCode, string(b)
 }
 
 func (e *profileEnv) profiles() map[string]Profile {

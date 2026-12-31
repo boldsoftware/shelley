@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -135,23 +136,37 @@ func TestDeleteProjectCancelsBaseVMSetup(t *testing.T) {
 	waitFor(t, 10*time.Second, manager.IsAgentWorking)
 
 	exe.newGate = make(chan struct{})
-	created := make(chan string)
-	go func() { created <- e.want(201, "POST", path+"/base-vm", `{"name":"remote-work-base"}`) }()
+	release := sync.OnceFunc(func() { close(exe.newGate) })
+	defer release()
+	type answer struct {
+		code int
+		body string
+	}
+	created := make(chan answer, 1)
+	go func() {
+		code, body := e.do("POST", path+"/base-vm", `{"name":"remote-work-base"}`)
+		created <- answer{code, body}
+	}()
 	waitFor(t, 10*time.Second, func() bool {
 		vms, err := e.database.ListProjectBaseVMs(t.Context(), name)
 		return err == nil && len(vms) == 1 && vms[0].Status == db.ProjectBaseVMCreating
 	})
-	deleted := make(chan string)
-	go func() { deleted <- e.want(200, "DELETE", path, "") }()
+	deleted := make(chan answer, 1)
+	go func() {
+		code, body := e.do("DELETE", path, "")
+		deleted <- answer{code, body}
+	}()
 	waitFor(t, 10*time.Second, func() bool { return !manager.IsAgentWorking() })
 	// The deletion refuses new work while it waits for the creation.
 	if body := e.want(409, "POST", path+"/base-vm", `{"name":"other-base"}`); !strings.Contains(body, "being deleted") {
 		t.Fatalf("second creation: %s", body)
 	}
-	close(exe.newGate)
-	<-created
-	if body := <-deleted; strings.TrimSpace(body) != `{"deleted_vms":["remote-work-base"],"kept_vms":[]}` {
-		t.Fatalf("delete: %s", body)
+	release()
+	if a := <-created; a.code != 201 {
+		t.Fatalf("create: %d %s", a.code, a.body)
+	}
+	if a := <-deleted; a.code != 200 || strings.TrimSpace(a.body) != `{"deleted_vms":["remote-work-base"],"kept_vms":[]}` {
+		t.Fatalf("delete: %d %s", a.code, a.body)
 	}
 	if c, err := e.database.GetConversationByID(t.Context(), setupID); err != nil || !c.Archived {
 		t.Fatalf("setup conversation: %+v %v", c, err)

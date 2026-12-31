@@ -44,12 +44,14 @@ func (e *liveMessageEnv) post(path, body string) (int, string) {
 	e.t.Helper()
 	req, err := http.NewRequest(http.MethodPost, e.ts.URL+path, strings.NewReader(body))
 	if err != nil {
-		e.t.Fatal(err)
+		e.t.Error(err)
+		return 0, ""
 	}
 	req.Header.Set("X-ExeDev-Email", "voice@example.com")
 	resp, err := e.ts.Client().Do(req)
 	if err != nil {
-		e.t.Fatal(err)
+		e.t.Error(err)
+		return 0, ""
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)

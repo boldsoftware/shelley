@@ -155,7 +155,8 @@ func describeLiveInstruction(t *testing.T, data []byte) string {
 		} `json:"event"`
 	}
 	if err := json.Unmarshal(data, &i); err != nil {
-		t.Fatal(err)
+		t.Error(err)
+		return ""
 	}
 	switch i.Type {
 	case "send":

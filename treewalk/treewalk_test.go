@@ -37,7 +37,8 @@ func rel(t *testing.T, root string, paths []string) []string {
 	for _, p := range paths {
 		r, err := filepath.Rel(root, p)
 		if err != nil {
-			t.Fatal(err)
+			t.Error(err)
+			continue
 		}
 		out = append(out, filepath.ToSlash(r))
 	}
