@@ -12,8 +12,11 @@ import (
 )
 
 // ConnectionRevision excludes presentation and discovery metadata.
-func ConnectionRevision(protocol, endpoint, apiKey, model string) uint64 {
-	identity, _ := json.Marshal([]string{protocol, endpoint, apiKey, model})
+func ConnectionRevision(protocol, endpoint, apiKey, model string, extra ...string) uint64 {
+	parts := make([]string, 0, 4+len(extra))
+	parts = append(parts, protocol, endpoint, apiKey, model)
+	parts = append(parts, extra...)
+	identity, _ := json.Marshal(parts)
 	hash := sha256.Sum256(identity)
 	return binary.BigEndian.Uint64(hash[:8])
 }

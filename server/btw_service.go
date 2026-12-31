@@ -68,6 +68,14 @@ func (s *btwService) SupportsServerSideWebSearch() bool {
 	return ok && capability.SupportsServerSideWebSearch()
 }
 
+func (s *btwService) WebSearchEndpoint() string {
+	type provider interface{ WebSearchEndpoint() string }
+	if p, ok := s.Service.(provider); ok {
+		return p.WebSearchEndpoint()
+	}
+	return ""
+}
+
 type btwFrozenMessage struct {
 	system  bool
 	message llm.Message

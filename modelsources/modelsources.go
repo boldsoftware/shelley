@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -223,6 +224,10 @@ func Build(catalog []models.Model, sources []Source, httpc *http.Client, logger 
 				if m.ID == src.integration.PreferredModel {
 					reasoning = src.integration.PreferredReasoning
 				}
+				var revExtra []string
+				if src.integration.WebSearchEndpoint != "" {
+					revExtra = []string{"web_search=" + src.integration.WebSearchEndpoint}
+				}
 				out = append(out, models.Built{
 					ID:              id,
 					Aliases:         aliases[i],
@@ -232,13 +237,14 @@ func Build(catalog []models.Model, sources []Source, httpc *http.Client, logger 
 					Source:          integrationSourceLabel(src.label, m.provider()),
 					ReleaseDate:     modelReleaseDate(src.integration.URL, m.apiModelName()),
 					Service:         svc,
-					ServiceRevision: models.ConnectionRevision(string(apiType), src.integration.URL, "implicit", m.apiModelName()),
+					ServiceRevision: models.ConnectionRevision(string(apiType), src.integration.URL, "implicit", m.apiModelName(), revExtra...),
 					APIType:         apiType,
 					BaseURL:         src.integration.URL,
 					APIModelName:    m.apiModelName(),
 					ContextWindow:   m.contextWindow(),
 
 					DefaultReasoningLevel: reasoning,
+					WebSearchEndpoint:     src.integration.WebSearchEndpoint,
 				})
 				logger.Debug("Materialized integration model", "id", id, "source", src.label)
 			}
@@ -688,6 +694,10 @@ type LLMIntegrationConfig struct {
 	// PreferredReasoning its default reasoning level; "" or "auto" when unset.
 	PreferredModel     string
 	PreferredReasoning string
+
+	// WebSearchEndpoint is the full URL of the generic POST web search
+	// endpoint advertised by the integration's /models.json, if any.
+	WebSearchEndpoint string
 }
 
 // LLMIntegrationDiscoveryResult distinguishes "no LLM integration was found"
@@ -719,11 +729,16 @@ type reflectionIntegrationsResponse struct {
 	Integrations []reflectionIntegration `json:"integrations"`
 }
 
+type integrationWebSearch struct {
+	Endpoint string `json:"endpoint,omitempty"`
+}
+
 type llmIntegrationModelCatalog struct {
-	SchemaVersion      int                `json:"schema_version"`
-	Models             []IntegrationModel `json:"models"`
-	PreferredModel     string             `json:"preferred_model"`
-	PreferredReasoning string             `json:"preferred_reasoning"`
+	SchemaVersion      int                   `json:"schema_version"`
+	Models             []IntegrationModel    `json:"models"`
+	PreferredModel     string                `json:"preferred_model"`
+	PreferredReasoning string                `json:"preferred_reasoning"`
+	WebSearch          *integrationWebSearch `json:"web_search,omitempty"`
 }
 
 // DiscoverLLMIntegrations looks up every integration of type "llm" via
@@ -827,6 +842,7 @@ func loadLLMIntegration(ctx context.Context, httpc *http.Client, logger *slog.Lo
 		logger.Warn("LLM integration discovery: models.json returned no supported models; skipping", "name", integ.Name, "host", host)
 		return nil, true, http.StatusOK
 	}
+	webSearchEndpoint := resolveIntegrationWebSearch(base, catalog.WebSearch)
 	logger.Info("Discovered exe.dev LLM integration", "name", integ.Name, "host", host, "models", len(models), "transcription_models", len(transcriptionModels))
 	return &LLMIntegrationConfig{
 		Name:                integ.Name,
@@ -836,7 +852,36 @@ func loadLLMIntegration(ctx context.Context, httpc *http.Client, logger *slog.Lo
 		TranscriptionModels: transcriptionModels,
 		PreferredModel:      catalog.PreferredModel,
 		PreferredReasoning:  catalog.PreferredReasoning,
+		WebSearchEndpoint:   webSearchEndpoint,
 	}, true, http.StatusOK
+}
+
+func resolveIntegrationWebSearch(base string, ws *integrationWebSearch) string {
+	if ws == nil {
+		return ""
+	}
+	ep := strings.TrimSpace(ws.Endpoint)
+	if ep == "" {
+		return ""
+	}
+	baseURL, err := url.Parse(base)
+	if err != nil || (baseURL.Scheme != "http" && baseURL.Scheme != "https") || baseURL.Host == "" {
+		return ""
+	}
+	ref, err := url.Parse(ep)
+	if err != nil {
+		return ""
+	}
+	resolved := baseURL.ResolveReference(ref)
+	if (resolved.Scheme != "http" && resolved.Scheme != "https") || resolved.Host == "" {
+		return ""
+	}
+	// Restrict discovered web_search endpoints to the integration's own origin
+	// so an untrusted catalog cannot redirect searches to arbitrary hosts.
+	if !strings.EqualFold(resolved.Scheme, baseURL.Scheme) || !strings.EqualFold(resolved.Host, baseURL.Host) {
+		return ""
+	}
+	return resolved.String()
 }
 
 func integrationModelsFromCatalog(catalog llmIntegrationModelCatalog) []IntegrationModel {

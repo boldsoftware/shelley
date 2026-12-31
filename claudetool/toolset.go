@@ -5,6 +5,7 @@ package claudetool
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -163,6 +164,10 @@ type ToolSetConfig struct {
 	// Secrets, if set, redacts stored secrets from every tool's output
 	// (docs/secrets.md).
 	Secrets Secrets
+	// WebSearchEndpoint, if set, overrides service-discovered generic web search.
+	WebSearchEndpoint string
+	// WebSearchHTTPClient, if set, is used by WebSearchTool.
+	WebSearchHTTPClient *http.Client
 }
 
 // ToolSet holds a set of tools for a single conversation.
@@ -441,12 +446,33 @@ func NewToolSet(ctx context.Context, cfg ToolSetConfig) *ToolSet {
 		cleanup = browserCleanup
 	}
 
-	// Add server-side tools (e.g., web search for Anthropic models, or for
-	// OpenAI's Responses API).
+	// Add web search: prefer the model's native server-side web search tool
+	// (Anthropic, OpenAI Responses, Gemini), and fall back to the generic
+	// endpoint for models without built-in web search (e.g. DeepSeek,
+	// Fireworks, xAI, custom providers).
+	webSearchEndpoint := cfg.WebSearchEndpoint
+	var modelSvc llm.Service
 	if cfg.LLMProvider != nil && cfg.ModelID != "" {
 		if svc, err := cfg.LLMProvider.GetService(cfg.ModelID); err == nil {
-			tools = append(tools, serverSideTools(svc)...)
+			modelSvc = svc
+			if webSearchEndpoint == "" {
+				if wsp, ok := svc.(WebSearchEndpointProvider); ok {
+					webSearchEndpoint = wsp.WebSearchEndpoint()
+				}
+			}
 		}
+	}
+	var nativeTools []*llm.Tool
+	if modelSvc != nil {
+		nativeTools = serverSideTools(modelSvc)
+	}
+	if len(nativeTools) > 0 {
+		tools = append(tools, nativeTools...)
+	} else if webSearchEndpoint != "" {
+		tools = append(tools, (&WebSearchTool{
+			Endpoint:   webSearchEndpoint,
+			HTTPClient: cfg.WebSearchHTTPClient,
+		}).Tool())
 	}
 
 	// The subagent description lists the tools a profile's child could get, so it comes last.

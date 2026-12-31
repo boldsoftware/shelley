@@ -2562,6 +2562,12 @@ a.error-retry-button {
   flex-shrink: 0;
 }
 
+.tool-error {
+  color: var(--error-text);
+  font-size: var(--font-size-14);
+  flex-shrink: 0;
+}
+
 .tool-badge {
   font-size: 0.7rem;
   padding: 0.1rem 0.4rem;
@@ -17237,7 +17243,8 @@ kbd {
   color: var(--text-tertiary);
 }
 
-.tool-summary:has(.web-search-query-preview) > .tool-success {
+.tool-summary:has(.web-search-query-preview) > .tool-success,
+.tool-summary:has(.web-search-query-preview) > .tool-error {
   margin-inline-start: auto;
 }
 

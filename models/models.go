@@ -150,6 +150,10 @@ type Built struct {
 	// DefaultReasoningLevel, when the service supports it, replaces the
 	// service's own default reasoning level.
 	DefaultReasoningLevel string
+
+	// WebSearchEndpoint is the full URL of a generic POST web search endpoint
+	// advertised by this model's source, if any.
+	WebSearchEndpoint string
 }
 
 // Transcription models used for recordings: TranscriptionTextModel produces
@@ -547,6 +551,8 @@ type serviceEntry struct {
 	// defaultReasoning replaces the service's default reasoning level;
 	// ThinkingLevelDefault keeps the service's own.
 	defaultReasoning llm.ThinkingLevel
+
+	webSearchEndpoint string
 }
 
 // ConfigInfo is an optional interface that services can implement to provide configuration details for logging
@@ -569,6 +575,8 @@ type loggingService struct {
 	baseURL     string
 	// defaultReasoning is sent for requests at ThinkingLevelDefault.
 	defaultReasoning llm.ThinkingLevel
+
+	webSearchEndpoint string
 }
 
 // withDefaultReasoning returns request with ThinkingLevelDefault replaced by
@@ -694,6 +702,12 @@ func (l *loggingService) DefaultReasoningLevel() string {
 	return llm.ServiceDefaultReasoningLevel(l.service)
 }
 
+// WebSearchEndpoint returns the generic web search endpoint advertised by
+// this model's source, if any.
+func (l *loggingService) WebSearchEndpoint() string {
+	return l.webSearchEndpoint
+}
+
 // NewManager registers the supplied built-in models, then loads custom
 // models from cfg.DB.
 func NewManager(cfg *Config) (*Manager, error) {
@@ -729,19 +743,20 @@ func (m *Manager) registerBuiltModelsLocked(built []Built) {
 			dn = b.ID
 		}
 		entry := serviceEntry{
-			service:         b.Service,
-			serviceRevision: b.ServiceRevision,
-			provider:        b.Provider,
-			modelID:         b.ID,
-			aliases:         b.Aliases,
-			mode:            b.Mode,
-			source:          b.Source,
-			displayName:     dn,
-			releaseDate:     b.ReleaseDate,
-			baseURL:         b.BaseURL,
-			apiType:         b.APIType,
-			apiModelName:    b.APIModelName,
-			contextWindow:   b.ContextWindow,
+			service:           b.Service,
+			serviceRevision:   b.ServiceRevision,
+			provider:          b.Provider,
+			modelID:           b.ID,
+			aliases:           b.Aliases,
+			mode:              b.Mode,
+			source:            b.Source,
+			displayName:       dn,
+			releaseDate:       b.ReleaseDate,
+			baseURL:           b.BaseURL,
+			apiType:           b.APIType,
+			apiModelName:      b.APIModelName,
+			contextWindow:     b.ContextWindow,
+			webSearchEndpoint: b.WebSearchEndpoint,
 		}
 		if level := llm.ParseThinkingLevel(b.DefaultReasoningLevel); slices.Contains(llm.SupportedReasoningLevels(b.Service), level) {
 			entry.defaultReasoning = level
@@ -879,7 +894,8 @@ func (m *Manager) loggedService(entry serviceEntry) llm.Service {
 		displayName: entry.displayName,
 		baseURL:     entry.baseURL,
 
-		defaultReasoning: entry.defaultReasoning,
+		defaultReasoning:  entry.defaultReasoning,
+		webSearchEndpoint: entry.webSearchEndpoint,
 	}
 }
 
