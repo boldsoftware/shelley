@@ -19,9 +19,11 @@ import (
 	"shelley.exe.dev/models"
 )
 
-const chapterIndexUserTurns = 8
-const chapterBatchSize = 20
-const chapterContextTurns = 2
+const (
+	chapterIndexUserTurns = 8
+	chapterBatchSize      = 20
+	chapterContextTurns   = 2
+)
 
 //go:embed chapter_index_prompt.txt
 var chapterIndexPrompt string
