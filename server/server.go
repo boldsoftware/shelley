@@ -609,10 +609,8 @@ type Server struct {
 	conversationListGitCache *conversationListGitCache
 	workspace                workspaceState
 	conversationVMs          conversationVMState
-	exeVMCache               exeVMCache
 	secrets                  *secretStore
 	baseVMSetupMu            sync.Mutex // serializes starting base VM setup conversations
-	githubAPI                string     // GitHub's REST API, "" for api.github.com (tests)
 	customizations           customizationState
 	integrationSkills        *integrationSkillCache
 	listIntegrations         integrationLister
@@ -653,9 +651,8 @@ type Server struct {
 	channelClient *http.Client
 	// channelDebug is the in-memory chat service behind /debug/channels.
 	channelDebug channelDebug
-	listenPort   int                    // TCP port the server is listening on
-	webOrigin    atomic.Pointer[string] // see rememberWebOrigin
-	socketPath   string                 // Unix socket the server listens on, or ""
+	listenPort   int    // TCP port the server is listening on
+	socketPath   string // Unix socket the server listens on, or ""
 	terminals    *TerminalSessions
 	mcp          *mcp.Manager
 	exitDelay    time.Duration
@@ -2757,30 +2754,11 @@ func (s *Server) Start(port string) error {
 // reverse order: last added = first executed).
 func (s *Server) tcpHandler(mux http.Handler) http.Handler {
 	h := LoggerMiddleware(s.logger)(mux)
-	h = s.rememberWebOrigin(h)
 	h = http.NewCrossOriginProtection().Handler(h)
 	if s.requireHeader != "" {
 		h = RequireHeaderMiddleware(s.requireHeader)(h)
 	}
 	return s.framingPolicy(h)
-}
-
-// rememberWebOrigin, in workspace mode, records the origin the user's
-// browser reaches Shelley at, behind whatever proxy, so the Assistant can
-// send full links to it. The latest browser request wins.
-func (s *Server) rememberWebOrigin(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.workspaceMode() {
-			next.ServeHTTP(w, r)
-			return
-		}
-		if origin := r.Header.Get("Origin"); origin != "" && r.Header.Get("Sec-Fetch-Site") == "same-origin" {
-			if cur := s.webOrigin.Load(); cur == nil || *cur != origin {
-				s.webOrigin.Store(&origin)
-			}
-		}
-		next.ServeHTTP(w, r)
-	})
 }
 
 // StartWithListeners starts the HTTP server on the given web listener (TCP, or
@@ -2816,7 +2794,8 @@ func (s *Server) StartWithListeners(tcpListener net.Listener, socketPath string)
 		return fmt.Errorf("interrupt action runs: %w", err)
 	}
 
-	// Workspace mode's Assistant exists before any request needs it.
+	// A texted chat's conversation becomes the Assistant before any request
+	// needs it.
 	if err := s.loadWorkspace(context.Background()); err != nil {
 		s.logger.Error("Failed to load the workspace", "error", err)
 		return err
@@ -2855,7 +2834,7 @@ func (s *Server) StartWithListeners(tcpListener net.Listener, socketPath string)
 	// Start auto-upgrade routine
 	go s.autoUpgradeRoutine()
 	go s.idleRestartRoutine()
-	go s.workspaceModelRefreshRoutine(s.shutdownCh)
+	go s.modelRefreshRoutine(s.shutdownCh)
 
 	// Get actual port from listener. With -listen-unix the web UI is reachable
 	// only through a Unix socket; there is no port then, and

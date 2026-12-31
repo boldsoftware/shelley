@@ -48,10 +48,8 @@
           </svg>
         </Button>
 
-        <ExeBrand v-if="workspaceMode && isDrawerCollapsed" class="show-on-desktop-only" />
         <h1
           class="app-bar-title header-title"
-          :class="{ 'header-title-yields': showPlace, 'sr-only': workspaceMode && isAssistant }"
           :title="currentConversation?.slug || 'Shelley'"
         >
           <EditableTitle
@@ -61,15 +59,6 @@
             :submit="renameFromTitle"
           /><template v-if="currentConversation?.archived"> (archived)</template>
         </h1>
-        <template v-if="showPlace">
-          <PageTabStrip v-if="pages?.tabs.value.length" :pages="pages" />
-          <ConversationPlace
-            v-if="workspace.data.value"
-            :conversation-id="conversationId!"
-            :cwd="currentConversation?.cwd ?? ''"
-            :hostname="hostname"
-          />
-        </template>
       </div>
 
       <div class="header-actions">
@@ -224,22 +213,12 @@
 
     <!-- Messages area -->
     <div class="messages-area-wrapper" :aria-busy="loading">
-      <PageFrames
-        v-if="pages"
-        :tabs="pages.tabs.value"
-        :active="pages.active.value"
-        :mounted="pages.mounted.value"
-      />
       <div
         ref="messagesContainerRef"
         class="messages-container scrollable"
         @click.capture="conversationToc?.openPhraseLinks($event)"
       >
         <div v-if="!loading || renderingConversation" ref="messagesListRef" class="messages-list">
-          <OnboardingCards
-            v-if="showOnboarding"
-            @prompt="(text) => (composerInjectedText = text)"
-          />
           <!-- empty state -->
           <div
             v-if="
@@ -250,19 +229,7 @@
             class="empty-state"
           >
             <div class="empty-state-content">
-              <template v-if="workspaceMode && isAssistant">
-                <template v-if="!showOnboarding">
-                  <h2 class="text-primary">What would you like to get done?</h2>
-                  <p class="chat-welcome-text">
-                    Ask a quick question, or describe a project. I’ll answer here or start a task in
-                    the right project.
-                  </p>
-                  <p class="text-sm chat-secondary-text">
-                    Projects keep repositories, instructions and actions together.
-                  </p>
-                </template>
-              </template>
-              <p v-else class="text-base chat-welcome-text">
+              <p class="text-base chat-welcome-text">
                 <template v-for="(part, i) in welcomeParts" :key="i">
                   <strong v-if="part === '{hostname}'">{{ hostname }}</strong>
                   <a
@@ -1045,12 +1012,7 @@
 <script setup lang="ts">
 import { provideIframeVersions } from "../composables/iframeVersions";
 
-import OnboardingCards from "./OnboardingCards.vue";
 import ProjectHeader from "./ProjectHeader.vue";
-import PageTabStrip from "./PageTabStrip.vue";
-import ConversationPlace from "./ConversationPlace.vue";
-import PageFrames from "./PageFrames.vue";
-import { usePageTabs } from "../composables/pageTabs";
 import ActionRunsTail from "./ActionRunsTail.vue";
 import { useWorkspace } from "../composables/workspace";
 import { handleModifiedNavClick } from "../utils/openInNewTab";
@@ -1064,7 +1026,6 @@ import {
   reactive,
   ref,
   shallowRef,
-  toRef,
   useId,
   watch,
 } from "vue";
@@ -1151,7 +1112,7 @@ import { closeMarkdownDoc, useMarkdownDoc } from "../composables/markdownDoc";
 import { isImeComposing } from "../../utils/imeComposing";
 import { focusMessageInput, focusMessageInputIfUnfocused } from "../../utils/focusMessageInput";
 import { buildMessageQuote } from "../../utils/messageQuote";
-import { conversationTitle, titleSlug } from "../../utils/conversationTitle";
+import { titleSlug } from "../../utils/conversationTitle";
 import EditableTitle from "./EditableTitle.vue";
 import { hasMultipleUsers } from "../../utils/messageAuthors";
 import { tildifyPath } from "../../utils/tildify";
@@ -1262,8 +1223,6 @@ import AgentsMdEditorModal from "./AgentsMdEditorModal.vue";
 import TerminalPanel from "./TerminalPanel.vue";
 import VersionChecker from "./VersionChecker.vue";
 import ChatOverflowMenu from "./ChatOverflowMenu.vue";
-import ExeBrand from "./ExeBrand.vue";
-import { workspaceMode } from "../../utils/workspaceMode";
 import LiveVoice from "./LiveVoice.vue";
 import LiveExchange from "./LiveExchange.vue";
 import type { LiveCallDestination } from "../composables/liveCallConversation";
@@ -1310,11 +1269,6 @@ const props = withDefaults(
     onTroubleshootHook?: (status: HookHealthStatus) => Promise<void>;
     onOpenDrawer: () => void;
     onNewConversation: () => Promise<boolean>;
-    onNewProjectConversation?: () => void;
-    /** The project a new conversation or draft starts its conversation in,
-     * "" for none (workspace mode). */
-    composerProject?: string;
-    onSelectComposerProject?: (project: string) => void;
     isAssistant?: boolean;
     onSelectConversation?: (conversation: Conversation) => void;
     onArchiveConversation?: (conversationId: string) => Promise<void>;
@@ -2167,10 +2121,6 @@ const currentActivity = computed(() => {
   if (agentWorking.value) return "turn";
   return props.conversationId ? activity.activity(props.conversationId) : null;
 });
-// Page tabs are workspace mode's.
-const pages = workspaceMode
-  ? usePageTabs(toRef(props, "conversationId"), messages, conversationWorking)
-  : null;
 const resumingInterrupted = ref(false);
 const cancelling = ref(false);
 const contextWindowSize = ref(0);
@@ -2752,11 +2702,9 @@ const storedProfile = ref(localStorage.getItem(PROFILE_KEY) || "");
 // survive a reload.
 const APPLIED_PROFILE_KEY = "shelley.profileApplied";
 const appliedProfile = ref(localStorage.getItem(APPLIED_PROFILE_KEY) || "");
-const composerProject = computed(() => props.composerProject ?? "");
-// A project's composer takes on its project's profile.
 const composerProfile = computed(
   () =>
-    profiles.value.find((p) => p.name === (composerProject.value || storedProfile.value)) ??
+    profiles.value.find((p) => p.name === storedProfile.value) ??
     profiles.value.find((p) => p.default),
 );
 function applyComposerProfile(p: Profile) {
@@ -3137,7 +3085,7 @@ const contextNudgesOn = computed(
 const displayTitle = computed(() => {
   if (props.isAssistant) return "Assistant";
   const slug = props.currentConversation?.slug;
-  return slug ? conversationTitle(slug) : "Shelley";
+  return slug || "Shelley";
 });
 // A click on the title renames the conversation, but not the Assistant's,
 // titled "Assistant" here, or a draft's.
@@ -3241,24 +3189,13 @@ async function confirmRename() {
   }
 }
 
-// Workspace mode's title row also holds a task's page tabs and where it runs.
-const showPlace = computed(
-  () =>
-    workspaceMode &&
-    !!props.conversationId &&
-    !props.isAssistant &&
-    !props.currentConversation?.is_draft,
-);
 const hasCwd = computed(() => !!(props.currentConversation?.cwd || selectedCwd.value));
-// Workspace mode's Assistant works on no repository: no diffs or git graph.
-const gitActions = computed(() => hasCwd.value && !(workspaceMode && props.isAssistant));
-// Workspace mode's Assistant is pinned at /; it can't be archived.
+const gitActions = computed(() => hasCwd.value);
 const canArchive = computed(
   () =>
     !!props.conversationId &&
     !!props.onArchiveConversation &&
-    !props.currentConversation?.archived &&
-    !(workspaceMode && props.isAssistant),
+    !props.currentConversation?.archived,
 );
 const proxyURL = computed(() => `https://${hostname}/`);
 // On exe.dev hosts the welcome message advertises the proxy features; off
@@ -4857,20 +4794,6 @@ async function startFirstMessage(prompt: string, skills: string[], keepFoundSecr
   if (!canSendWithModel(selectedModel.value, readyModelIds.value, providerIds.value)) {
     throw new Error(noModelErrorMessage());
   }
-  // A project's conversation takes the project's directory and settings,
-  // except the model and reasoning level picked here.
-  const project = composerProject.value;
-  if (project) {
-    await props.onFirstMessage(
-      prompt,
-      selectedModel.value,
-      undefined,
-      { profile: project, thinking_level: composerSettings.value.thinking_level },
-      skills,
-      keepFoundSecrets,
-    );
-    return;
-  }
   if (selectedCwd.value) {
     const validation = await api.validateCwd(selectedCwd.value);
     if (!validation.valid) {
@@ -5463,18 +5386,9 @@ async function sendMessage(
       undoSubmit = props.onComposerSubmit?.(request.message, selectedCwd.value || null);
     let effectiveId = props.conversationId || draftConvId;
     if (!effectiveId && inflightCreate) effectiveId = await inflightCreate;
-    // A project's conversation starts on the server's project path, not
-    // from a draft; the draft saved before the project was picked goes.
-    if (
-      (!effectiveId || (fromComposer && isDraft && composerProject.value)) &&
-      props.onFirstMessage
-    ) {
+    if (!effectiveId && props.onFirstMessage) {
       const start = fromComposer ? sendFirstMessage : startFirstMessage;
       await start(message.trim(), skills, keepFoundSecrets);
-      if (effectiveId) {
-        clearCachedDraft(effectiveId);
-        void api.deleteConversation(effectiveId).catch(console.error);
-      }
     } else if (effectiveId) {
       const id = effectiveId;
       const accepted = fromComposer
@@ -5738,10 +5652,6 @@ function handleMenuShortcut(e: KeyboardEvent) {
 }
 
 function onNewConversationClick(e: MouseEvent) {
-  if (props.onNewProjectConversation) {
-    props.onNewProjectConversation();
-    return;
-  }
   if (handleModifiedNavClick(e, "/new")) return;
   props.onNewConversation();
 }
@@ -5888,8 +5798,7 @@ async function saveDraft(value: string) {
     await chainPut(id, value);
     return;
   }
-  // A project's conversation starts with its first message (sendFirstMessage).
-  if (!value.trim() || composerProject.value) return;
+  if (!value.trim()) return;
   await ensureDraftConversation(value);
 }
 
@@ -6017,14 +5926,6 @@ function handleDraftCleared() {
   }
 }
 
-// The Assistant's onboarding card tops its transcript until dismissed.
-const showOnboarding = computed(
-  () =>
-    workspaceMode &&
-    props.isAssistant &&
-    conversationOptions.value.kind !== "search" &&
-    workspace.data.value?.onboarding_dismissed === false,
-);
 const messageInputInjectedText = computed(
   () => composerInjectedText.value || diffCommentText.value || undefined,
 );
@@ -6362,9 +6263,6 @@ const statusContentProps = computed(() => {
     resumingInterrupted: resumingInterrupted.value,
     cancelling: cancelling.value,
     selectedCwd: selectedCwd.value,
-    projects: workspaceMode ? (workspace.data.value?.projects ?? []) : [],
-    project: composerProject.value,
-    onSelectProject: (name: string) => props.onSelectComposerProject?.(name),
     contextWindowSize: contextWindowSize.value,
     maxContextTokens: maxContextTokens.value,
     usageIncomplete: hasOlder.value,
@@ -6695,18 +6593,17 @@ const onMobileChange = (e: MediaQueryListEvent) => {
 };
 mobileMq.addEventListener("change", onMobileChange);
 
-// Favicon working indicator; workspace mode's (App.vue) covers every task.
-if (!workspaceMode)
-  watch(
-    currentActivity,
-    (busy) => {
-      // The completion notification is best-effort: a sleeping/backgrounded tab
-      // can miss it. The conversation's authoritative working state is also
-      // restored by the stream/list-patch path, so derive both transitions here.
-      setFaviconStatus(busy ? "working" : "ready");
-    },
-    { immediate: true },
-  );
+// Favicon working indicator.
+watch(
+  currentActivity,
+  (busy) => {
+    // The completion notification is best-effort: a sleeping/backgrounded tab
+    // can miss it. The conversation's authoritative working state is also
+    // restored by the stream/list-patch path, so derive both transitions here.
+    setFaviconStatus(busy ? "working" : "ready");
+  },
+  { immediate: true },
+);
 
 // ---- conversation switch: hydrate + subscribe ----
 let unsubStore: (() => void) | null = null;

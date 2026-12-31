@@ -15,7 +15,7 @@ export interface ComposerRow {
   /** Server conversation id, once the draft or first message created one. */
   id: string | null;
   cwd: string | null;
-  /** The project its conversation starts in (workspace mode), "" for none. */
+  /** The project its conversation starts in the drawer lists it under, "" for none. */
   project: string;
   startedAt: string;
   /** The submitted message, which previews the row until the agent replies. */

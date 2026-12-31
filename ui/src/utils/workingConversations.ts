@@ -86,28 +86,3 @@ export function foldedProjectMark(
   }
   return found;
 }
-
-// Workspace mode's favicon dot: any conversation working as the nav shows it
-// (the Assistant and subagents included), or any project action running.
-// Judged, a subagent's work is its parent's to wait on or not, if the list
-// has its parent.
-export function anyTaskRunning(
-  conversations: ConversationWithState[],
-  runs: { status: string }[],
-  judged: boolean,
-): boolean {
-  return (
-    (judged ? anyJudgedBusy(conversations) : conversations.some(ownWork)) ||
-    runs.some((run) => run.status === "running")
-  );
-}
-
-function anyJudgedBusy(conversations: ConversationWithState[]): boolean {
-  const working = workingConversationIds(conversations);
-  const listed = new Set(conversations.map((c) => c.conversation_id));
-  return conversations.some(
-    (c) =>
-      !(c.parent_conversation_id && listed.has(c.parent_conversation_id)) &&
-      conversationActivity(c, working, true) !== null,
-  );
-}

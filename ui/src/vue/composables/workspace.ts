@@ -7,7 +7,6 @@ import {
 } from "../../services/workspace";
 import { absorbUnreachable, serverReachable } from "../../services/serverReachability";
 import { errorMessage } from "../../utils/errorMessage";
-import { workspaceMode } from "../../utils/workspaceMode";
 import { useI18n, type TranslationKeys } from "./i18n";
 
 type Translate = (key: keyof TranslationKeys) => string;
@@ -24,7 +23,7 @@ export function createWorkspaceState(t: Translate, onRunFinished: (run: ActionRu
     () => new Map(data.value?.conversations.map((c) => [c.conversation_id, c.project])),
   );
   const error = ref<string | null>(null);
-  /** The project shown in the main pane in place of the chat, and its tab. */
+  /** The project shown in the main pane in place of the chat. */
   const projectView = shallowRef<ProjectView | null>(null);
   /** Whether the drawer shows the row naming a new project. */
   const namingProject = ref(false);
@@ -156,9 +155,9 @@ export function createWorkspaceState(t: Translate, onRunFinished: (run: ActionRu
     dispose: () => {
       stopped = true;
     },
-    /** Shows project in the main pane, on tab. */
-    openProject: (project: Project, tab: ProjectTab = "page") => {
-      projectView.value = { id: project.id, tab };
+    /** Shows project in the main pane. */
+    openProject: (project: Project) => {
+      projectView.value = { id: project.id };
     },
     projectById: (id: number) => data.value?.projects.find((project) => project.id === id),
     /** Why the project named current (or "" for a new one) can't be named
@@ -181,10 +180,6 @@ export function createWorkspaceState(t: Translate, onRunFinished: (run: ActionRu
       newConversationRequest.value = { project };
     },
     isAssistant,
-    /** Whether id is workspace mode's Assistant, pinned at / and above the
-     * drawer's lists. It can't be archived or deleted; elsewhere the
-     * Assistant goes like any conversation. */
-    isPinnedAssistant: (id: string | null | undefined) => workspaceMode && isAssistant(id),
     vmFor,
     archiveNote,
     archiveConfirmation,
@@ -201,30 +196,19 @@ export function createWorkspaceState(t: Translate, onRunFinished: (run: ActionRu
   };
 }
 
-/** A project's view's tabs: its web page (with none, its settings show
- * instead) and its settings. */
-export type ProjectTab = "page" | "settings";
-
-/** The web page a project's view opens on, or "": pages are framed through
- * workspace mode's /api/page-frame, so stock Shelley shows none. */
-export function projectPage(project: Project): string {
-  return workspaceMode ? project.page_url : "";
-}
-
 export interface ProjectView {
   id: number;
-  tab: ProjectTab;
 }
 
-/** Where a project's view lives: /project/ID, /project/ID/settings. */
+/** Where a project's view lives: /project/ID/settings. */
 export function projectViewPath(view: ProjectView): string {
-  return `/project/${view.id}${view.tab === "settings" ? "/settings" : ""}`;
+  return `/project/${view.id}/settings`;
 }
 
 /** The project view at path, or null. */
 export function projectViewFromPath(path: string): ProjectView | null {
-  const match = /^\/project\/(\d+)(\/settings)?\/?$/.exec(path);
-  return match ? { id: Number(match[1]), tab: match[2] ? "settings" : "page" } : null;
+  const match = /^\/project\/(\d+)\/settings\/?$/.exec(path);
+  return match ? { id: Number(match[1]) } : null;
 }
 
 export interface ProjectDeletionPlan {

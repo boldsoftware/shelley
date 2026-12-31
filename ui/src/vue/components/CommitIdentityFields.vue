@@ -1,6 +1,5 @@
-<!-- A commit identity's name and email, offering the names and emails of
-     the user's GitHub accounts (logins) and exe.dev account; with prefill,
-     empty fields take the first of them once they load. -->
+<!-- A commit identity's name and email, offering the exe.dev account's
+     email; with prefill, empty fields take it once it loads. -->
 <template>
   <div class="project-action-fields">
     <div>
@@ -61,8 +60,6 @@ import type { TranslationKeys } from "../../i18n/types";
 
 const props = defineProps<{
   modelValue: CommitIdentity;
-  /** GitHub logins whose public profiles are suggested. */
-  logins: string[];
   prefill?: boolean;
   required?: boolean;
   placeholder?: CommitIdentity;
@@ -75,8 +72,6 @@ const SOURCE_LABELS: Record<
   CommitIdentitySuggestions["emails"][number]["source"],
   keyof TranslationKeys
 > = {
-  github: "commitEmailGithub",
-  github_noreply: "commitEmailGithubNoreply",
   exe_dev: "commitEmailExeDev",
 };
 // Suggestions are offers: failing to load them leaves the fields to type in.
@@ -88,16 +83,10 @@ function update(field: keyof CommitIdentity, event: Event) {
     [field]: (event.target as HTMLInputElement).value,
   });
 }
-watch(
-  () => props.logins.join(","),
-  async () => {
-    const logins = props.logins;
-    const result = await workspaceApi.commitIdentitySuggestions(logins).catch(() => null);
-    if (logins !== props.logins) return; // superseded
-    suggestions.value = result;
-  },
-  { immediate: true },
-);
+void workspaceApi
+  .commitIdentitySuggestions()
+  .then((result) => (suggestions.value = result))
+  .catch(() => {});
 watch(
   () => [props.prefill, suggestions.value] as const,
   ([prefill, loaded]) => {

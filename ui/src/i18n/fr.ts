@@ -173,10 +173,6 @@ export const fr: TranslationKeys = {
   unfoldProject: "Déplier {project}",
   projectTabs: "Onglets du projet",
   projectSettingsTab: "Paramètres",
-  projectPageUrl: "Page du projet",
-  projectPageHint:
-    "La page web sur laquelle s'ouvre la vue de ce projet, p. ex. le site sur lequel on travaille. Laissez-la vide s'il n'y en a pas : la vue s'ouvre sur ces paramètres.",
-  projectPageUse: "Utiliser {url}",
   projectSaved: "Enregistré.",
   discardChanges: "Annuler les modifications",
   projectPosition: "Position dans la barre latérale",
@@ -607,7 +603,6 @@ export const fr: TranslationKeys = {
   // Status Bar
   modelLabel: "Modèle :",
   dirLabel: "Rép. :",
-  projectLabel: "Projet :",
 
   // Sidebar buttons
   editUserAgentsMd: "Modifier AGENTS.md utilisateur",
@@ -651,90 +646,7 @@ export const fr: TranslationKeys = {
   vmPlaceDeleted: "VM",
   vmPlaceShared: "Travaille sur la VM partagée",
   vmPlaceOwn: "Travaille sur sa propre VM",
-  vmSummary: "VM {vm} · {status}",
-  vmSummaryShared: "VM partagée {vm} · {status}",
-  placeThisHost: "Cet hôte, {hostname}",
-  placeWorksOnHost: "Travaille sur cet hôte, {hostname}",
   opensInNewTab: "(s’ouvre dans un nouvel onglet)",
-  // Page tabs
-  pageTabsLabel: "Discussion et pages",
-  pageTabChat: "Discussion",
-  pageTabsAll: "Tous les onglets",
-  pageTabOpenTitleInNewTab: "Ouvrir {title} dans un nouvel onglet",
-  pageTabOpenInNewTab: "Ouvrir dans un nouvel onglet",
-  pageTabCloseTitle: "Fermer {title}",
-  pageTabClose: "Fermer l'onglet",
-  pageTabClickToReload: "Cliquez pour recharger.",
-  pageTabOpensInNewTab: "Elle s'ouvre dans un nouvel onglet.",
-  pageTabChecking: "Vérification de {url}…",
-  pageTabCheckFailed: "Impossible de vérifier si {url} peut être affichée ici",
-  pageTabLoginHint:
-    "On vous demande de vous connecter ? Connectez-vous une fois dans un onglet à part, puis cliquez sur son onglet ici pour la recharger.",
-  pageFrameBlockedShelley: "C'est Shelley lui-même.",
-  pageFrameBlockedCsp:
-    "La Content-Security-Policy de la page interdit de l'afficher ici dans un cadre.",
-  pageFrameBlockedXFrameOptions:
-    "L'en-tête X-Frame-Options de la page interdit de l'afficher ici dans un cadre.",
-  pageFrameBlockedLogin:
-    "Cette page demande votre connexion exe.dev, et les navigateurs n'envoient pas son cookie à une page encadrée sur un autre site.",
-  // exe.dev account in Edit project, GitHub onboarding (workspace mode)
-  projectGithubHeading: "Dépôts GitHub",
-  projectGithubRefresh: "Actualiser",
-  projectGithubNotConnected: "GitHub n'est pas encore connecté à votre compte exe.dev.",
-  projectGithubConnect: "Connecter GitHub",
-  projectGithubConnectHint:
-    "exe.dev vous fait vous connecter à GitHub et installer son app sur votre compte ou vos organisations. Revenez sur cet onglet une fois terminé ; il s'actualise.",
-  projectGithubSearchPlaceholder: "Rechercher parmi {count} dépôts",
-  projectGithubSearch: "Rechercher des dépôts",
-  projectGithubOwner: "Propriétaire",
-  projectGithubAllOwners: "Tous les propriétaires",
-  projectGithubPrivate: "Privé",
-  projectGithubNoMatch: "Aucun dépôt ne correspond.",
-  projectGithubShowMore: "Afficher plus ({count} restants)",
-  projectGithubAccounts: "GitHub : {accounts}",
-  projectGithubConnectAnother: "Connecter un autre compte ou une organisation",
-  projectGithubRestricted:
-    "Lister tous vos dépôts GitHub nécessite une intégration exe.dev avec un accès complet à votre compte, mais via {integration} : {error}. Voici les dépôts rattachés à cet hôte.",
-  projectGithubStatusChosen: "Intégration {name}",
-  projectGithubStatusOffVMs: "Intégration {name}, absente des VM du projet",
-  projectGithubStatusCreates: "Pas encore d'intégration : l'ajout en crée une",
-  projectGithubStatusReaches: "L'intégration {name} atteint les VM du projet",
-  projectGithubStatusAttaches: "Intégration {name} : l'ajout la rattache aux VM du projet",
-  projectExeIntegrations: "Intégrations",
-  projectExeManage: "Gérer sur exe.dev",
-  projectExeRestricted:
-    "L'intégration exe.dev {integration} ne peut pas lister les intégrations de votre compte : {error}. Rattachez plutôt les intégrations aux VM de ce projet sur exe.dev.",
-  projectExeExplain:
-    "Ajouter une intégration la rattache à l'étiquette exe.dev {tag} et donne l'étiquette à {where}. Les changements s'appliquent immédiatement.",
-  projectExeExplainNoTag:
-    "Ajouter une intégration la rattache à une étiquette exe.dev propre à ce projet et donne l'étiquette à {where}. Les changements s'appliquent immédiatement.",
-  projectExeWhereHost: "cet hôte, {vm}",
-  projectExeWhereShared: "la VM partagée {vm}",
-  projectExeWhereBase: "la VM de base {vm} et les VM des tâches copiées à partir d'elle",
-  projectExeWhereNewBase: "la VM de base une fois créée ; les VM des tâches copient ses étiquettes",
-  projectExeVMNotFound: "VM {vm} introuvable sur votre compte exe.dev.",
-  projectExeUntaggedOne:
-    "{vms} n'a pas encore l'étiquette, donc les intégrations ajoutées ne l'atteignent pas.",
-  projectExeUntaggedMany:
-    "{vms} n'ont pas encore l'étiquette, donc les intégrations ajoutées ne les atteignent pas.",
-  projectExeTagNow: "Étiqueter maintenant",
-  projectExeSearchPlaceholder: "Rechercher parmi {count} intégrations",
-  projectExeSearch: "Rechercher des intégrations",
-  projectExeNone: "Votre compte exe.dev n'a pas encore d'autres intégrations.",
-  projectExeTeam: "équipe",
-  projectExeAdd: "Ajouter",
-  projectExeRemove: "Retirer",
-  projectExeStatusAdded: "Ajoutée aux VM du projet",
-  projectExeStatusAddedTagged: "Ajoutée ; atteint les VM étiquetées",
-  projectExeStatusReaches: "Atteint déjà les VM du projet ({where})",
-  projectExeStatusAttachedElsewhere: "rattachée ailleurs",
-  projectExeStatusAttached: "Rattachée à {where}",
-  projectExeStatusNotAttached: "Non rattachée",
-  githubStartBack: "Retour",
-  githubStartCreatesVM:
-    "Démarrer crée une VM avec ces dépôts installés ; chaque tâche travaille ensuite sur sa propre copie.",
-  githubStartCreatesProject: "Démarrer crée un projet pour ces dépôts.",
-  githubStartWorking: "Commencer à travailler",
   commitIdentityHeading: "Identité des commits",
   commitIdentityName: "Nom",
   commitIdentityEmail: "E-mail",
@@ -745,23 +657,7 @@ export const fr: TranslationKeys = {
     "La modifier change l'identité par défaut de tous les projets sans la leur.",
   commitIdentityNone:
     "Aucune identité : la configuration git de la machine décide, p. ex. le nom provisoire d'une VM.",
-  commitIdentityStartHint:
-    "Les tâches du projet font leurs commits sous cette identité. S'il n'y a pas encore d'identité par défaut, elle le devient.",
-  commitEmailGithub: "E-mail public GitHub",
-  commitEmailGithubNoreply: "Adresse no-reply GitHub",
   commitEmailExeDev: "Compte exe.dev",
-  githubStartNoIntegration: "exe.dev n'a ajouté aucune intégration pour {repository}.",
-  onboardingHeading: "Que voulez-vous accomplir ?",
-  onboardingGithub: "Travailler sur un projet GitHub",
-  onboardingGithubHint: "Connectez GitHub, choisissez des dépôts, lancez-vous",
-  onboardingWebApp: "Créer une app web",
-  onboardingWebAppVMs: "Chaque app sur sa propre VM exe.dev",
-  onboardingWebAppPorts: "Chaque app sur son propre port de cette VM",
-  onboardingPhone: "Discuter avec exe depuis votre téléphone",
-  onboardingPhoneConnected: "Écrivez au {number}",
-  onboardingPhoneConnect: "Écrivez au {number}, puis connectez cette VM",
-  onboardingAskBelow: "Ou posez-moi simplement une question ci-dessous.",
-  onboardingDismiss: "Masquer",
   // Sign in with ChatGPT
   chatgptPlanIntro:
     "Utilisez les modèles inclus dans votre forfait ChatGPT. Votre connexion reste sur cette machine et Shelley envoie les requêtes directement à OpenAI.",

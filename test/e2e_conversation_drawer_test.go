@@ -509,37 +509,6 @@ func TestE2EDrawerChaptersCollapseOnStructuredClear(t *testing.T) {
 	})
 }
 
-// drawerNoOverlap says whether the archived row's action buttons all end
-// left of its chapters toggle.
-const drawerNoOverlap = `(() => { const row = document.querySelector('[data-conversation-id="archived-chapter-controls"]'); const toggle = row.querySelector('.drawer-chapters-toggle').getBoundingClientRect(); const actions = row.querySelector('.drawer-actions-top'); const boxes = [actions, ...[...actions.querySelectorAll('button')].filter(b => b.checkVisibility({visibilityProperty: true}))].map(e => e.getBoundingClientRect()); return boxes.every(b => b.x + b.width <= toggle.x + 0.5); })()`
-
-func TestE2EDrawerChapterControlsLeaveRoom(t *testing.T) {
-	drawerTest(t, useful(0), `Chapter controls leave room for workspace restore and delete confirmation. The server has the workspace feature on. `+drawerStubbed+`The list is "active"; the archived list is "archived-chapter-controls" ("the row"), which the chapter index gives the chapter "Archived topic". "The actions" are the row's ".drawer-actions-top". "No overlap" means eval `+drawerNoOverlap+` returns true (the actions and each of their rendered buttons end left of the row's chapters toggle). `+drawerSteps+drawerDirect+`1. Navigate to /new. 2. Click the button "Search tasks...". 3. Click data-testid "archived-toggle". 4. Hover the row. 5. The actions' button "Restore" is visible. 6. No overlap. 7. Click the actions' button "Delete". 8. The actions' ".drawer-delete-confirm" is visible. 9. No overlap. 10. Click the row's button "Show chapters". 11. The row's ".conversation-themes-list a" is exactly one link, with text exactly "Archived topic".`, func(s *shelley) {
-		s.flag("workspace", true)
-		s.stubDrawerList(drawerConversation("active", false))
-		archived := drawerConversation("archived-chapter-controls", false).with("archived", true)
-		s.route("GET /api/conversations/archived", drawerAnswer([]drawerConv{archived}))
-		s.drawerThemes(map[string]any{"archived-chapter-controls": drawerChapter("Archived topic", "archived-message")})
-	})
-}
-
-// drawerDeleteSettled waits for the archived row's Delete button to finish
-// its hover fade, then says whether the pointer still rests on it: it is
-// hovered and is (or holds) the element at its center.
-const drawerDeleteSettled = `new Promise((resolve) => { const del = document.querySelector('[data-conversation-id="archived-delete"] .drawer-actions-top button[aria-label="Delete"]'); const check = () => { if (del.getAnimations().length) return requestAnimationFrame(check); const r = del.getBoundingClientRect(); resolve(del.matches(':hover') && del.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))); }; check(); })`
-
-// With motion allowed, Delete fades in to full opacity on hover, and the
-// row's time, faded out in the same place, must not take the pointer from
-// it then.
-func TestE2EDrawerWorkspaceDeleteKeepsThePointer(t *testing.T) {
-	drawerTest(t, useful(0), `A workspace row's Delete button keeps the pointer once its hover fade has finished, with motion allowed. The server has the workspace feature on. `+drawerStubbed+`The list is "active"; the archived list is "archived-delete" ("the row"). "The actions" are the row's ".drawer-actions-top". `+drawerSteps+drawerDirect+`1. Navigate to /new. 2. Click the button "Search tasks...". 3. Click data-testid "archived-toggle". 4. Hover the row. 5. Hover the actions' button "Delete". 6. Eval `+drawerDeleteSettled+` with expect "true". 7. Click the actions' button "Delete". 8. The actions' ".drawer-delete-confirm" is visible.`, func(s *shelley) {
-		s.media("prefers-reduced-motion", "no-preference")
-		s.flag("workspace", true)
-		s.stubDrawerList(drawerConversation("active", false))
-		s.route("GET /api/conversations/archived", drawerAnswer([]drawerConv{drawerConversation("archived-delete", false).with("archived", true)}))
-	})
-}
-
 func TestE2EDrawerChapterSearchArchiveView(t *testing.T) {
 	drawerTest(t, useful(0), `Chapter search respects the current archive view. `+drawerStubbed+`The list is "active-chapter-hit"; the archived list is "archived-chapter-hit"; searches find nothing. The chapter index gives both the chapter "Needle". Titles are checked with assert_texts on ".drawer .conversation-title". `+drawerQuery+drawerSteps+drawerDirect+`1. Navigate to /new. 2. Click the button "Search conversations...". 3. Set the query to "needle". 4. The titles should be exactly ["active-chapter-hit"]. 5. Click the button "View Archived". 6. The titles should be exactly ["archived-chapter-hit"]. 7. Click the button "Back to conversations". 8. The titles should be exactly ["active-chapter-hit"].`, func(s *shelley) {
 		l := s.stubDrawerList(drawerConversation("active-chapter-hit", false))
@@ -557,25 +526,6 @@ func TestE2EDrawerChapterSearchByDefault(t *testing.T) {
 	drawerTest(t, useful(0), `Chapter search is enabled by default. `+drawerStubbed+`The list is "chapter-only", and searches answer with it. The chapter index gives it the chapter "Needle"; call "themes" says how many times the page has requested the index. `+drawerQuery+drawerSteps+drawerDirect+`1. Navigate to /new. 2. Click the button "Search conversations...". 3. Set the query to "needle". 4. The trimmed texts of ".drawer .conversation-title" should be exactly ["chapter-only"]. 5. ".drawer .conversation-themes-list a" is exactly one link, with text exactly "Needle". 6. Call "themes" returns exactly "1".`, func(s *shelley) {
 		s.stubDrawerList(drawerConversation("chapter-only", false))
 		s.drawerThemes(map[string]any{"chapter-only": drawerChapter("Needle", "message")})
-	})
-}
-
-func TestE2EDrawerChapterSearchLateArchives(t *testing.T) {
-	drawerTest(t, useful(0), `Chapter search includes late-loading archived tasks in compact workspace mode. The server has the workspace feature on. `+drawerStubbed+`The list is "active-chapter-hit"; searches find nothing; the archived list is "archived-chapter-hit", but the server's answer to it is held back until call "release-archives". The chapter index gives both the chapter "Needle". `+drawerQuery+drawerSteps+drawerDirect+`1. Navigate to /new. 2. Click the button "Search tasks...". 3. Set the query to "needle". 4. [data-conversation-id="active-chapter-hit"] is visible. 5. There is no ".drawer .conversation-preview" (compact rows). 6. Click data-testid "archived-toggle". 7. The button "Ask Shelley" should be enabled. 8. Call "release-archives". 9. [data-conversation-id="archived-chapter-hit"] should become visible, and [data-conversation-id="active-chapter-hit"] is visible too.`, func(s *shelley) {
-		s.flag("workspace", true)
-		l := s.stubDrawerList(drawerConversation("active-chapter-hit", false))
-		l.search = drawerAnswer([]drawerConv{})
-		archived := drawerConversation("archived-chapter-hit", false).with("archived", true)
-		gate := s.gate("release-archives")
-		s.route("GET /api/conversations/archived", func(w http.ResponseWriter, r *http.Request) {
-			if gate.wait(r) {
-				writeJSON(w, []drawerConv{archived})
-			}
-		})
-		s.drawerThemes(map[string]any{
-			"active-chapter-hit":   drawerChapter("Needle", "active-message"),
-			"archived-chapter-hit": drawerChapter("Needle", "archived-message"),
-		})
 	})
 }
 
@@ -777,26 +727,6 @@ func TestE2EDrawerMultiUserSeedsQuery(t *testing.T) {
 			drawerConversation("draft", true),
 		)
 	})
-}
-
-func drawerWorkspaceSearchExit(t *testing.T, useful lazycue.Useful, exit string) {
-	how := `click the search toggle again`
-	if exit == "Escape" {
-		how = `focus the query editor (data-testid "conversation-query-editor"; eval its focus()) and press Escape`
-	}
-	drawerTest(t, useful, fmt.Sprintf(`Closing workspace search with %s resets the Archived filter. The server has the workspace feature on. `, exit)+drawerStubbed+`The list is "active"; the archived list is "archived". "The search toggle" is the button "Search tasks...". `+drawerSteps+drawerDirect+`1. Navigate to /new. 2. Click the search toggle. 3. Click data-testid "archived-toggle". 4. [data-conversation-id="archived"] should be visible. 5. Close search: `+how+`. 6. There should be no data-testid "conversation-query-editor"; the search toggle does not have the class "search-toggle-active"; there is no [data-conversation-id="archived"]; [data-conversation-id="active"] is visible. 7. Click the search toggle. 8. Data-testid "archived-toggle" has aria-pressed "false".`, func(s *shelley) {
-		s.flag("workspace", true)
-		s.stubDrawerList(drawerConversation("active", false))
-		s.route("GET /api/conversations/archived", drawerAnswer([]drawerConv{drawerConversation("archived", false).with("archived", true)}))
-	})
-}
-
-func TestE2EDrawerWorkspaceSearchToggleResetsArchived(t *testing.T) {
-	drawerWorkspaceSearchExit(t, useful(0), "toggle")
-}
-
-func TestE2EDrawerWorkspaceSearchEscapeResetsArchived(t *testing.T) {
-	drawerWorkspaceSearchExit(t, useful(0), "Escape")
 }
 
 func drawerSearchExit(t *testing.T, useful lazycue.Useful, exit string) {

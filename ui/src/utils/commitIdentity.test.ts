@@ -13,8 +13,8 @@ test("prefills only empty fields, from the first suggestions", () => {
   const suggestions = {
     names: ["Ada Lovelace", "Ada"],
     emails: [
-      { email: "ada@example.com", source: "github" as const },
-      { email: "1+ada@users.noreply.github.com", source: "github_noreply" as const },
+      { email: "ada@example.com", source: "exe_dev" as const },
+      { email: "ada@example.org", source: "exe_dev" as const },
     ],
     errors: [],
   };

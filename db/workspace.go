@@ -70,20 +70,10 @@ type Workspace struct {
 	// BaseVMs are the base VMs Shelley created for projects, which deleting
 	// the project deletes.
 	BaseVMs []ProjectBaseVM `json:"base_vms"`
-	// OnboardingDismissed is whether the user dismissed the Assistant's
-	// onboarding card.
-	OnboardingDismissed bool `json:"onboarding_dismissed"`
 	// CommitIdentity is the default commit identity, the zero value for
 	// none.
 	CommitIdentity CommitIdentity `json:"commit_identity"`
 }
-
-// The server adds the rules of customizing Shelley to its project's prompt.
-const shelleyProjectInstructions = `Customize, maintain, and improve Shelley, this coding agent.`
-
-// SelfProject names the project that customizes Shelley, which workspace
-// mode creates.
-const SelfProject = "Self"
 
 // AssistantSlug is the slug of an Assistant Shelley makes.
 const AssistantSlug = "assistant"
@@ -91,9 +81,8 @@ const AssistantSlug = "assistant"
 // EnsureAssistant returns the Assistant's id. Without one, the most recent
 // texted chat's conversation becomes it (see promoteTextedConversation),
 // or, with create, a new one is made with model and opts; otherwise the id
-// is "". The Assistant is committed with, if shelleyCwd is set, Shelley's
-// own project there, unless a profile has its name.
-func (db *DB) EnsureAssistant(ctx context.Context, model string, opts ConversationOptions, create bool, shelleyCwd string) (string, error) {
+// is "".
+func (db *DB) EnsureAssistant(ctx context.Context, model string, opts ConversationOptions, create bool) (string, error) {
 	var assistantID string
 	err := db.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
 		q := generated.New(tx.Conn())
@@ -107,17 +96,6 @@ func (db *DB) EnsureAssistant(ctx context.Context, model string, opts Conversati
 		}
 		if assistantID == "" && !create {
 			return nil
-		}
-		if shelleyCwd != "" {
-			taken, err := found(q.GetProfile(ctx, SelfProject))
-			if err != nil {
-				return err
-			}
-			if !taken {
-				if err := createProject(ctx, q, Project{Name: SelfProject, Instructions: shelleyProjectInstructions, Cwd: shelleyCwd, Actions: []ProjectAction{}}, ""); err != nil {
-					return err
-				}
-			}
 		}
 		if assistantID != "" {
 			return nil
@@ -290,21 +268,6 @@ func rowsChanged(n int64, err error) error {
 		return sql.ErrNoRows
 	}
 	return err
-}
-
-// WorkspaceFlag names the feature flag that turns on workspace mode: a
-// pinned Assistant that routes work into projects. 060-workspace-views.sql
-// and db/query/workspace.sql name it too.
-const WorkspaceFlag = "workspace"
-
-// WorkspaceMode reports whether workspace mode is on.
-func (db *DB) WorkspaceMode(ctx context.Context) (bool, error) {
-	var on bool
-	err := db.pool.Rx(ctx, func(ctx context.Context, rx *Rx) (err error) {
-		on, err = generated.New(rx.Conn()).WorkspaceMode(ctx)
-		return err
-	})
-	return on, err
 }
 
 // GetWorkspaceConversation returns sql.ErrNoRows for conversations that are neither

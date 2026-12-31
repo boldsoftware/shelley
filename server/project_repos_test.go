@@ -90,15 +90,6 @@ func TestProjectGithubReposAndSetup(t *testing.T) {
 			t.Fatalf("setup prompt lacks %q:\n%s", s, system)
 		}
 	}
-	setWorkspaceFlag(t, e.srv, "true")
-	assistantID := currentAssistant(t, e.srv)
-	prompt, err := e.srv.workspaceInstructions(t.Context(), assistantID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(prompt, `"instructions":"Ship the Acme storefront.","repos":["acme/api","acme/web"]`) {
-		t.Fatalf("catalog lacks the project's instructions and repos:\n%s", prompt)
-	}
 }
 
 func TestProjectReposPrompt(t *testing.T) {

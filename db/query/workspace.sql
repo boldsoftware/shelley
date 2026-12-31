@@ -1,6 +1,3 @@
--- name: WorkspaceMode :one
-SELECT CAST(EXISTS (SELECT 1 FROM feature_flags WHERE name = 'workspace' AND trim(value) = 'true') AS BOOLEAN);
-
 -- name: GetAssistantID :one
 SELECT assistant_id FROM workspace_assistant;
 

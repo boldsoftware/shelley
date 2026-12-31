@@ -1,5 +1,4 @@
-<!-- The tabs in the title bar of a project's or a VM's view: its web page,
-     its settings and, for a VM, its terminal. -->
+<!-- The tabs in the title bar of a project's view. -->
 <template>
   <nav class="view-tabs" :aria-label="label">
     <button
@@ -7,8 +6,7 @@
       :key="tab.key"
       type="button"
       class="view-tab"
-      :class="{ active: tab.key === active, yields: tab.yields }"
-      :title="tab.tooltip"
+      :class="{ active: tab.key === active }"
       :aria-current="tab.key === active ? 'page' : undefined"
       :data-testid="`view-tab-${tab.key}`"
       @click="emit('show', tab.key)"
@@ -25,9 +23,6 @@ export interface ViewTab<T extends string> {
   /** A PrimeIcons class, e.g. pi-globe. */
   icon: string;
   title: string;
-  tooltip?: string;
-  /** On a narrow screen, this tab's title (e.g. a page's host) gives way. */
-  yields?: boolean;
 }
 
 defineProps<{ tabs: ViewTab<K>[]; active: K; label: string }>();
@@ -59,10 +54,6 @@ const emit = defineEmits<{ show: [key: K] }>();
   font-size: var(--font-size-13);
   white-space: nowrap;
   cursor: pointer;
-}
-.view-tab.yields {
-  flex: 0 1 auto;
-  min-width: 2rem;
 }
 .view-tab.active {
   border-bottom-color: var(--primary, currentColor);

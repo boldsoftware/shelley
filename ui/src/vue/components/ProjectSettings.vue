@@ -14,18 +14,8 @@
           placeholder="# Conventions&#10;- Run `make test` before committing."
           :disabled="saving"
         />
-        <ProjectRepoPicker v-if="!account" v-model="draft.repos" :disabled="saving" />
+        <ProjectRepoPicker v-model="draft.repos" :disabled="saving" />
         <ProjectVMFields v-model:vm="draft.vm" heading :disabled="saving" />
-        <template v-if="account">
-          <ProjectGithubRepos
-            v-model="draft.repos"
-            :placement="placement"
-            :account="account"
-            :disabled="saving"
-            @logins="logins = $event"
-          />
-          <ProjectIntegrations :account="account" :placement="placement" :disabled="saving" />
-        </template>
         <div class="project-section-heading">
           <h3>{{ t("commitIdentityHeading") }}</h3>
         </div>
@@ -42,14 +32,12 @@
         <CommitIdentityFields
           v-if="usesDefault"
           v-model="defaultDraft"
-          :logins="logins"
           :prefill="reposAdded && !hasCommitIdentity(defaultDraft)"
           :disabled="saving"
         />
         <CommitIdentityFields
           v-else
           v-model="draft.commit_identity"
-          :logins="logins"
           :placeholder="defaultIdentity"
           required
           :disabled="saving"
@@ -81,29 +69,6 @@
           {{ draft.vm ? t("projectCwdHintVm") : t("projectCwdHintHost") }}
         </p>
         <p class="project-muted">{{ t("projectProfileHint") }}</p>
-        <template v-if="workspaceMode">
-          <label for="project-page-url">{{ t("projectPageUrl") }}</label>
-          <input
-            id="project-page-url"
-            v-model="draft.page_url"
-            type="url"
-            :placeholder="suggestedPage || 'https://example.com/'"
-            autocomplete="off"
-            :disabled="saving"
-          />
-          <p class="project-muted">
-            {{ t("projectPageHint") }}
-            <button
-              v-if="suggestedPage && !draft.page_url"
-              type="button"
-              class="text-button"
-              :disabled="saving"
-              @click="draft.page_url = suggestedPage"
-            >
-              {{ t("projectPageUse").replace("{url}", suggestedPage) }}
-            </button>
-          </p>
-        </template>
         <div class="project-section-heading">
           <h3>{{ t("actions") }}</h3>
           <Button
@@ -240,23 +205,14 @@
 import { computed, ref, watch } from "vue";
 import Button from "primevue/button";
 import ProjectRepoPicker from "./ProjectRepoPicker.vue";
-import ProjectGithubRepos from "./ProjectGithubRepos.vue";
 import ProjectVMFields from "./ProjectVMFields.vue";
-import ProjectIntegrations from "./ProjectIntegrations.vue";
 import CommitIdentityFields from "./CommitIdentityFields.vue";
-import {
-  workspaceApi,
-  type CommitIdentity,
-  type Project,
-  type ProjectPlacement,
-} from "../../services/workspace";
-import { useExeAccount } from "../composables/exeAccount";
+import { workspaceApi, type CommitIdentity, type Project } from "../../services/workspace";
 import { useWorkspace } from "../composables/workspace";
 import { useI18n } from "../composables/i18n";
 import { errorMessage } from "../../utils/errorMessage";
 import { navigateToConversationSlug } from "../composables/subagentLive";
 import { projectCwd, VM_HOME } from "../../utils/projectSetup";
-import { workspaceMode } from "../../utils/workspaceMode";
 import {
   NO_COMMIT_IDENTITY,
   hasCommitIdentity,
@@ -289,7 +245,6 @@ function settings(project: Project) {
 const defaultIdentity = computed(() => workspace.data.value?.commit_identity ?? NO_COMMIT_IDENTITY);
 const defaultDraft = ref<CommitIdentity>({ ...defaultIdentity.value });
 const usesDefault = ref(true);
-const logins = ref<string[]>([]);
 // An edit that hasn't touched the default follows its changes.
 watch(
   () => ({ ...defaultIdentity.value }),
@@ -321,29 +276,6 @@ load(props.project);
 function discard() {
   load(props.project);
 }
-// Where the draft's tasks run, for the exe.dev account's repositories and
-// integrations (workspace mode's), which follow it.
-const placement = computed<ProjectPlacement>(() => {
-  const vm = draft.value.vm;
-  return {
-    integration: vm?.integration ?? "",
-    // An SSH host (a shared_vm with no integration) is no exe.dev VM: like
-    // own VMs not created yet, the account's integrations reach none.
-    mode: !vm ? "host" : vm.shared_vm && vm.integration ? "shared" : "own",
-    base: vm?.base ?? "",
-    shared_vm: vm?.shared_vm ?? "",
-  };
-});
-const account = workspaceMode
-  ? useExeAccount(
-      computed(() => props.project.name),
-      placement,
-    )
-  : null;
-// A shared VM's site is the obvious page; it is only ever saved explicitly.
-const suggestedPage = computed(() =>
-  draft.value.vm?.shared_vm ? `https://${draft.value.vm.shared_vm}.exe.xyz/` : "",
-);
 // A working directory follows the repositories until edited.
 watch(
   () => [draft.value.repos, props.project.name, !!draft.value.vm] as const,

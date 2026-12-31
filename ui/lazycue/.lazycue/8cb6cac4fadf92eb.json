@@ -1,0 +1,38 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "A message texted to the Assistant is marked \"via text\". The conversation /c/{{SLUG}} is the Assistant. Call \"text\" texts the message \"texted to the Assistant 4f1c\" to Shelley through a debug channel, as a phone would. 1. Navigate to /c/{{SLUG}}. 2. The element with data-testid \"message-input\" should be visible. 3. Call \"text\"; it returns \"texted\". 4. In the element with data-testid \"message\" whose text contains \"texted to the Assistant 4f1c\" (within, has_text), the element with data-testid \"message-via-text\" should read exactly \"via text\".",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/c/{{SLUG}}"
+    },
+    {
+      "action": "wait_visible",
+      "selector": "[data-testid='message-input']"
+    },
+    {
+      "action": "call",
+      "value": "text",
+      "expect": "texted"
+    },
+    {
+      "action": "assert_text",
+      "within": {
+        "selector": "[data-testid='message']",
+        "has_text": "texted to the Assistant 4f1c"
+      },
+      "selector": "[data-testid='message-via-text']",
+      "text": "via text"
+    }
+  ],
+  "metadata": {
+    "created_at": "2026-12-30T00:46:18.919128253Z",
+    "hostname": "rm-workspace",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 15213,
+    "output_tokens": 395,
+    "estimated_cost_usd": 0.0373035,
+    "mode": "generated"
+  }
+}

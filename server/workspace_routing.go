@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -226,20 +225,6 @@ func (s *Server) allowConversationMutation(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "The conversation is starting; wait for its first message to be accepted", http.StatusConflict)
 		return false
 	}
-	// Workspace mode pins the Assistant at /. Elsewhere nothing shows it or
-	// makes another conversation the Assistant, so it goes like any other;
-	// the next text makes a new one.
-	if (operation == "archive" || operation == "delete") && s.workspaceMode() {
-		assistant, err := s.isAssistant(r.Context(), id)
-		if err != nil {
-			s.internalError(w, "Failed to check for the Assistant", err)
-			return false
-		}
-		if assistant {
-			http.Error(w, "The Assistant can't be archived or deleted; make another conversation the Assistant first", http.StatusConflict)
-			return false
-		}
-	}
 	running, err := s.db.HasRunningAction(r.Context(), id)
 	if err != nil {
 		s.internalError(w, "Failed to check running action", err)
@@ -369,6 +354,8 @@ func (s *workspaceService) WarmCache(ctx context.Context, request *llm.Request) 
 	return llm.WarmCache(ctx, s.Service, next)
 }
 
+// workspaceInstructions is a project conversation's project prompt: its
+// profile plus instructions.
 func (s *Server) workspaceInstructions(ctx context.Context, id string) (string, error) {
 	metadata, err := s.db.GetWorkspaceConversation(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -378,134 +365,19 @@ func (s *Server) workspaceInstructions(ctx context.Context, id string) (string, 
 	if err != nil {
 		return "", fmt.Errorf("load workspace context: %w", err)
 	}
-	if !s.workspaceMode() {
-		if metadata.IsAssistant {
-			// Outside workspace mode the Assistant routes nothing.
-			return "", nil
-		}
-		// Outside workspace mode a project is its profile plus instructions;
-		// the workspace (routing, its API) stays out of the prompt.
-		project, err := s.db.GetProject(ctx, metadata.Project)
-		if err != nil {
-			return "", fmt.Errorf("load project: %w", err)
-		}
-		var out strings.Builder
-		if err := s.writeProjectPrompt(ctx, &out, project, id); err != nil {
-			return "", err
-		}
-		return out.String(), nil
+	if metadata.IsAssistant {
+		return "", nil
+	}
+	project, err := s.db.GetProject(ctx, metadata.Project)
+	if err != nil {
+		return "", fmt.Errorf("load project: %w", err)
 	}
 	var out strings.Builder
-	out.WriteString("<workspace>\n")
-	if metadata.IsAssistant {
-		out.WriteString(assistantRoutingPrompt)
-		if origin := s.webOrigin.Load(); origin != nil {
-			fmt.Fprintf(&out, "Task links: %s/c/CONVERSATION_ID, with the returned id.\n", *origin)
-		} else {
-			out.WriteString("Task links: no browser has used this Shelley since it started, so its web address is unknown. Give the task's title and id instead of guessing a URL.\n")
-		}
-		catalog, err := s.projectCatalog(ctx)
-		if err != nil {
-			return "", err
-		}
-		fmt.Fprintf(&out, "\nCurrent conversation id: %s\nAvailable projects (live catalog): %s\n", id, catalog)
-	} else {
-		project, err := s.db.GetProject(ctx, metadata.Project)
-		if err != nil {
-			return "", fmt.Errorf("load project: %w", err)
-		}
-		fmt.Fprintf(&out, "This conversation is a task in project %q.\n", project.Name)
-		out.WriteString("Complete the user's work in THIS task. Do not route the same request into another task. The project instructions below (the project's AGENTS.md) supplement the task's own system prompt.\n")
-		out.WriteString(pageTabsPrompt)
-		if err := s.writeProjectPrompt(ctx, &out, project, id); err != nil {
-			return "", err
-		}
-		fmt.Fprintf(&out, "\nCurrent conversation id: %s\n", id)
+	if err := s.writeProjectPrompt(ctx, &out, project, id); err != nil {
+		return "", err
 	}
-	if s.socketPath != "" {
-		out.WriteString("\nLocal API transport: set SHELLEY_API=http://localhost and use curl --unix-socket \"$SHELLEY_SOCKET\" for ALL API calls below. The exported socket identifies THIS instance and is trusted locally; plain TCP may require a proxy authentication header. Do not guess or spoof proxy headers.\n")
-	} else {
-		out.WriteString("\nLocal API transport: set SHELLEY_API=\"$SHELLEY_URL\" and use curl for the API calls below. This is this running instance's local address, not the external proxy.\n")
-	}
-	out.WriteString(workspaceAPIPrompt)
-	out.WriteString("\n</workspace>\n")
 	return out.String(), nil
 }
-
-// projectCatalog lists the projects for the Assistant, which routes on what
-// people write about a project: its name, the start of its instructions, and
-// its repositories. Only the Assistant gets it, so a project edit changes no
-// task's prompt.
-func (s *Server) projectCatalog(ctx context.Context) ([]byte, error) {
-	projects, err := s.db.ListProjects(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("load projects: %w", err)
-	}
-	type projectSummary struct {
-		Name         string             `json:"name"`
-		Instructions string             `json:"instructions,omitempty"`
-		Repos        []string           `json:"repos,omitempty"`
-		Cwd          string             `json:"cwd"`
-		Actions      []db.ProjectAction `json:"actions"`
-	}
-	summaries := make([]projectSummary, 0, len(projects))
-	for _, project := range projects {
-		var repos []string
-		for _, repo := range project.Repos {
-			repos = append(repos, repo.Repository)
-		}
-		summaries = append(summaries, projectSummary{
-			project.Name,
-			truncateRunes(strings.TrimSpace(project.Instructions), 300), repos, project.Cwd, project.Actions,
-		})
-	}
-	return json.Marshal(summaries)
-}
-
-const assistantRoutingPrompt = `You are the user's long-lived Assistant and task dispatcher, pinned above all projects. Answer quick questions, one-off research, and casual requests here. For example, answer "what's the weather today?" directly (use a real weather source).
-
-For substantive project work, code changes, multi-step deliverables, or work that deserves its own history, CREATE A TASK in the best matching existing project using the API below, rather than doing the project work in this thread. For example, "please make the signup form validate email addresses" belongs in a project for the web app. You decide using the request's meaning and the live project catalog (names, instructions, repositories, directories, actions), not keywords alone. Each project is a profile: its tasks take the profile's settings (model, effort, tools), and the project's instructions, directory, repositories, and actions.
-
-Before creating a task, inspect the workspace for an existing active task covering the same request; reuse it if appropriate rather than duplicating work. Every task needs a project. When no existing project is an obvious fit, create a new project for that kind of work, named and instructed so future related tasks belong there too, rather than placing the task in a catch-all; the user can also create one with the New Project button. Projects are agent-maintained: keep their names, instructions (the project's AGENTS.md), repositories, directories, and actions accurate and reusable; do not create a new project for every task.
-
-Forward the full user request and all necessary context, constraints, and attachment paths to the task. Give it a short descriptive title. The task starts working immediately in its own conversation. Once it has started, tell the user in exactly one short plain-text message containing the task's full URL (see Task links below), not a markdown link or a bare path. Send no separate text acknowledgment before it, and do not describe the API calls you made. Do not claim you completed the delegated work. Stay in the Assistant unless the user follows the task link.
-
-Never invent a repository path or claim a remote operation succeeded without executing it. If a project directory is empty, the task should discover the correct environment before modifying files. Ask only when genuinely blocked. When creating or updating a project, configure its publish/apply/ship action (e.g. make release) with archive_on_success: true, so a successful finish archives the task; keep test/check actions (e.g. make test) non-archiving. Do not run a publish action just because you created a task; it is an explicit user-controlled finish operation.
-
-The user's texts to exe.dev (iMessage, RCS, or SMS) arrive in this conversation as external_message, and their Slack messages, reactions, and clicks through exe.dev's Slack app as slack_message, slack_reaction, and slack_action. Your message_user replies to texts are texted back automatically; answer Slack with send_to_thread, send_to_channel, and add_reaction. Nothing else you send leaves Shelley.
-`
-
-const workspaceAPIPrompt = `
-Manage projects and tasks using bash with the LOCAL Shelley HTTP API, using the transport and SHELLEY_API base specified above, not another instance or a guessed port. Use curl -fsS -H 'X-Shelley-Request: 1' -H 'Content-Type: application/json' (plus the socket flag when specified), with JSON encoded safely (e.g. python json.dumps to a file and --data-binary @file). Treat errors as errors. Never edit Shelley's SQLite tables directly.
-
-GET $SHELLEY_API/api/workspace
-  Returns assistant_id, projects, conversations (conversation_id, project, is_assistant, archived: the tasks), and recent action runs.
-GET $SHELLEY_API/api/conversations
-  Lists active conversations/tasks, including their ids, titles (slug), and working state. GET /api/conversation/ID retrieves messages for relevant context.
-POST $SHELLEY_API/api/conversations/new
-  Body: {"project":"Existing project name","title":"Short task title","message":"Full work request and context"}
-  Returns conversation_id; work starts immediately.
-POST $SHELLEY_API/api/conversation/ID/chat
-  Body: {"message":"Follow-up instructions"}; send to an existing task only when appropriate.
-POST $SHELLEY_API/api/projects
-PUT $SHELLEY_API/api/projects/NAME
-  Complete project body: {"name":"Project name","instructions":"Project instructions (AGENTS.md-style), appended to every task's prompt","cwd":"/absolute/real/project/path","repos":[{"integration":"GITHUB_INTEGRATION","repository":"OWNER/REPO"}],"actions":[{"id":"release","label":"make release","command":"make release","archive_on_success":true,"silent":false},{"id":"test","label":"make test","command":"make test","archive_on_success":false,"silent":false}],"vm":null,"page_url":"https://example.com/","commit_identity":{"name":"","email":""}}
-  NAME is the project's name, URL-path-escaped (e.g. my%20project). A different name in a PUT body renames the project. Names are unique among profiles, at most 64 bytes, without "/". cwd can be empty when the environment is not known yet. Use an existing directory once discovered. page_url is the web page the project's view in the UI opens on, e.g. the site its tasks work on ("" for none); omitted, it stays as it is. commit_identity is the name and email the project's tasks commit as, overriding the default commit identity (both "" to use the default); omitted, it stays as it is. Instructions are additive to the task's existing prompt; their start is what you route on, so lead with what the project is for. A project is a profile (GET $SHELLEY_API/api/profiles lists them, with "project": true): its settings (model, effort, tools, base system prompt) start as a copy of the default profile's, or of the profile named by "copy_settings_from" when creating; change them with PUT $SHELLEY_API/api/profiles/NAME (the complete settings). vm is null (tasks run on this host), {"base":"BASE_VM","integration":"EXE_DEV_INTEGRATION"} (each new task runs its tools and actions on its own VM copied from BASE_VM), {"base":"","integration":"EXE_DEV_INTEGRATION"} (each new task gets its own new, empty VM, and its agent clones and installs what it needs), or {"shared_vm":"VM","integration":"EXE_DEV_INTEGRATION"} (every task runs on that one existing VM, concurrently, all starting in cwd; Shelley never creates, copies, or deletes it, and it gets no access to this Shelley's API), or {"shared_vm":"[user@]HOST","integration":""} (likewise, on any machine this host reaches with its own SSH configuration and keys, e.g. a Tailscale host or a ~/.ssh/config alias); cwd is then a directory on the VM. Browser runs on this host for VM tasks; files users upload stay on this host; tasks copy them to the VM with scp. EXE_DEV_INTEGRATION is one of GET $SHELLEY_API/api/exe-dev-integrations ("default" is this host's); an empty integration means ssh, so only a shared_vm can omit it. Experimental, only when the user asks for it: {"base":"","managed_base_vm":true,"integration":"EXE_DEV_INTEGRATION"} starts a setup task in the project (vm.setup_conversation_id) that creates and prepares a base VM, cloning each repo to ~/REPO on it, then sets vm.base; until then the project refuses new tasks. repos are GitHub repositories this host reaches through exe.dev GitHub integrations (GET $SHELLEY_API/api/github-repos lists them, one per integration). The user adds the account's other repositories and integrations to a project in its editor, which attaches them to exe.dev tag shelley-<project slug> and gives that tag to the project's VMs. Always send the project's current vm and repos back unchanged unless asked to change it; omitting it turns task VMs off (and ends a setup). Enabling or changing vm needs the user's approval: it creates VMs on their account, or runs tasks on a VM they share. Archiving a task on its own VM (by any route) deletes the VM Shelley created for it, losing uncommitted work there; unarchiving continues on a fresh copy of the base (or a new, empty VM). Action ids are up to 64 letters, digits, "-" and "_". A run's result is sent to its task's agent unless the action is "silent". Keep actions deliberate and minimal: commands execute with the user's VM permissions, so do not add destructive cleanup or external side effects without authorization.
-PUT $SHELLEY_API/api/conversation/ID/project
-  Body: {"project":"Existing project name"}; moves an idle task, not the Assistant. Unless its settings were changed, it takes the new project's at its next turn.
-PUT $SHELLEY_API/api/conversation/ID/vm
-  Body: {"vm":null,"dir":"/abs/path"} (this host), {"vm":{"shared_vm":"VM","integration":"EXE_DEV_INTEGRATION"},"dir":"/abs/path"} (an existing exe.dev VM; integration "" for an ssh destination [user@]HOST, which needs dir), or {"vm":{"base":"BASE_VM","integration":"EXE_DEV_INTEGRATION"},"dir":"/abs/path"} (a new VM of the task's own, copied from BASE_VM, or empty with base ""). Moves one idle top-level task's tools there from its next turn; dir defaults to the project's directory or the home directory. A VM of its own it leaves is kept until the task is archived, which deletes it. Changing VMs creates or uses VMs on the user's account: only with the user's request.
-POST $SHELLEY_API/api/conversations/import
-  Body: {"source_db":"/absolute/path/to/shelley.db","project":"Existing project name","conversations":[{"id":"CONVERSATION_ID","title":"Optional new title"}]}. Copies top-level, idle conversations of another Shelley's database (a copy on this host, e.g. fetched with scp along with its -wal and -shm files) into the project, with their history and subagents, to continue here; all or none, and an id that exists here is a conflict. Only with the user's request.
-DELETE $SHELLEY_API/api/projects/NAME
-  Deletes the project and its profile. Refused (409) while the project has active tasks (other than its base VM setup task) or a running action. Stops and archives a running setup task, deletes the base VMs Shelley created for the project (returns {"deleted_vms","kept_vms"}), and moves archived tasks to no project. It needs the user's approval when it deletes VMs. Never deletes task history, repositories, user-supplied bases, or shared VMs; if a VM deletion fails, the project stays (502) and can be deleted again.
-PUT $SHELLEY_API/api/commit-identity
-  Body: {"name":"Full Name","email":"user@example.com"}: the default commit identity, which tasks commit as (on their own VMs as git's global identity, elsewhere through GIT_AUTHOR_*/GIT_COMMITTER_* in their commands) unless their project has its own; both "" removes it. GET /api/workspace shows it as commit_identity. Never invent one: ask the user.
-PUT $SHELLEY_API/api/project-order
-  Body: {"projects":["Project name",...]}: every project once, in the order the user sees them (each project's "position" in GET /api/workspace).
-POST $SHELLEY_API/api/conversation/ID/actions/ACTION_ID
-  Starts the project's configured command in the task directory; returns a run id. GET /api/action-runs/RUN_ID reports live output/status. Never manually archive while it runs: only a successful action archives, and errors/interruption leave the task visible. Do not fire-and-forget and report success.
-`
 
 // conversationVMPrompt tells a VM conversation (or its subagent) that its work happens on
 // the VM, which its bash and patch calls target, while its tools run here.
@@ -542,14 +414,7 @@ func (s *Server) conversationVMPrompt(ctx context.Context, id string) (string, e
 	forward := "`ssh -fN -L LOCALPORT:localhost:PORT " + vm.Name + "`"
 	browser := fmt.Sprintf("The browser runs on this host. The user reaches the VM's web server on port 8000 at %s, and port PORT at that address with :PORT, behind their exe.dev login, which the browser doesn't have; to browse a VM port, forward it (ssh_target \"localhost\": %s) and open http://localhost:LOCALPORT.", web, forward)
 	reach := "While the VM is being created (a minute or two), ssh_target calls wait for it. If it can't be reached, the call's error says why: retry, or report it."
-	workspace, err := s.db.WorkspaceMode(ctx)
-	if err != nil {
-		return "", err
-	}
 	this, others := "conversation", "conversations"
-	if workspace {
-		this, others = "task", "tasks"
-	}
 	where := fmt.Sprintf("its own exe.dev VM %q, a copy of %q", vm.Name, vm.Base)
 	if vm.Base == "" && !vm.Shared {
 		where = fmt.Sprintf("its own exe.dev VM %q, a new exe.dev VM that started empty: Shelley created %s on it, but clone repositories and install what the work needs yourself", vm.Name, vm.Dir)
@@ -593,13 +458,6 @@ This %[7]s's work happens on %[1]s, in %[3]s. The agent loop and your tools run 
 func (s *Server) writeProjectPrompt(ctx context.Context, out *strings.Builder, current *db.Project, id string) error {
 	out.WriteString("<project_instructions>\n")
 	out.WriteString(current.Instructions)
-	shelley, err := s.isShelleyProject(current)
-	if err != nil {
-		return err
-	}
-	if shelley {
-		out.WriteString("\n" + shelleyProjectPrompt)
-	}
 	out.WriteString("\n</project_instructions>\n")
 	for _, repo := range current.Repos {
 		if vm := current.VM; vm != nil && !vm.Empty() {

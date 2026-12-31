@@ -6,7 +6,7 @@
      the DrawerCtx inject. Mirrors renderConversationItem in the React source. -->
 <template>
   <div
-    :class="`conversation-item ${isActive ? 'active' : ''}${isNew ? ' conversation-item-enter' : ''}${itemArchived && workspaceMode ? ' conversation-item-archived' : ''}${unread ? ' conversation-item-unread' : ''}${ctx.contextMenuId.value === conversation.conversation_id ? ' context-menu-target' : ''}`"
+    :class="`conversation-item ${isActive ? 'active' : ''}${isNew ? ' conversation-item-enter' : ''}${unread ? ' conversation-item-unread' : ''}${ctx.contextMenuId.value === conversation.conversation_id ? ' context-menu-target' : ''}`"
     :data-conversation-id="conversation.conversation_id"
     :role="ctx.selectionMode.value ? 'checkbox' : 'link'"
     tabindex="0"
@@ -61,10 +61,7 @@
             <em v-if="!conversation.slug">untitled</em>
             <template v-else>
               <template
-                v-for="(seg, i) in highlightSearchMatches(
-                  conversationTitle(conversation.slug),
-                  ctx.searchText.value,
-                )"
+                v-for="(seg, i) in highlightSearchMatches(conversation.slug, ctx.searchText.value)"
                 :key="i"
               >
                 <mark v-if="seg.mark" class="conversation-snippet-mark">{{ seg.text }}</mark>
@@ -138,35 +135,6 @@
               :label="ctx.t('actions')"
               testid="conversation-actions-menu"
             />
-            <!-- Workspace mode's rows have buttons, shown on hover, in place of a menu. -->
-            <template v-else-if="workspaceMode && !isDraft && !isPlaceholder">
-              <template v-if="itemArchived">
-                <Button
-                  class="btn-icon-sm drawer-actions-trigger"
-                  text
-                  severity="secondary"
-                  size="small"
-                  v-tooltip.top="ctx.t('restore')"
-                  :aria-label="ctx.t('restore')"
-                  @click.stop="ctx.handleUnarchive($event, conversation.conversation_id)"
-                >
-                  <i class="pi pi-replay" aria-hidden="true" />
-                </Button>
-                <DeleteButton :conversation-id="conversation.conversation_id" />
-              </template>
-              <Button
-                v-else
-                class="btn-icon-sm drawer-actions-trigger"
-                text
-                severity="secondary"
-                size="small"
-                v-tooltip.top="ctx.t('archive')"
-                :aria-label="ctx.t('archive')"
-                @click.stop="ctx.archive($event, conversation.conversation_id)"
-              >
-                <i class="pi pi-inbox" aria-hidden="true" />
-              </Button>
-            </template>
           </div>
         </div>
       </div>
@@ -447,11 +415,7 @@
       </div>
     </div>
 
-    <!-- Workspace mode's archived rows have these beside their time. -->
-    <div
-      v-if="itemArchived && !workspaceMode"
-      class="conversation-actions drawer-actions-row-offset"
-    >
+    <div v-if="itemArchived" class="conversation-actions drawer-actions-row-offset">
       <Button
         class="btn-icon-sm"
         text
@@ -548,7 +512,6 @@ import WorkspaceActionIcon from "./WorkspaceActionIcon.vue";
 import type { Conversation, ConversationWithState } from "../../types";
 import { isImeComposing } from "../../utils/imeComposing";
 import { highlightSearchMatches } from "../../utils/searchHighlight";
-import { conversationTitle } from "../../utils/conversationTitle";
 import {
   DrawerCtxKey,
   parseTags,
@@ -558,7 +521,6 @@ import {
 import { isTagSelected } from "../../utils/tagFilter";
 import { perfCount } from "../../utils/perf";
 import { COMPOSER_ROW_ID, ComposerPreviewKey } from "../../utils/composerRow";
-import { workspaceMode } from "../../utils/workspaceMode";
 import ActivityMark from "./ActivityMark.vue";
 import GearIcon from "./GearIcon.vue";
 import CompactTime from "./CompactTime.vue";
@@ -651,9 +613,7 @@ const isDraft = computed(() => !!props.conversation.is_draft);
 // Stands in for a conversation the server has yet to create: nothing to edit.
 const isPlaceholder = computed(() => props.conversation.conversation_id === COMPOSER_ROW_ID);
 const chapters = computed(() => ctx.chapterIndex.value[props.conversation.conversation_id] ?? []);
-const chapterSlot = computed(
-  () => !workspaceMode && ctx.searchOpen.value && !ctx.selectionMode.value,
-);
+const chapterSlot = computed(() => ctx.searchOpen.value && !ctx.selectionMode.value);
 const chaptersAvailable = computed(
   () =>
     !ctx.selectionMode.value &&
@@ -724,12 +684,10 @@ const subagentBadgeTooltip = computed(() => {
 const isExpanded = computed(() =>
   ctx.expandedSubagents.value.has(props.conversation.conversation_id),
 );
-// Workspace mode lists archived rows among active ones, so it dims them.
 const itemArchived = computed(() => props.conversation.archived);
 const hasActions = computed(
   () =>
     !ctx.selectionMode.value &&
-    !workspaceMode &&
     !isDraft.value &&
     !itemArchived.value &&
     !isPlaceholder.value &&

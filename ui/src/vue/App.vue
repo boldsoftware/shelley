@@ -55,9 +55,6 @@
         :viewed-conversation="viewedConversation"
         :show-active-trigger="showActiveTrigger"
         :message-sent-trigger="messageSentTrigger"
-        v-model:nav-tab="navTab"
-        :current-vm="currentVm"
-        @select-vm="selectVm"
         @open="drawerOpen = true"
         @close="drawerOpen = false"
         @toggle-collapse="toggleDrawerCollapsed"
@@ -72,29 +69,17 @@
       />
 
       <div class="main-content">
-        <VmView
-          v-if="currentVm"
-          :name="currentVm"
-          :tab="vmTab"
-          :is-drawer-collapsed="drawerCollapsed"
-          @show="showVmTab"
-          @renamed="vmRenamed"
-          @deleted="leaveVm"
-          @open="openVm"
-          @open-drawer="drawerOpen = true"
-          @toggle-drawer-collapse="toggleDrawerCollapsed"
-        />
         <ProjectView
-          v-else-if="workspace.projectView.value"
+          v-if="workspace.projectView.value"
           :key="workspace.projectView.value.id"
           :is-drawer-collapsed="drawerCollapsed"
           @open-drawer="drawerOpen = true"
           @toggle-drawer-collapse="toggleDrawerCollapsed"
         />
-        <!-- Hidden, not unmounted, behind a VM or a project, so the chat
+        <!-- Hidden, not unmounted, behind a project, so the chat
              keeps its scroll, draft and terminals. -->
         <ChatInterface
-          v-show="!currentVm && !workspace.projectView.value"
+          v-show="!workspace.projectView.value"
           ref="chatInterfaceRef"
           :conversation-id="currentConversationId"
           :stream-status="streamStatus"
@@ -106,11 +91,6 @@
           :on-troubleshoot-hook="troubleshootHook"
           :on-open-drawer="() => (drawerOpen = true)"
           :on-new-conversation="() => startNewConversation(shownProject())"
-          :on-new-project-conversation="
-            workspaceMode ? () => workspace.newProjectConversation(shownProject()) : undefined
-          "
-          :composer-project="composerProject"
-          :on-select-composer-project="selectComposerProject"
           :is-assistant="workspace.isAssistant(currentConversationId)"
           :on-select-conversation="selectConversation"
           :on-archive-conversation="archiveFromChat"
@@ -153,7 +133,6 @@
         :is-open="commandPaletteOpen"
         :conversations="topLevelConversations"
         :current-conversation="currentConversation || null"
-        :is-assistant="workspace.isAssistant(currentConversationId)"
         :has-cwd="commandPaletteHasCwd"
         :can-record-audio="chatInterfaceRef?.canRecordAudio ?? false"
         :can-record-screen="chatInterfaceRef?.canRecordScreen ?? false"
@@ -408,20 +387,8 @@
 import { computed, reactive, onMounted, onUnmounted, provide, ref, watch, shallowRef } from "vue";
 import ChatInterface from "./components/ChatInterface.vue";
 import ProjectView from "./components/ProjectView.vue";
-import VmView from "./components/VmView.vue";
-import {
-  devProdTabs,
-  savedNavTab,
-  saveNavTab,
-  vmFromPath,
-  vmPath,
-  vmTabFromPath,
-  type NavTab,
-  type VmTab,
-} from "../services/exeVms";
 import type { RecordingMode } from "./components/recordingDestination";
 import { isImeComposing } from "../utils/imeComposing";
-import { conversationTitle } from "../utils/conversationTitle";
 import { comboMatches, hasOpenDialog, MENU_COMBOS, terminalOwnsKey } from "../utils/menuShortcuts";
 import ConversationDrawer from "./components/ConversationDrawer.vue";
 import CommandPalette from "./components/CommandPalette.vue";
@@ -471,7 +438,6 @@ import {
 } from "../services/conversationListStream";
 import { connectGlobalStream, type StreamStatus } from "../services/globalStream";
 import { loadCachedDraft } from "../services/draftCache";
-import { workspaceMode } from "../utils/workspaceMode";
 import { errorMessage } from "../utils/errorMessage";
 import { handleNotificationEvent } from "../services/notifications";
 import { initialDrawerCollapsed, saveDrawerCollapsedPreference } from "../utils/drawerStartup";
@@ -498,15 +464,11 @@ import { useMobileDrawerSwipe } from "./composables/mobileDrawerSwipe";
 import WorkspaceDialogs from "./components/WorkspaceDialogs.vue";
 import {
   createWorkspace,
-  projectPage,
   projectViewFromPath,
   projectViewPath,
 } from "./composables/workspace";
 import type { ActionRunSummary } from "../services/workspace";
 import PerfHud from "./components/PerfHud.vue";
-import { setFaviconStatus } from "../services/favicon";
-import { useJudged } from "./composables/conversationActivity";
-import { anyTaskRunning } from "../utils/workingConversations";
 import { bookmarkletRecordRequests } from "./composables/bookmarklet";
 
 const perfHudEnabled = useFeatureFlag("performance-hud");
@@ -537,9 +499,8 @@ const initialSlugFromUrl = getSlugFromPath();
 // slot. On reopen we land on "/" and would otherwise auto-select the most
 // recent conversation, orphaning that text. Detect a pending non-empty cached
 // draft so startup can keep the user in the new-conversation view instead.
-// In workspace mode "/" is the Assistant's, not the most recent conversation.
 function hasPendingNewDraft(): boolean {
-  return !workspaceMode && !!loadCachedDraft(null)?.value.trim();
+  return !!loadCachedDraft(null)?.value.trim();
 }
 const initialIsNew = isNewPath() || (!getSlugFromPath() && hasPendingNewDraft());
 
@@ -549,12 +510,8 @@ const slugAliases = new Map<string, string>();
 
 function updateUrlWithSlug(conversation: Conversation | undefined) {
   const currentSlug = getSlugFromPath();
-  // In workspace mode the Assistant lives at "/".
-  const assistant = !!conversation && workspace.isPinnedAssistant(conversation.conversation_id);
   let newSlug: string | null = null;
-  if (assistant) {
-    newSlug = null;
-  } else if (conversation?.slug && !isGeneratedId(conversation.slug)) {
+  if (conversation?.slug && !isGeneratedId(conversation.slug)) {
     newSlug = conversation.slug;
   } else if (conversation) {
     // Drafts, and new conversations until their slug arrives.
@@ -568,26 +525,20 @@ function updateUrlWithSlug(conversation: Conversation | undefined) {
           ? window.location.search + window.location.hash
           : "";
       window.history.replaceState({}, "", `/c/${newSlug}${suffix}`);
-    }
-    // A link to the Assistant keeps its ?message_id= and #fragment.
-    else if (assistant)
-      window.history.replaceState({}, "", "/" + window.location.search + window.location.hash);
-    else window.history.replaceState({}, "", "/");
+    } else window.history.replaceState({}, "", "/");
   }
 }
 
-// The path conversation's page lives at: in workspace mode the Assistant's is "/".
+// The path conversation's page lives at.
 function conversationPath(conversation: Conversation) {
-  return workspace.isPinnedAssistant(conversation.conversation_id)
-    ? "/"
-    : `/c/${conversation.slug && !isGeneratedId(conversation.slug) ? conversation.slug : conversation.conversation_id}`;
+  return `/c/${conversation.slug && !isGeneratedId(conversation.slug) ? conversation.slug : conversation.conversation_id}`;
 }
 
 function updatePageTitle(conversation: Conversation | undefined) {
   const hostname = window.__SHELLEY_INIT__?.hostname;
   const parts: string[] = [];
   if (conversation?.slug && !isGeneratedId(conversation.slug))
-    parts.push(conversationTitle(conversation.slug));
+    parts.push(conversation.slug);
   if (hostname) parts.push(hostname);
   parts.push("Shelley Agent");
   document.title = parts.join(" - ");
@@ -611,41 +562,6 @@ const currentConversationId = ref<string | null>(null);
 provide(ConversationsListKey, conversations);
 provide(CurrentConversationIdKey, currentConversationId);
 const viewedConversation = ref<Conversation | null>(null);
-// A VM from the sidebar's prod tab, shown at /vm/<name> instead of the
-// conversation (which stays selected underneath).
-// The dev/prod tabs are workspace mode's, with the dev-prod-tabs flag.
-const currentVm = ref<string | null>(devProdTabs ? vmFromPath(window.location.pathname) : null);
-const vmTab = ref(vmTabFromPath(window.location.pathname));
-const navTab = ref<NavTab>(!devProdTabs ? "dev" : currentVm.value ? "prod" : savedNavTab());
-watch(navTab, saveNavTab);
-function selectVm(name: string) {
-  drawerOpen.value = false;
-  workspace.projectView.value = null;
-  if (currentVm.value === name) return;
-  currentVm.value = name;
-  vmTab.value = "settings";
-  window.history.pushState({}, "", vmPath(name, "settings"));
-}
-function showVmTab(tab: VmTab) {
-  if (!currentVm.value || vmTab.value === tab) return;
-  vmTab.value = tab;
-  window.history.pushState({}, "", vmPath(currentVm.value, tab));
-}
-// A renamed VM keeps its view under its new name.
-function vmRenamed(name: string) {
-  currentVm.value = name;
-  window.history.replaceState({}, "", vmPath(name, vmTab.value));
-}
-// A new VM, e.g. a copy, opens on the same tab.
-function openVm(name: string) {
-  currentVm.value = name;
-  window.history.pushState({}, "", vmPath(name, vmTab.value));
-}
-// A deleted VM leaves for the conversation behind it.
-function leaveVm() {
-  currentVm.value = null;
-  window.history.replaceState({}, "", behindPath());
-}
 // Loaded alongside the conversation list, and again on workspace_changed;
 // a failure shows in workspace.error.
 const workspace = createWorkspace((run: ActionRunSummary) => {
@@ -661,42 +577,24 @@ const workspace = createWorkspace((run: ActionRunSummary) => {
     });
 });
 const refreshWorkspace = () => void workspace.refresh().catch(() => {});
-const judged = useJudged();
-// Workspace mode's favicon shows a dot while any task runs.
-if (workspaceMode)
-  watch(
-    () => anyTaskRunning(conversations.value, workspace.data.value?.runs ?? [], judged.value),
-    (running) => setFaviconStatus(running ? "working" : "ready"),
-    { immediate: true },
-  );
 
 workspace.projectView.value = projectViewFromPath(window.location.pathname);
 const drawerOpen = ref(false);
 // A project's view takes the main pane at its own path: opening it closes
-// the mobile drawer and a VM's page; choosing a conversation, a new one or a
-// VM closes it.
+// the mobile drawer; choosing a conversation or a new one closes it.
 watch(workspace.projectView, (view) => {
   if (!view) return;
   drawerOpen.value = false;
-  currentVm.value = null;
   const path = projectViewPath(view);
   if (window.location.pathname !== path) window.history.pushState({}, "", path);
 });
-// A project that doesn't exist (any more) leaves for the conversation
-// behind; one without a page shows its settings, at their path.
+// A project that doesn't exist (any more) leaves for the conversation behind.
 watch([workspace.projectView, workspace.data], ([view, data]) => {
-  if (!view || !data) return;
-  const project = workspace.projectById(view.id);
-  if (!project) {
-    workspace.projectView.value = null;
-    window.history.replaceState({}, "", behindPath());
-  } else if (view.tab === "page" && !projectPage(project)) {
-    const settings = { id: view.id, tab: "settings" } as const;
-    window.history.replaceState({}, "", projectViewPath(settings));
-    workspace.projectView.value = settings;
-  }
+  if (!view || !data || workspace.projectById(view.id)) return;
+  workspace.projectView.value = null;
+  window.history.replaceState({}, "", behindPath());
 });
-// The path of the conversation behind a VM's page or a project's view.
+// The path of the conversation behind a project's view.
 function behindPath() {
   const behind = viewedConversation.value;
   return behind ? conversationPath(behind) : "/new";
@@ -876,7 +774,7 @@ const drawerConversations = computed(() => {
   return lingering.value ? withComposerRow(list, lingering.value, null) : list;
 });
 const drawerCurrentConversationId = computed(() =>
-  currentVm.value || workspace.projectView.value
+  workspace.projectView.value
     ? null
     : (currentConversationId.value ?? (composer.value ? COMPOSER_ROW_ID : null)),
 );
@@ -884,25 +782,9 @@ const drawerComposerProjects = computed(() => composerProjects([composer.value, 
 function newComposer(id: string | null, cwd: string | null, project: string): ComposerRow {
   return { id, cwd, project, startedAt: new Date().toISOString(), sent: null, listed: false };
 }
-// The project the composition on screen starts its conversation in, "" for
-// none: chosen with a project's +, or in the status bar (workspace mode).
-const composerProject = computed(() => {
-  const row = composer.value;
-  return workspaceMode && row?.sent === null && row.id === currentConversationId.value
-    ? row.project
-    : "";
-});
-function selectComposerProject(project: string) {
-  const id = currentConversationId.value;
-  const row =
-    composer.value?.id === id
-      ? composer.value
-      : newComposer(id, currentConversation.value?.cwd ?? null, "");
-  composer.value = { ...row, project };
-}
-// The project of what's on screen: the composition's, or the conversation's.
+// The project of the conversation on screen.
 function shownProject(): string {
-  return composerProject.value || (workspace.projectFor(currentConversationId.value)?.name ?? "");
+  return workspace.projectFor(currentConversationId.value)?.name ?? "";
 }
 // The new-conversation view is a draft from the moment it opens; opening
 // another conversation ends the composition.
@@ -1020,15 +902,13 @@ async function markUnread(id: string) {
     readMarks.marking.delete(id);
   }
 }
-// The shown conversation's "Mark as unread", while it is read. Workspace
-// mode's Assistant row shows no unread state, so it has none.
+// The shown conversation's "Mark as unread", while it is read.
 const markShownUnread = computed(() => {
   const c = currentConversation.value;
   return c &&
     drawerCurrentConversationId.value === c.conversation_id &&
     !c.is_draft &&
     !c.archived &&
-    !workspace.isPinnedAssistant(c.conversation_id) &&
     !readMarks.unreadTime(c)
     ? async () => {
         try {
@@ -1215,8 +1095,6 @@ async function loadConversations() {
     if (slugConv) {
       currentConversationId.value = slugConv.conversation_id;
       viewedConversation.value = slugConv;
-    } else if (!initialIsNew && workspaceMode) {
-      await selectAssistant();
     } else if (!initialIsNew && topLevel.length > 0) {
       currentConversationId.value = topLevel[0].conversation_id;
       viewedConversation.value = topLevel[0];
@@ -1236,33 +1114,14 @@ async function loadConversations() {
   }
 }
 
-// Retry from the workspace banner: in workspace mode a page that couldn't
-// open the Assistant for want of the workspace loads again.
+// Retry from the workspace banner.
 function retryWorkspace() {
-  if (workspaceMode && !currentConversationId.value && !initialIsNew) void loadConversations();
-  else refreshWorkspace();
-}
-
-// Shows the Assistant at "/" on load and on back/forward; it needs the
-// workspace, which loads next to the conversation list. It leaves a VM
-// from /vm/<name> on screen: the Assistant is selected beneath it.
-async function selectAssistant() {
-  if (!workspace.data.value) await workspace.refresh();
-  const id = workspace.data.value?.assistant_id;
-  if (!id) throw new Error("The workspace did not provide an Assistant");
-  const assistant =
-    conversations.value.find((conversation) => conversation.conversation_id === id) ??
-    (await api.getConversationBySlug(id));
-  if (!assistant) throw new Error("Assistant could not be loaded");
-  currentConversationId.value = assistant.conversation_id;
-  viewedConversation.value = assistant;
+  refreshWorkspace();
 }
 
 // ---- conversation actions ----
-// A new conversation starts in the project of what's on screen.
 function newConversation() {
-  if (workspaceMode) workspace.newProjectConversation(shownProject());
-  else void startNewConversation("");
+  void startNewConversation("");
 }
 watch(workspace.newConversationRequest, (request) => {
   if (request) void startNewConversation(request.project);
@@ -1293,7 +1152,6 @@ async function startNewConversation(project: string): Promise<boolean> {
   }
   currentConversationId.value = null;
   viewedConversation.value = null;
-  currentVm.value = null;
   workspace.projectView.value = null;
   // An unsent new conversation's row stays, now in project.
   const row = composer.value;
@@ -1311,7 +1169,6 @@ function startNewConversationWithCwd(cwd: string | null) {
   if (cwd) storeSelectedCwd(cwd);
   currentConversationId.value = null;
   viewedConversation.value = null;
-  currentVm.value = null;
   workspace.projectView.value = null;
   window.history.replaceState({}, "", "/new");
   drawerOpen.value = false;
@@ -1349,8 +1206,7 @@ function selectConversation(conversation: Conversation) {
     else reopenLingering();
     return;
   }
-  if (currentVm.value || workspace.projectView.value) {
-    currentVm.value = null;
+  if (workspace.projectView.value) {
     workspace.projectView.value = null;
     window.history.pushState({}, "", conversationPath(conversation));
   }
@@ -1371,12 +1227,7 @@ async function troubleshootHook(status: HookHealthStatus) {
 // composer is still disabled while loading, its autoFocus watch retries.
 function selectFromDrawer(conversation: Conversation) {
   const active = document.activeElement;
-  if (
-    active instanceof HTMLElement &&
-    active.closest(".conversation-item, .workspace-assistant-row")
-  ) {
-    active.blur();
-  }
+  if (active instanceof HTMLElement && active.closest(".conversation-item")) active.blur();
   selectConversation(conversation);
   focusMessageInputIfUnfocused();
 }
@@ -1440,7 +1291,6 @@ function handleConversationRenamed(conversation: Conversation) {
 }
 
 async function archiveFromChat(conversationId: string) {
-  if (workspace.isPinnedAssistant(conversationId)) throw new Error("Assistant cannot be archived");
   await workspace.confirmArchive(conversationId, async () => {
     await api.archiveConversation(conversationId);
     handleConversationRemoved(conversationId);
@@ -1448,7 +1298,6 @@ async function archiveFromChat(conversationId: string) {
 }
 
 async function archiveFromPalette(conversationId: string) {
-  if (workspace.isPinnedAssistant(conversationId)) return;
   try {
     await workspace.confirmArchive(conversationId, async () => {
       await api.archiveConversation(conversationId);
@@ -1570,7 +1419,7 @@ function beginRecording(mode: RecordingMode) {
 }
 // Nor behind a VM or a project.
 watch(bookmarkletRecordRequests, () => {
-  if (!currentVm.value && !workspace.projectView.value) beginRecording("microphone");
+  if (!workspace.projectView.value) beginRecording("microphone");
 });
 
 // ---- global keyboard shortcuts (incl. Ctrl+M chord) ----
@@ -1669,25 +1518,15 @@ function handleKeyDown(e: KeyboardEvent) {
 
 // ---- popstate (back/forward + SubagentTool navigation) ----
 async function handlePopState() {
-  currentVm.value = devProdTabs ? vmFromPath(window.location.pathname) : null;
-  vmTab.value = vmTabFromPath(window.location.pathname);
   workspace.projectView.value = projectViewFromPath(window.location.pathname);
-  if (currentVm.value || workspace.projectView.value) return;
+  if (workspace.projectView.value) return;
   if (isNewPath()) {
     currentConversationId.value = null;
     viewedConversation.value = null;
     return;
   }
   const slug = getSlugFromPath();
-  if (!slug && !workspaceMode) return;
-  if (!slug) {
-    try {
-      await selectAssistant();
-    } catch (err) {
-      error.value = errorMessage(err);
-    }
-    return;
-  }
+  if (!slug) return;
   const existingConv = conversations.value.find(
     (c) => c.slug === slug || c.conversation_id === slug,
   );
@@ -1713,13 +1552,12 @@ watch(
     currentConversationId,
     viewedConversation,
     conversations,
-    currentVm,
     workspace.projectView,
     workspace.data,
   ],
   () => {
     const view = workspace.projectView.value;
-    const page = currentVm.value || (view && (workspace.projectById(view.id)?.name ?? "Project"));
+    const page = view && (workspace.projectById(view.id)?.name ?? "Project");
     if (page) {
       const hostname = window.__SHELLEY_INIT__?.hostname;
       document.title = [page, hostname, "Shelley Agent"].filter(Boolean).join(" - ");

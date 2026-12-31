@@ -1,4 +1,3 @@
-import { wording } from "./workspaceMode";
 export interface SlashCommand {
   command: `/${string}`;
   description: string;
@@ -23,7 +22,7 @@ export const SLASH_COMMANDS = {
   },
   FORK: {
     command: "/fork",
-    description: wording("forks this conversation", "forks this thread into a new task"),
+    description: "forks this conversation",
     takesArgs: false,
   },
   DIFF: {
@@ -38,30 +37,27 @@ export const SLASH_COMMANDS = {
   },
   COMPACT: {
     command: "/compact",
-    description: wording("compacts this conversation", "compacts this thread"),
+    description: "compacts this conversation",
     takesArgs: true,
   },
   CLEAR: {
     command: "/clear",
-    description: wording(
-      "clears context, keeping this conversation",
-      "clears context, keeping this thread",
-    ),
+    description: "clears context, keeping this conversation",
     takesArgs: false,
   },
   NEW: {
     command: "/new",
-    description: wording("starts a new conversation", "starts a new task"),
+    description: "starts a new conversation",
     takesArgs: true,
   },
   ARCHIVE: {
     command: "/archive",
-    description: wording("archives this conversation", "archives this task"),
+    description: "archives this conversation",
     takesArgs: false,
   },
   RENAME: {
     command: "/rename",
-    description: wording("renames this conversation", "renames this task"),
+    description: "renames this conversation",
     takesArgs: true,
   },
   TAG: {

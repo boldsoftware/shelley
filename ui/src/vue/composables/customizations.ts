@@ -3,9 +3,6 @@ import { customizationsApi, type Customization } from "../../services/customizat
 import { unreachableSince } from "../../services/serverReachability";
 import { errorMessage } from "../../utils/errorMessage";
 
-/** Where a build's buttons were clicked: its failure shows there. */
-export type CustomizationsPlace = "drawer" | "header";
-
 /** Stamps when each automatic restart is due, by this browser's clock. */
 function received(state: Customization): Customization {
   return state.auto_restart_in_ms === undefined
@@ -22,7 +19,6 @@ export function createCustomizationsState() {
   const requestError = ref<{
     message: string;
     conversationId: string;
-    place: CustomizationsPlace;
   } | null>(null);
   const pendingConversation = ref("");
   /** Whether entries may be out of date, so their buttons are off. */
@@ -32,11 +28,7 @@ export function createCustomizationsState() {
     entries.value = next.map(received);
   }
 
-  async function mutate(
-    state: Customization,
-    operation: "restart" | "cancelAutoRestart",
-    place: CustomizationsPlace,
-  ) {
+  async function mutate(state: Customization, operation: "restart" | "cancelAutoRestart") {
     if (pendingConversation.value) return;
     pendingConversation.value = state.conversation_id;
     requestError.value = null;
@@ -50,7 +42,6 @@ export function createCustomizationsState() {
       requestError.value = {
         message: errorMessage(err),
         conversationId: state.conversation_id,
-        place,
       };
     } finally {
       pendingConversation.value = "";
@@ -62,7 +53,7 @@ export function createCustomizationsState() {
 
 const shared = createCustomizationsState();
 
-/** The stream's build states, shared by the drawer and a task's header. */
+/** The stream's build states, shared across the page. */
 export function useCustomizations() {
   return shared;
 }

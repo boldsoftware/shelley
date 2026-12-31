@@ -646,16 +646,7 @@ func (s *Server) serveIndexWithInit(w http.ResponseWriter, r *http.Request, fs h
 	// via /api/user-agents-md when the editor modal opens so that reopening
 	// after a save shows current disk state, not stale page-load content.
 
-	devProdTabs, err := s.devProdTabs(r.Context())
-	if err != nil {
-		s.internalError(w, "Failed to read feature flags", err)
-		return
-	}
-
 	initData := map[string]interface{}{
-		// workspace mode: see FlagWorkspace.
-		"workspace":                  s.workspaceMode(),
-		"dev_prod_tabs":              devProdTabs,
 		"models":                     modelList,
 		"model_discovery_incomplete": discoveryIncomplete,
 		"default_model":              defaultModel,
@@ -708,7 +699,7 @@ func (s *Server) serveIndexWithInit(w http.ResponseWriter, r *http.Request, fs h
 	// Whether this VM has an exe.dev "notify" integration, so the UI can show
 	// the auto-configured push-notification toggle.
 	initData["exe_notify_available"] = s.exeNotifyAvailable()
-	initData["ui_build"] = s.uiBuild()
+	initData["ui_build"] = ui.BuildID()
 	if s.Banner != "" {
 		initData["banner"] = s.Banner
 	}
@@ -719,26 +710,12 @@ func (s *Server) serveIndexWithInit(w http.ResponseWriter, r *http.Request, fs h
 		return
 	}
 
-	// Workspace mode shows exe's pufferfish; stock Shelley, its emoji.
-	var favicon, touchIcon string
-	if s.workspaceMode() {
-		fish, err := readUIFile(fs, "/exe-fish.svg")
-		if err != nil {
-			s.internalError(w, "Failed to read favicon", err)
-			return
-		}
-		favicon = svgDataURL(string(fish))
-		touchIcon = "/exe-apple-touch-icon.png"
-	} else {
-		fe, err := s.currentFaviconEmoji(r.Context())
-		if err != nil {
-			s.internalError(w, "Failed to get favicon emoji", err)
-			return
-		}
-		favicon = faviconHref(fe.Emoji)
-		touchIcon = "/apple-touch-icon.png"
+	fe, err := s.currentFaviconEmoji(r.Context())
+	if err != nil {
+		s.internalError(w, "Failed to get favicon emoji", err)
+		return
 	}
-	icons := fmt.Sprintf(`<link rel="icon" type="image/svg+xml" href="%s"/><link rel="apple-touch-icon" href="%s"/>`, html.EscapeString(favicon), touchIcon)
+	icons := fmt.Sprintf(`<link rel="icon" type="image/svg+xml" href="%s"/><link rel="apple-touch-icon" href="/apple-touch-icon.png"/>`, html.EscapeString(faviconHref(fe.Emoji)))
 
 	// Inject the icons and script tag before </head>
 	initScript := fmt.Sprintf(`<script>window.__SHELLEY_INIT__=%s;</script>`, initJSON)
@@ -2739,7 +2716,7 @@ func (s *Server) runStream(w http.ResponseWriter, r *http.Request, conversationI
 		}
 	}
 
-	if includeConversationListPatches && !writeStreamData(StreamResponse{ModelsChanged: true, UIBuild: s.uiBuild(), Customizations: s.customizationList()}) {
+	if includeConversationListPatches && !writeStreamData(StreamResponse{ModelsChanged: true, UIBuild: ui.BuildID(), Customizations: s.customizationList()}) {
 		return
 	}
 

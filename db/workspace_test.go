@@ -32,11 +32,8 @@ func TestAssistantAtomicSingleton(t *testing.T) {
 	database, cleanup := NewTestDB(t)
 	defer cleanup()
 	ctx := t.Context()
-	if on, err := database.WorkspaceMode(ctx); err != nil || on {
-		t.Fatalf("a new database in workspace mode: %v %v", on, err)
-	}
 	// Without create, there is no Assistant until one is needed.
-	if id, err := database.EnsureAssistant(ctx, "predictable", ConversationOptions{}, false, ""); err != nil || id != "" {
+	if id, err := database.EnsureAssistant(ctx, "predictable", ConversationOptions{}, false); err != nil || id != "" {
 		t.Fatalf("assistant without create: %q %v", id, err)
 	}
 	cwd := t.TempDir()
@@ -84,7 +81,7 @@ func TestAssistantAtomicSingleton(t *testing.T) {
 	for range 16 {
 		wg.Go(func() {
 			<-start
-			id, err := database.EnsureAssistant(ctx, model, ConversationOptions{ThinkingLevel: "medium"}, true, cwd)
+			id, err := database.EnsureAssistant(ctx, model, ConversationOptions{ThinkingLevel: "medium"}, true)
 			results <- result{id, err}
 		})
 	}
@@ -106,7 +103,7 @@ func TestAssistantAtomicSingleton(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if workspace.AssistantID != assistantID || len(workspace.Projects) != 1 || len(workspace.Conversations) != 1 || workspace.Runs == nil {
+	if workspace.AssistantID != assistantID || len(workspace.Projects) != 0 || len(workspace.Conversations) != 1 || workspace.Runs == nil {
 		t.Fatalf("unexpected workspace: %+v", workspace)
 	}
 	// Existing conversations are in no project.
@@ -131,10 +128,8 @@ func TestAssistantAtomicSingleton(t *testing.T) {
 	if err != nil || !meta.IsAssistant || meta.Project != "" {
 		t.Fatalf("assistant metadata: %+v %v", meta, err)
 	}
-	// The Assistant does not depend on workspace mode, which only shows it
-	// differently.
 	if id, err := database.GetAssistantID(ctx); err != nil || id != assistantID {
-		t.Fatalf("assistant outside workspace mode: %q %v", id, err)
+		t.Fatalf("assistant: %q %v", id, err)
 	}
 	unchanged, err := database.GetConversationByID(ctx, active.ConversationID)
 	if err != nil {
@@ -144,25 +139,12 @@ func TestAssistantAtomicSingleton(t *testing.T) {
 		unchanged.ConversationOptions != active.ConversationOptions || unchanged.Archived {
 		t.Fatalf("workspace setup changed original conversation: %+v", unchanged)
 	}
-	shelley, err := database.GetProject(ctx, SelfProject)
-	if err != nil {
-		t.Fatal(err)
-	}
-	shelley.Instructions = "Keep agent edits"
-	shelley.Actions = []ProjectAction{{ID: "custom", Label: "Configured action", Command: "make custom"}}
-	if err := database.UpdateProject(ctx, SelfProject, *shelley); err != nil {
-		t.Fatal(err)
-	}
 	newConversation, err := database.CreateConversation(ctx, nil, true, nil, nil, ConversationOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id, err := database.EnsureAssistant(ctx, "different-model", ConversationOptions{}, true, "not-a-repository"); err != nil || id != assistantID {
+	if id, err := database.EnsureAssistant(ctx, "different-model", ConversationOptions{}, true); err != nil || id != assistantID {
 		t.Fatalf("second ensure: %q %v", id, err)
-	}
-	shelley, _ = database.GetProject(ctx, SelfProject)
-	if shelley.Instructions != "Keep agent edits" || !reflect.DeepEqual(shelley.Actions, []ProjectAction{{ID: "custom", Label: "Configured action", Command: "make custom"}}) {
-		t.Fatal("workspace ensure overwrote project edits")
 	}
 	if _, err := database.GetWorkspaceConversation(ctx, newConversation.ConversationID); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("new conversation in a project: %v", err)
@@ -205,7 +187,7 @@ func TestAssistantWithoutShelleyProject(t *testing.T) {
 	t.Parallel()
 	database, cleanup := NewTestDB(t)
 	defer cleanup()
-	if _, err := database.EnsureAssistant(t.Context(), "predictable", ConversationOptions{}, true, ""); err != nil {
+	if _, err := database.EnsureAssistant(t.Context(), "predictable", ConversationOptions{}, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := database.GetProject(t.Context(), "Shelley"); !errors.Is(err, sql.ErrNoRows) {
@@ -582,12 +564,11 @@ func TestWorkspaceAssistantSlugTaken(t *testing.T) {
 	database, cleanup := NewTestDB(t)
 	defer cleanup()
 	ctx := t.Context()
-	EnableWorkspaceMode(t, database)
 	slug := AssistantSlug
 	if _, err := database.CreateConversation(ctx, &slug, true, nil, nil, ConversationOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	id, err := database.EnsureAssistant(ctx, "", ConversationOptions{}, true, "")
+	id, err := database.EnsureAssistant(ctx, "", ConversationOptions{}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -644,8 +625,7 @@ func ptrValue(s *string) string {
 }
 
 // The most recent texted chat's conversation that is unarchived and in no
-// project becomes the Assistant, unbound from its chat, even outside
-// workspace mode.
+// project becomes the Assistant, unbound from its chat.
 func TestPromotesTextedConversation(t *testing.T) {
 	t.Parallel()
 	database, cleanup := NewTestDB(t)
@@ -665,7 +645,7 @@ func TestPromotesTextedConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	texted("in-project", "P")
-	id, err := database.EnsureAssistant(ctx, "predictable", ConversationOptions{}, false, "")
+	id, err := database.EnsureAssistant(ctx, "predictable", ConversationOptions{}, false)
 	if err != nil || id != want {
 		t.Fatalf("Assistant = %q, %v; want %q", id, err, want)
 	}

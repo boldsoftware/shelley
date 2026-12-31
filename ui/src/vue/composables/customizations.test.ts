@@ -27,11 +27,10 @@ test("a refused restart stays visible; the entry is kept", async (t) => {
   t.mock.method(customizationsApi, "restart", async () => {
     throw new Error("Wait for running commands");
   });
-  await state.mutate(installed(), "restart", "drawer");
+  await state.mutate(installed(), "restart");
   assert.deepEqual(state.requestError.value, {
     message: "Wait for running commands",
     conversationId: "task",
-    place: "drawer",
   });
   assert.equal(state.entries.value[0].status, "installed");
   assert.equal(state.pendingConversation.value, "");
@@ -49,8 +48,8 @@ test("a restart applies its answer; a second click meanwhile is ignored", async 
         finish = resolve;
       }),
   );
-  const first = state.mutate(installed(), "restart", "drawer");
-  await state.mutate(installed(), "restart", "drawer");
+  const first = state.mutate(installed(), "restart");
+  await state.mutate(installed(), "restart");
   assert.equal(restart.mock.callCount(), 1);
   finish({ ...installed(), status: "restarting" });
   await first;
@@ -62,7 +61,7 @@ test("cancelling an auto-restart applies the answer", async (t) => {
   const state = createCustomizationsState();
   state.apply([{ ...installed(), auto_restart: "pending", auto_restart_in_ms: 9000 }]);
   const cancel = t.mock.method(customizationsApi, "cancelAutoRestart", async () => installed());
-  await state.mutate(state.entries.value[0], "cancelAutoRestart", "header");
+  await state.mutate(state.entries.value[0], "cancelAutoRestart");
   assert.equal(cancel.mock.callCount(), 1);
   assert.equal(state.entries.value[0].auto_restart, undefined);
 });

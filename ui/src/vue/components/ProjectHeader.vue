@@ -1,21 +1,16 @@
-<!-- A task's project row under its title. Stock Shelley: its project
-     (picker and editor), the project's action buttons, and its VM. Workspace
-     mode, whose title row says where the task runs and whose drawer moves and
-     edits projects: only the action buttons and the state of a Shelley build
-     the task installs, and no row without them. -->
+<!-- A conversation's project row under its title: its project (picker and
+     editor), the project's action buttons, and its VM. -->
 <template>
   <section
     v-if="
-      (workspaceMode
-        ? actions.length || build
-        : project || (assignable && workspace.data.value?.projects.length)) &&
+      (project || (assignable && workspace.data.value?.projects.length)) &&
       !workspace.isAssistant(conversationId)
     "
     class="project-header"
     :aria-label="t('project')"
   >
     <div class="project-header-row">
-      <div v-if="!workspaceMode" class="project-picker">
+      <div class="project-picker">
         <i class="pi pi-folder" aria-hidden="true" />
         <label class="sr-only" for="current-conversation-project">{{
           t("conversationProject")
@@ -42,7 +37,7 @@
           class="project-icon-button"
           :aria-label="t('editConversationProject')"
           :title="t('editProjectInstructions')"
-          @click="workspace.openProject(project, 'settings')"
+          @click="workspace.openProject(project)"
         >
           <i class="pi pi-pencil" aria-hidden="true" />
         </button>
@@ -66,23 +61,9 @@
           @click="runAction(action.id)"
         />
       </div>
-      <CustomizationStatus
-        v-if="customizations && build"
-        :state="build"
-        :pending-conversation="customizations.pendingConversation.value"
-        :unavailable="customizations.unavailable.value"
-        @restart="customizations.mutate(build, 'restart', 'header')"
-        @cancel-auto-restart="customizations.mutate(build, 'cancelAutoRestart', 'header')"
-      />
     </div>
-    <p v-if="customizations && buildError" class="error-line" role="alert">
-      {{ buildError }}
-      <button type="button" class="text-button" @click="customizations.requestError.value = null">
-        {{ t("dismiss") }}
-      </button>
-    </p>
     <p
-      v-if="!workspaceMode && vm && status"
+      v-if="vm && status"
       class="project-vm project-muted"
       :class="`project-status-${status.tone}`"
       role="status"
@@ -102,7 +83,7 @@
       · {{ status.label }}
       <template v-if="archiveNote"> · {{ archiveNote }}</template>
     </p>
-    <p v-if="!workspaceMode && vm?.error" class="error-line" role="alert">{{ vm.error }}</p>
+    <p v-if="vm?.error" class="error-line" role="alert">{{ vm.error }}</p>
     <p v-if="requestError" class="error-line" role="alert">
       {{ requestError }}
       <button
@@ -127,10 +108,7 @@ import { workspaceApi, type ProjectAction } from "../../services/workspace";
 import { useWorkspace } from "../composables/workspace";
 import { useI18n } from "../composables/i18n";
 import { errorMessage } from "../../utils/errorMessage";
-import { workspaceMode } from "../../utils/workspaceMode";
 import { vmPlace, vmStatus } from "../../utils/vmStatus";
-import { useCustomizations } from "../composables/customizations";
-import CustomizationStatus from "./CustomizationStatus.vue";
 // assignable: a top-level user conversation, which may be in no project.
 const props = defineProps<{
   conversationId: string | null;
@@ -144,19 +122,6 @@ const project = computed(() => workspace.projectFor(props.conversationId));
 const actions = computed(() => project.value?.actions ?? []);
 const vm = computed(() => workspace.vmFor(props.conversationId));
 const status = computed(() => vm.value && vmStatus(vm.value, t));
-// Only workspace mode has Shelley builds.
-const customizations = workspaceMode ? useCustomizations() : null;
-// The Shelley build this task installs or installed.
-const build = computed(() =>
-  customizations?.entries.value.find((entry) => entry.conversation_id === props.conversationId),
-);
-// A failed click on this task's build buttons here; the drawer shows its own.
-const buildError = computed(() => {
-  const failure = customizations?.requestError.value;
-  return failure?.place === "header" && failure.conversationId === props.conversationId
-    ? failure.message
-    : "";
-});
 const archiveNote = computed(() => workspace.archiveNote(props.conversationId));
 const runs = computed(() =>
   (workspace.data.value?.runs ?? [])

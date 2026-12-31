@@ -11,14 +11,12 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 
 	"shelley.exe.dev/claudetool"
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
-	"shelley.exe.dev/ui"
 )
 
 // mu serializes starting an agent turn with project moves and action
@@ -45,26 +43,14 @@ type workspaceState struct {
 	mutating map[string]int
 	// deleting holds the projects being deleted (handleDeleteProject).
 	deleting map[string]bool
-
-	// mode is the workspace flag (see loadWorkspace).
-	mode atomic.Bool
 }
 
-// loadWorkspace reads the workspace flag. In workspace mode, which
-// opens the Assistant at /, it creates the Assistant if there is none yet
-// and seeds the Self project. Without it, the Assistant only exists
-// once a texted chat's conversation becomes it or a message comes in (see
-// ensureAssistant). It runs at startup and when the flag changes.
+// loadWorkspace makes the most recent texted chat's conversation the
+// Assistant if there is none yet. It runs at startup.
 func (s *Server) loadWorkspace(ctx context.Context) error {
 	// Initialization belongs to the server, not to the first HTTP client's
-	// lifetime. An aborted request must not poison the workspace forever.
-	ctx = context.WithoutCancel(ctx)
-	on, err := s.db.WorkspaceMode(ctx)
-	if err != nil {
-		return err
-	}
-	s.workspace.mode.Store(on)
-	_, err = s.ensureAssistant(ctx, on)
+	// lifetime.
+	_, err := s.ensureAssistant(context.WithoutCancel(ctx), false)
 	return err
 }
 
@@ -87,26 +73,11 @@ func (s *Server) ensureAssistant(ctx context.Context, create bool) (string, erro
 		settings.applyTo(&opts)
 		model = settings.Model
 	}
-	// In workspace mode, Shelley's own project comes with it.
-	var shelleyCwd string
-	if s.workspaceMode() {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		shelleyCwd = filepath.Join(home, ".config", "shelley", "shelley-customization")
-	}
-	id, err := s.db.EnsureAssistant(ctx, model, opts, create, shelleyCwd)
+	id, err := s.db.EnsureAssistant(ctx, model, opts, create)
 	if id != "" {
 		s.notifyWorkspaceChanged()
 	}
 	return id, err
-}
-
-// workspaceMode reports whether the workspace flag is on, as of the last
-// loadWorkspace.
-func (s *Server) workspaceMode() bool {
-	return s.workspace.mode.Load()
 }
 
 // assistantID returns the Assistant's id, or "" before there is one.
@@ -124,28 +95,6 @@ func (s *Server) isAssistant(ctx context.Context, conversationID string) (bool, 
 	return id != "" && id == conversationID, err
 }
 
-// workspaceFlagChanged loads the workspace for the new value of its flag,
-// and has open pages reload (see uiBuild), since the page reads the mode
-// only when it loads.
-func (s *Server) workspaceFlagChanged(ctx context.Context) error {
-	if err := s.loadWorkspace(ctx); err != nil {
-		return err
-	}
-	if s.streamPub != nil {
-		s.streamPub.Broadcast(StreamResponse{UIBuild: s.uiBuild()})
-	}
-	return nil
-}
-
-// uiBuild is the page's build: the UI's, and whether it is in workspace
-// mode, so toggling the mode makes open pages stale.
-func (s *Server) uiBuild() string {
-	if s.workspaceMode() {
-		return ui.BuildID() + "+workspace"
-	}
-	return ui.BuildID()
-}
-
 func (s *Server) registerWorkspaceRoutes(api *http.ServeMux) {
 	api.HandleFunc("GET /api/workspace", s.handleWorkspace)
 	api.HandleFunc("PUT /api/workspace/assistant", s.handlePinAssistant)
@@ -153,42 +102,17 @@ func (s *Server) registerWorkspaceRoutes(api *http.ServeMux) {
 	api.HandleFunc("GET /api/github-repos", s.handleGithubRepos)
 	api.HandleFunc("PUT /api/commit-identity", s.handleSetCommitIdentity)
 	api.HandleFunc("GET /api/commit-identity/suggestions", s.handleCommitIdentitySuggestions)
-	api.HandleFunc("GET /api/github-accounts", s.workspaceOnly(s.handleGithubAccounts))
-	api.HandleFunc("GET /api/onboarding", s.workspaceOnly(s.handleOnboarding))
-	api.HandleFunc("POST /api/onboarding/dismiss", s.workspaceOnly(s.handleDismissOnboarding))
-	api.HandleFunc("GET /api/exe-vms", s.handleExeVMs)
-	api.HandleFunc("GET /api/exe-vms/{name}/frame", s.handleExeVMFrame)
-	api.HandleFunc("GET /api/exe-vms/{name}/settings", s.handleExeVMSettings)
-	api.HandleFunc("POST /api/exe-vms/{name}/settings", s.handleExeVMChange)
-	api.HandleFunc("GET /api/exe-vms/{name}/terminal", s.handleExeVMTerminal)
-	api.HandleFunc("GET /api/exe-vms/{name}/terminal-sessions", s.handleExeVMTerminalSessions)
-	api.HandleFunc("DELETE /api/exe-vms/{name}/terminal-sessions/{session}", s.handleExeVMTerminalClose)
-	api.HandleFunc("GET /api/page-frame", s.handlePageFrame)
 	api.HandleFunc("POST /api/projects", s.handleCreateProject)
 	api.HandleFunc("PUT /api/projects/{name}", s.handleUpdateProject)
 	api.HandleFunc("DELETE /api/projects/{name}", s.handleDeleteProject)
 	api.HandleFunc("PUT /api/project-order", s.handleReorderProjects)
 	api.HandleFunc("POST /api/projects/{name}/base-vm", s.handleCreateProjectBaseVM)
-	api.HandleFunc("GET /api/projects/{name}/exe-account", s.workspaceOnly(s.handleExeAccount))
-	api.HandleFunc("POST /api/projects/{name}/exe-account", s.workspaceOnly(s.handleExeAccountChange))
 	api.HandleFunc("POST /api/conversations/import", s.handleImportConversations)
 	api.HandleFunc("PUT /api/conversation/{id}/project", s.handleMoveConversation)
 	api.HandleFunc("PUT /api/conversation/{id}/vm", s.handleChangeConversationVM)
 	api.HandleFunc("POST /api/conversation/{id}/actions/{action_id}", s.handleRunAction)
 	api.HandleFunc("GET /api/action-runs/{id}", s.handleGetActionRun)
 	api.HandleFunc("POST /api/action-runs/{id}/cancel", s.handleCancelActionRun)
-}
-
-// workspaceOnly serves h in workspace mode; outside it, there is no such
-// route.
-func (s *Server) workspaceOnly(h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.workspaceMode() {
-			http.NotFound(w, r)
-			return
-		}
-		h(w, r)
-	}
 }
 
 func (s *Server) notifyWorkspaceChanged() {
@@ -229,12 +153,6 @@ func (s *Server) handleWorkspace(w http.ResponseWriter, r *http.Request) {
 		s.workspaceHTTPError(w, err)
 		return
 	}
-	dismissed, err := s.db.GetSetting(r.Context(), onboardingDismissedKey)
-	if err != nil {
-		s.workspaceHTTPError(w, err)
-		return
-	}
-	workspace.OnboardingDismissed = dismissed != ""
 	if workspace.CommitIdentity, err = s.db.DefaultCommitIdentity(r.Context()); err != nil {
 		s.workspaceHTTPError(w, err)
 		return

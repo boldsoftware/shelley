@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"shelley.exe.dev/db"
 	"shelley.exe.dev/featureflags"
 )
 
@@ -19,16 +18,6 @@ import (
 var FlagPerformanceHUD = featureflags.Register(featureflags.Flag{
 	Name:        "performance-hud",
 	Description: "Show a heads-up display of UI recomputation counters (also available via __shelleyPerf in the console).",
-	Default:     false,
-})
-
-// FlagWorkspace turns on workspace mode: a pinned Assistant at / that routes
-// work into projects, and the drawer grouped by project by default. Set at
-// VM creation (POST /feature-flags {"name":"workspace","value":true}); the
-// page and server read it on each load.
-var FlagWorkspace = featureflags.Register(featureflags.Flag{
-	Name:        db.WorkspaceFlag,
-	Description: "Workspace mode: a pinned Assistant routes work into projects.",
 	Default:     false,
 })
 
@@ -99,14 +88,6 @@ func (s *Server) flagOn(ctx context.Context, f featureflags.Flag) (bool, error) 
 	}
 	return on, nil
 }
-
-// FlagDevProdTabs gives workspace mode's sidebar dev and prod tabs: prod
-// lists the user's exe.dev VMs (see exe_vms.go).
-var FlagDevProdTabs = featureflags.Register(featureflags.Flag{
-	Name:        "dev-prod-tabs",
-	Description: "Workspace mode: sidebar dev/prod tabs; prod lists your exe.dev VMs.",
-	Default:     false,
-})
 
 var FlagChatSpecificGraphs = featureflags.Register(featureflags.Flag{
 	Name:        "chat-specific-graphs",

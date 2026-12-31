@@ -46,134 +46,117 @@ func workspaceChanged(t *testing.T, s *Server, change func()) bool {
 }
 
 // A client starts a new Assistant by creating a conversation with
-// "assistant": true, whatever the workspace flag; one with only the
+// "assistant": true; one with only the
 // Assistant profile, as an agent may create, is an ordinary conversation.
 // Texts go to the new Assistant from then on, it is named like any
 // conversation, and clients are told. The old Assistant is an ordinary
 // conversation that still answers the texts it took, and can be archived
-// and deleted; in workspace mode the Assistant can't be.
+// and deleted.
 func TestNewAssistantThread(t *testing.T) {
-	for _, workspace := range []bool{false, true} {
-		t.Run(map[bool]string{false: "default", true: "workspace"}[workspace], func(t *testing.T) {
-			t.Parallel()
-			server, database, h, _ := debugChannelTestServer(t)
-			t.Cleanup(func() { stopActiveConversationLoops(server) })
-			if workspace {
-				setWorkspaceFlag(t, server, "true")
-			}
-			a := &assistantChannelTest{t: t, server: server, database: database, h: h, assistantID: currentAssistant(t, server)}
+	t.Parallel()
+	server, database, h, _ := debugChannelTestServer(t)
+	t.Cleanup(func() { stopActiveConversationLoops(server) })
+	a := &assistantChannelTest{t: t, server: server, database: database, h: h}
 
-			// Without one, a text makes the Assistant, and clients are told.
-			var first string
-			receive := func() {
-				w := postJSON(t, h, "/api/debug/channels/debug-p/receive", map[string]string{"text": messageUserText(t, claudetool.MessageUserInput{Text: "hi p"})})
-				if w.Code != http.StatusOK {
-					t.Fatalf("receive: status %d: %s", w.Code, w.Body.String())
-				}
-				var out struct {
-					MessageID string `json:"message_id"`
-				}
-				if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
-					t.Fatal(err)
-				}
-				first = out.MessageID
-			}
-			if workspace {
-				receive()
-			} else if !workspaceChanged(t, server, receive) {
-				t.Fatal("no workspace_changed for the first Assistant")
-			}
-			old := chatAssistant(t, server, "debug-p")
-			if workspace && old != a.assistantID {
-				t.Fatalf("the text went to %s, not workspace mode's Assistant %s", old, a.assistantID)
-			}
-			a.assistantID = old
-			a.waitIdle()
-			firstSeq := a.sequenceOf(first)
+	// Without one, a text makes the Assistant, and clients are told.
+	var first string
+	receive := func() {
+		w := postJSON(t, h, "/api/debug/channels/debug-p/receive", map[string]string{"text": messageUserText(t, claudetool.MessageUserInput{Text: "hi p"})})
+		if w.Code != http.StatusOK {
+			t.Fatalf("receive: status %d: %s", w.Code, w.Body.String())
+		}
+		var out struct {
+			MessageID string `json:"message_id"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		first = out.MessageID
+	}
+	if !workspaceChanged(t, server, receive) {
+		t.Fatal("no workspace_changed for the first Assistant")
+	}
+	old := chatAssistant(t, server, "debug-p")
+	a.assistantID = old
+	a.waitIdle()
+	firstSeq := a.sequenceOf(first)
 
-			var created struct {
-				ConversationID string `json:"conversation_id"`
-			}
-			newConversation := func(body string) string {
-				t.Helper()
-				w := call(t, h, http.StatusCreated, "POST", "/api/conversations/new", body)
-				if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
-					t.Fatal(err)
-				}
-				return created.ConversationID
-			}
-			// A newer conversation with the Assistant profile isn't the
-			// Assistant.
-			ordinary := newConversation(`{"message":"watch the build","cwd":"` + t.TempDir() + `","conversation_options":{"profile":"Assistant"}}`)
-			if got := currentAssistant(t, server); got != old {
-				t.Fatalf("Assistant = %q after %q was created with its profile, want %q", got, ordinary, old)
-			}
+	var created struct {
+		ConversationID string `json:"conversation_id"`
+	}
+	newConversation := func(body string) string {
+		t.Helper()
+		w := call(t, h, http.StatusCreated, "POST", "/api/conversations/new", body)
+		if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+			t.Fatal(err)
+		}
+		return created.ConversationID
+	}
+	// A newer conversation with the Assistant profile isn't the
+	// Assistant.
+	ordinary := newConversation(`{"message":"watch the build","cwd":"` + t.TempDir() + `","conversation_options":{"profile":"Assistant"}}`)
+	if got := currentAssistant(t, server); got != old {
+		t.Fatalf("Assistant = %q after %q was created with its profile, want %q", got, ordinary, old)
+	}
 
-			// A new Assistant is.
-			var newID string
-			if !workspaceChanged(t, server, func() {
-				newID = newConversation(`{"message":"plan my week","cwd":"` + t.TempDir() + `","assistant":true}`)
-			}) {
-				t.Fatal("no workspace_changed for the new Assistant")
-			}
-			if newID == "" || newID == old {
-				t.Fatalf("new conversation %q, old Assistant %q", newID, old)
-			}
-			if got := currentAssistant(t, server); got != newID {
-				t.Fatalf("Assistant = %q, want the new %q", got, newID)
-			}
-			if c, err := database.GetConversationByID(t.Context(), newID); err != nil || db.ParseConversationOptions(c.ConversationOptions).Profile != db.AssistantProfile {
-				t.Fatalf("new Assistant: %+v, %v; want the Assistant profile", c, err)
-			}
-			var ws db.Workspace
-			if err := json.Unmarshal(call(t, h, http.StatusOK, "GET", "/api/workspace", "").Body.Bytes(), &ws); err != nil || ws.AssistantID != newID {
-				t.Fatalf("GET /api/workspace assistant_id = %q, %v; want %q", ws.AssistantID, err, newID)
-			}
+	// A new Assistant is.
+	var newID string
+	if !workspaceChanged(t, server, func() {
+		newID = newConversation(`{"message":"plan my week","cwd":"` + t.TempDir() + `","assistant":true}`)
+	}) {
+		t.Fatal("no workspace_changed for the new Assistant")
+	}
+	if newID == "" || newID == old {
+		t.Fatalf("new conversation %q, old Assistant %q", newID, old)
+	}
+	if got := currentAssistant(t, server); got != newID {
+		t.Fatalf("Assistant = %q, want the new %q", got, newID)
+	}
+	if c, err := database.GetConversationByID(t.Context(), newID); err != nil || db.ParseConversationOptions(c.ConversationOptions).Profile != db.AssistantProfile {
+		t.Fatalf("new Assistant: %+v, %v; want the Assistant profile", c, err)
+	}
+	var ws db.Workspace
+	if err := json.Unmarshal(call(t, h, http.StatusOK, "GET", "/api/workspace", "").Body.Bytes(), &ws); err != nil || ws.AssistantID != newID {
+		t.Fatalf("GET /api/workspace assistant_id = %q, %v; want %q", ws.AssistantID, err, newID)
+	}
 
-			// Texts, from old chats and new, go to it.
-			a.assistantID = newID
-			a.waitIdle()
-			a.text("debug-p", messageUserText(t, claudetool.MessageUserInput{Text: "again"}))
-			a.text("debug-q", messageUserText(t, claudetool.MessageUserInput{Text: "hi q"}))
-			for _, chat := range []string{"debug-p", "debug-q"} {
-				if got := chatAssistant(t, server, chat); got != newID {
-					t.Fatalf("%s went to %s, not the new Assistant", chat, got)
-				}
-			}
-			// It is named after its first message.
-			waitFor(t, 10*time.Second, func() bool {
-				c, err := database.GetConversationByID(t.Context(), newID)
-				return err == nil && c.Slug != nil
-			})
+	// Texts, from old chats and new, go to it.
+	a.assistantID = newID
+	a.waitIdle()
+	a.text("debug-p", messageUserText(t, claudetool.MessageUserInput{Text: "again"}))
+	a.text("debug-q", messageUserText(t, claudetool.MessageUserInput{Text: "hi q"}))
+	for _, chat := range []string{"debug-p", "debug-q"} {
+		if got := chatAssistant(t, server, chat); got != newID {
+			t.Fatalf("%s went to %s, not the new Assistant", chat, got)
+		}
+	}
+	// It is named after its first message.
+	waitFor(t, 10*time.Second, func() bool {
+		c, err := database.GetConversationByID(t.Context(), newID)
+		return err == nil && c.Slug != nil
+	})
 
-			// The old one keeps answering the texts it took, even once Shelley
-			// lets go of it.
-			server.stopAllConversations(t.Context())
-			was := &assistantChannelTest{t: t, server: server, database: database, h: h, assistantID: old}
-			was.typed(messageUserText(t, claudetool.MessageUserInput{Text: "late answer", ReplyTo: firstSeq}))
-			if got := a.sent("debug-p"); len(got) == 0 || got[len(got)-1] != "out:"+first+":late answer" {
-				t.Fatalf("debug-p got %q", got)
-			}
+	// The old one keeps answering the texts it took, even once Shelley
+	// lets go of it.
+	server.stopAllConversations(t.Context())
+	was := &assistantChannelTest{t: t, server: server, database: database, h: h, assistantID: old}
+	was.typed(messageUserText(t, claudetool.MessageUserInput{Text: "late answer", ReplyTo: firstSeq}))
+	if got := a.sent("debug-p"); len(got) == 0 || got[len(got)-1] != "out:"+first+":late answer" {
+		t.Fatalf("debug-p got %q", got)
+	}
 
-			// The Assistant stays; the old one can go.
-			if workspace {
-				call(t, h, http.StatusConflict, "POST", "/api/conversation/"+newID+"/archive", "")
-				call(t, h, http.StatusConflict, "POST", "/api/conversation/"+newID+"/delete", "")
-			}
-			call(t, h, http.StatusOK, "POST", "/api/conversation/"+newID+"/rename", `{"slug":"my-assistant"}`)
-			call(t, h, http.StatusOK, "POST", "/api/conversation/"+old+"/archive", "")
-			call(t, h, http.StatusOK, "POST", "/api/conversation/"+old+"/delete", "")
-			if got := currentAssistant(t, server); got != newID {
-				t.Fatalf("Assistant = %q after the old one went, want %q", got, newID)
-			}
-		})
+	// The Assistant stays; the old one can go.
+	call(t, h, http.StatusOK, "POST", "/api/conversation/"+newID+"/rename", `{"slug":"my-assistant"}`)
+	call(t, h, http.StatusOK, "POST", "/api/conversation/"+old+"/archive", "")
+	call(t, h, http.StatusOK, "POST", "/api/conversation/"+old+"/delete", "")
+	if got := currentAssistant(t, server); got != newID {
+		t.Fatalf("Assistant = %q after the old one went, want %q", got, newID)
 	}
 }
 
-// Outside workspace mode nothing in the UI shows the Assistant or makes
-// another conversation the Assistant, so the Assistant archives and deletes
-// like any conversation; clients are told, and the next text makes a new one.
-func TestRemoveAssistantOutsideWorkspace(t *testing.T) {
+// The Assistant archives and deletes like any conversation; clients are
+// told, and the next text makes a new one.
+func TestRemoveAssistant(t *testing.T) {
 	for _, operation := range []string{"archive", "delete"} {
 		t.Run(operation, func(t *testing.T) {
 			t.Parallel()

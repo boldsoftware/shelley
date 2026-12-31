@@ -1,16 +1,15 @@
 <!-- Where a project's conversations run: their own VMs (copies of a base,
-     new empty ones, or copies of a base an agent automanages; recommended in
-     workspace mode), this Shelley host (where new projects start, so naming
+     new empty ones, or copies of a base an agent automanages), this Shelley host (where new projects start, so naming
      one creates no VM), or one shared machine (an exe.dev VM reached through
      an integration, or any host reached with ssh). Part of the project
      editor. Own VMs need an exe.dev integration, unless the project already
      has them. -->
 <template>
   <div v-if="heading" class="project-section-heading">
-    <h3>{{ Nouns }} run on</h3>
+    <h3>Conversations run on</h3>
   </div>
   <fieldset class="project-vm-modes" :disabled="disabled">
-    <legend class="sr-only">{{ Nouns }} run on</legend>
+    <legend class="sr-only">Conversations run on</legend>
     <label
       v-for="option in shownModes"
       :key="option.value"
@@ -27,7 +26,6 @@
       <i :class="['pi', option.icon]" aria-hidden="true" />
       <span>
         <strong>{{ option.label }}</strong>
-        <span v-if="option.value === 'own' && workspaceMode" class="project-badge">Recommended</span>
         <span class="project-muted">{{ option.help }}</span>
       </span>
     </label>
@@ -54,19 +52,19 @@
     </label>
     <p class="project-muted">
       <template v-if="automanage && vm.base">
-        Each {{ noun }}'s VM is a copy of {{ vm.base }}, the base an agent set up.
+        Each conversation's VM is a copy of {{ vm.base }}, the base an agent set up.
       </template>
       <template v-else-if="automanage">
-        Saving starts a setup {{ noun }}. Its agent creates a VM through the integration, clones the
+        Saving starts a setup conversation. Its agent creates a VM through the integration, clones the
         repositories, installs toolchains and warms caches, then saves it as the base. New
-        {{ nouns }} wait until it is done.
+        conversations wait until it is done.
       </template>
       <template v-else-if="vm.base">
-        Each {{ noun }}'s VM is a copy of this existing VM, with its checkouts, toolchains and
+        Each conversation's VM is a copy of this existing VM, with its checkouts, toolchains and
         caches.
       </template>
       <template v-else>
-        Each {{ noun }} starts on a new, empty VM. Nothing is cloned or installed: its agent sets up
+        Each conversation starts on a new, empty VM. Nothing is cloned or installed: its agent sets up
         what its work needs.
       </template>
     </p>
@@ -133,11 +131,7 @@
 import { computed, onMounted, ref } from "vue";
 import ProjectVMSetup from "./ProjectVMSetup.vue";
 import { workspaceApi, type ProjectVM } from "../../services/workspace";
-import { wording, workspaceMode } from "../../utils/workspaceMode";
 
-const noun = wording("conversation", "task");
-const nouns = wording("conversations", "tasks");
-const Nouns = wording("Conversations", "Tasks");
 
 export type VMMode = "host" | "own" | "shared";
 const props = defineProps<{ vm: ProjectVM | null; disabled?: boolean; heading?: boolean }>();
@@ -150,19 +144,19 @@ const modes: { value: VMMode; icon: string; label: string; help: string }[] = [
     value: "own",
     icon: "pi-clone",
     label: "Their own VMs",
-    help: `Each ${noun} gets its own VM, so they never collide. Archiving a ${noun} deletes its VM.`,
+    help: "Each conversation gets its own VM, so they never collide. Archiving a conversation deletes its VM.",
   },
   {
     value: "host",
     icon: "pi-server",
     label: "This Shelley host",
-    help: `${Nouns} share this machine and its checkouts.`,
+    help: "Conversations share this machine and its checkouts.",
   },
   {
     value: "shared",
     icon: "pi-users",
     label: "One shared machine",
-    help: `Every ${noun} works on one existing exe.dev VM or SSH host, alongside the others. Shelley never creates or deletes it.`,
+    help: "Every conversation works on one existing exe.dev VM or SSH host, alongside the others. Shelley never creates or deletes it.",
   },
 ];
 const integrations = ref<string[]>([]);

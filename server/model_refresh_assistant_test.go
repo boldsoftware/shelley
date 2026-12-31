@@ -11,16 +11,15 @@ import (
 	"time"
 
 	"shelley.exe.dev/claudetool"
-	"shelley.exe.dev/db"
 	"shelley.exe.dev/llm/predictable"
 	"shelley.exe.dev/models"
 )
 
-// In workspace mode Shelley rediscovers its models every
-// workspaceModelRefreshInterval, so an Assistant that follows its profile
+// A Shelley with an Assistant rediscovers its models every
+// modelRefreshInterval, so an Assistant that follows its profile
 // takes up a new default model, such as a new preferred model of the
 // integration, at its next turn.
-func TestWorkspaceAssistantFollowsPeriodicModelRefresh(t *testing.T) {
+func TestAssistantFollowsPeriodicModelRefresh(t *testing.T) {
 	database, cleanup := setupTestDB(t)
 	t.Cleanup(cleanup)
 	t.Setenv("HOME", t.TempDir())
@@ -54,23 +53,19 @@ func TestWorkspaceAssistantFollowsPeriodicModelRefresh(t *testing.T) {
 		t.Helper()
 		synctest.Test(t, func(t *testing.T) {
 			done := make(chan struct{})
-			go srv.workspaceModelRefreshRoutine(done)
-			time.Sleep(workspaceModelRefreshInterval + time.Second)
+			go srv.modelRefreshRoutine(done)
+			time.Sleep(modelRefreshInterval + time.Second)
 			synctest.Wait()
 			close(done)
 		})
 	}
-	// Outside workspace mode nothing is rediscovered unasked.
+	// Without an Assistant nothing is rediscovered unasked.
 	tick()
 	if refreshes != 0 {
-		t.Fatalf("refreshed %d times outside workspace mode", refreshes)
+		t.Fatalf("refreshed %d times without an Assistant", refreshes)
 	}
 
-	db.EnableWorkspaceMode(t, database)
-	if err := srv.loadWorkspace(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	id, err := srv.assistantID(t.Context())
+	id, err := srv.ensureAssistant(t.Context(), true)
 	if err != nil || id == "" {
 		t.Fatalf("assistant = %q, %v", id, err)
 	}

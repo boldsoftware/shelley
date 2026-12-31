@@ -28,7 +28,6 @@ const empty = (): Workspace => ({
       actions: [],
       vm: null,
       repos: [],
-      page_url: "",
       commit_identity: { name: "", email: "" },
     },
   ],
@@ -38,7 +37,6 @@ const empty = (): Workspace => ({
   runs: [],
   vms: [],
   base_vms: [],
-  onboarding_dismissed: false,
   commit_identity: { name: "", email: "" },
 });
 const run = (): ActionRunSummary => ({
@@ -69,7 +67,6 @@ test("idle snapshots are SSE-driven and identical snapshots preserve references"
   const first = workspace.data.value;
   assert.equal(workspace.isAssistant("assistant"), true);
   assert.equal(workspace.isAssistant(null), false);
-  assert.equal(workspace.isPinnedAssistant("assistant"), false, "only workspace mode pins it");
   assert.equal(workspace.projectFor("task")?.name, "Blog");
   assert.equal(workspace.projectFor("assistant"), undefined);
   t.mock.timers.tick(10_000);
@@ -412,11 +409,16 @@ test("projectNameProblem refuses what the server would", () => {
   assert.match(projectNameProblem("é".repeat(33), []), /64 bytes/);
 });
 
-test("a project's view has a path of its own per tab", () => {
-  assert.equal(projectViewPath({ id: 4, tab: "page" }), "/project/4");
-  assert.equal(projectViewPath({ id: 4, tab: "settings" }), "/project/4/settings");
-  assert.deepEqual(projectViewFromPath("/project/4"), { id: 4, tab: "page" });
-  assert.deepEqual(projectViewFromPath("/project/4/settings/"), { id: 4, tab: "settings" });
-  for (const path of ["/project/", "/project/x", "/project/4/other", "/c/project", "/"])
+test("a project's view has a path of its own", () => {
+  assert.equal(projectViewPath({ id: 4 }), "/project/4/settings");
+  assert.deepEqual(projectViewFromPath("/project/4/settings/"), { id: 4 });
+  for (const path of [
+    "/project/4",
+    "/project/",
+    "/project/x",
+    "/project/4/other",
+    "/c/project",
+    "/",
+  ])
     assert.equal(projectViewFromPath(path), null, path);
 });

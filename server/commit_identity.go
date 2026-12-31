@@ -2,13 +2,9 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
-	"regexp"
-	"slices"
 	"strings"
-	"time"
 
 	"shelley.exe.dev/db"
 )
@@ -44,9 +40,7 @@ func (s *Server) handleSetCommitIdentity(w http.ResponseWriter, r *http.Request)
 }
 
 // commitEmailSuggestion is an email address the user may commit as, and
-// where it comes from: "github" (a GitHub account's public email),
-// "github_noreply" (its no-reply address) or "exe_dev" (the exe.dev
-// account's).
+// where it comes from: "exe_dev" (the exe.dev account's).
 type commitEmailSuggestion struct {
 	Email  string `json:"email"`
 	Source string `json:"source"`
@@ -59,82 +53,15 @@ type commitIdentitySuggestions struct {
 	Errors []string `json:"errors"`
 }
 
-var githubLogin = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`)
-
 // handleCommitIdentitySuggestions serves GET
-// /api/commit-identity/suggestions?login=LOGIN...: names and emails to
-// offer as a commit identity, from the public profiles of the GitHub
-// accounts LOGIN (which the UI knows from the exe.dev account's GitHub
-// connections) and the exe.dev account. exe.dev's GitHub integrations
-// proxy only repository APIs, not a user's own (/user, /user/emails), so
-// a GitHub account's name and email are what its public profile shows.
+// /api/commit-identity/suggestions: names and emails to offer as a commit
+// identity, from the exe.dev account.
 func (s *Server) handleCommitIdentitySuggestions(w http.ResponseWriter, r *http.Request) {
 	out := commitIdentitySuggestions{Names: []string{}, Emails: []commitEmailSuggestion{}, Errors: []string{}}
-	addEmail := func(email, source string) {
-		if email != "" && !slices.ContainsFunc(out.Emails, func(e commitEmailSuggestion) bool { return strings.EqualFold(e.Email, email) }) {
-			out.Emails = append(out.Emails, commitEmailSuggestion{email, source})
-		}
-	}
-	var noreply []string
-	for _, login := range r.URL.Query()["login"] {
-		if !githubLogin.MatchString(login) {
-			http.Error(w, fmt.Sprintf("%q is not a GitHub login", login), http.StatusBadRequest)
-			return
-		}
-		user, err := s.githubUser(r.Context(), login)
-		if err != nil {
-			out.Errors = append(out.Errors, err.Error())
-			continue
-		}
-		if user.Name != "" && !slices.Contains(out.Names, user.Name) {
-			out.Names = append(out.Names, user.Name)
-		}
-		addEmail(user.Email, "github")
-		noreply = append(noreply, fmt.Sprintf("%d+%s@users.noreply.github.com", user.ID, user.Login))
-	}
-	addEmail(strings.TrimSpace(r.Header.Get("X-ExeDev-Email")), "exe_dev")
-	for _, email := range noreply {
-		addEmail(email, "github_noreply")
+	if email := strings.TrimSpace(r.Header.Get("X-ExeDev-Email")); email != "" {
+		out.Emails = append(out.Emails, commitEmailSuggestion{email, "exe_dev"})
 	}
 	writeJSON(w, http.StatusOK, out)
-}
-
-type githubPublicUser struct {
-	Login string `json:"login"`
-	ID    int64  `json:"id"`
-	Name  string `json:"name"`
-	Email string `json:"email"`
-}
-
-// githubUser reads login's public GitHub profile.
-func (s *Server) githubUser(ctx context.Context, login string) (*githubPublicUser, error) {
-	api := s.githubAPI
-	if api == "" {
-		api = "https://api.github.com"
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", api+"/users/"+login, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("GitHub user %s: %w", login, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GitHub user %s: %s", login, resp.Status)
-	}
-	var user githubPublicUser
-	if err := json.NewDecoder(resp.Body).Decode(&user); err != nil {
-		return nil, fmt.Errorf("GitHub user %s: %w", login, err)
-	}
-	if user.ID == 0 || !githubLogin.MatchString(user.Login) {
-		return nil, fmt.Errorf("GitHub user %s: no id or login in its profile", login)
-	}
-	return &user, nil
 }
 
 // commitIdentityPrompt tells a project conversation who its commits are by.

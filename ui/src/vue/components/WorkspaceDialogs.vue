@@ -1,7 +1,7 @@
 <template>
   <Modal
     :is-open="!!workspace.archiveConfirmation.value"
-    :title="`Archive ${noun}?`"
+    title="Archive conversation?"
     @close="workspace.answerArchive(false)"
   >
     <p>{{ workspace.archiveConfirmation.value?.note }}</p>
@@ -34,7 +34,7 @@
       <p v-if="deletePlan.blocker" class="error-line" role="alert">{{ deletePlan.blocker }}.</p>
       <ul v-else class="project-delete-effects" data-testid="project-delete-effects">
         <li v-if="deletePlan.setupId">
-          Stops its base VM setup {{ noun }} and archives it under No project.
+          Stops its base VM setup conversation and archives it under No project.
         </li>
         <li v-for="vm in deletePlan.deletesVMs" :key="vm">
           <strong>Deletes VM {{ vm }}</strong> (Shelley created it as the base VM).
@@ -81,9 +81,6 @@ import { workspaceApi } from "../../services/workspace";
 import { useWorkspace } from "../composables/workspace";
 import { useI18n } from "../composables/i18n";
 import { errorMessage } from "../../utils/errorMessage";
-import { wording } from "../../utils/workspaceMode";
-
-const noun = wording("conversation", "task");
 
 const { t } = useI18n();
 const workspace = useWorkspace();

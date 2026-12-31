@@ -65,40 +65,19 @@ func TestCommitIdentity(t *testing.T) {
 	}
 }
 
-// Suggestions come from GitHub accounts' public profiles and the exe.dev
-// account, with whatever can't be read reported, not fatal.
+// Suggestions come from the exe.dev account.
 func TestCommitIdentitySuggestions(t *testing.T) {
 	t.Parallel()
 	s, _, _ := newTestServer(t)
-	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/users/ada":
-			w.Write([]byte(`{"login":"ada","id":42,"name":"Ada Lovelace","email":"ada@example.com"}`))
-		case "/users/ada-org":
-			w.Write([]byte(`{"login":"ada-org","id":7,"name":"","email":null}`))
-		default:
-			http.Error(w, "rate limited", http.StatusForbidden)
-		}
-	}))
-	defer github.Close()
-	s.githubAPI = github.URL
 	api := http.NewServeMux()
 	s.registerWorkspaceRoutes(api)
-	request := httptest.NewRequest("GET", "/api/commit-identity/suggestions?login=ada&login=ada-org&login=gone", nil)
+	request := httptest.NewRequest("GET", "/api/commit-identity/suggestions", nil)
 	request.Header.Set("X-ExeDev-Email", "ADA@example.com")
 	recorder := httptest.NewRecorder()
 	api.ServeHTTP(recorder, request)
 	got := workspaceResponse[commitIdentitySuggestions](t, recorder, 200)
-	want := []commitEmailSuggestion{
-		{"ada@example.com", "github"},
-		{"42+ada@users.noreply.github.com", "github_noreply"},
-		{"7+ada-org@users.noreply.github.com", "github_noreply"},
-	}
-	if !slices.Equal(got.Names, []string{"Ada Lovelace"}) || !slices.Equal(got.Emails, want) ||
-		len(got.Errors) != 1 || !strings.Contains(got.Errors[0], "GitHub user gone: 403") {
+	want := []commitEmailSuggestion{{"ADA@example.com", "exe_dev"}}
+	if len(got.Names) != 0 || !slices.Equal(got.Emails, want) || len(got.Errors) != 0 {
 		t.Fatalf("suggestions %+v", got)
-	}
-	if response := workspaceAPI(s, "GET", "/api/commit-identity/suggestions?login=a/b", ""); response.Code != 400 {
-		t.Fatalf("bad login: %d", response.Code)
 	}
 }

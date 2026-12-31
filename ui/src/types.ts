@@ -334,10 +334,6 @@ export interface InitData {
   // (a gpt-transcribe route exists, e.g. from OPENAI_API_KEY).
   transcription_available?: boolean;
   user_email?: string;
-  // workspace mode: see utils/workspaceMode.ts.
-  workspace?: boolean;
-  // workspace mode's sidebar dev/prod tabs: see services/exeVms.ts.
-  dev_prod_tabs?: boolean;
 
   banner?: string; // If set, shown as a top-of-page banner (e.g. to mark demo instances)
 }

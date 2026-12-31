@@ -146,7 +146,6 @@ import { isImeComposing } from "../../utils/imeComposing";
 import { highlightSearchMatches } from "../../utils/searchHighlight";
 import { menuShortcutLabel } from "../../utils/menuShortcuts";
 import { storedSelectedCwd } from "../../utils/selectedCwd";
-import { workspaceMode } from "../../utils/workspaceMode";
 import type { RecordingMode } from "./recordingDestination";
 
 interface CommandItem {
@@ -168,7 +167,6 @@ const props = defineProps<{
   isOpen: boolean;
   conversations: ConversationWithState[];
   currentConversation: ConversationWithState | null;
-  isAssistant?: boolean;
   hasCwd: boolean;
   canRecordAudio: boolean;
   canRecordScreen: boolean;
@@ -600,21 +598,18 @@ const actionItems = computed<CommandItem[]>(() => {
     keywords: ["notification", "notify", "alert", "discord", "webhook", "browser", "favicon"],
   });
 
-  // Workspace mode's favicon is exe's logo, not the emoji.
-  if (!workspaceMode) {
-    items.push({
-      id: "favicon-emoji",
-      type: "action",
-      title: t("faviconEmoji"),
-      subtitle: t("pickFaviconEmoji"),
-      icon: ICON_SMILE,
-      action: () => {
-        emit("open-favicon-emoji-picker");
-        emit("close");
-      },
-      keywords: ["favicon", "emoji", "icon", "tab", "change", "edit", "customize"],
-    });
-  }
+  items.push({
+    id: "favicon-emoji",
+    type: "action",
+    title: t("faviconEmoji"),
+    subtitle: t("pickFaviconEmoji"),
+    icon: ICON_SMILE,
+    action: () => {
+      emit("open-favicon-emoji-picker");
+      emit("close");
+    },
+    keywords: ["favicon", "emoji", "icon", "tab", "change", "edit", "customize"],
+  });
 
   items.push({
     id: "edit-with-shelley",
@@ -716,7 +711,6 @@ const actionItems = computed<CommandItem[]>(() => {
   // Archive current conversation
   if (
     props.currentConversation &&
-    !(workspaceMode && props.isAssistant) &&
     !props.currentConversation.archived
   ) {
     const conv = props.currentConversation;

@@ -31,34 +31,17 @@
          (e: "renamed", c: Conversation): void      // onConversationRenamed -->
 <template>
   <div
-    :class="`drawer ${isOpen ? 'open' : ''} ${isCollapsed ? 'collapsed' : ''} nav-${navTab} row-size-${rowSize}${selectionMode ? ' selection-mode' : ''}`"
+    :class="`drawer ${isOpen ? 'open' : ''} ${isCollapsed ? 'collapsed' : ''} row-size-${rowSize}${selectionMode ? ' selection-mode' : ''}`"
     @keydown.esc="cancelSelection"
   >
     <!-- Header -->
     <div class="drawer-header">
-      <ExeBrand v-if="workspaceMode" />
-      <h2 v-if="archivedOnly && navTab === 'dev'" class="app-bar-title drawer-title">
+      <h2 v-if="showArchived" class="app-bar-title drawer-title">
         {{ t("archived") }}
       </h2>
-      <div v-else-if="devProdTabs" class="nav-tabs" role="tablist" aria-label="Sidebar">
-        <button
-          v-for="tab in ['dev', 'prod'] as const"
-          :key="tab"
-          type="button"
-          role="tab"
-          class="nav-tab"
-          :class="{ active: navTab === tab }"
-          :aria-selected="navTab === tab"
-          :data-testid="`nav-tab-${tab}`"
-          @click="emit('update:navTab', tab)"
-        >
-          {{ tab }}
-        </button>
-      </div>
       <div class="drawer-header-actions">
         <!-- Search toggle button -->
         <Button
-          v-if="navTab === 'dev'"
           :class="`btn-icon${searchToolbarActive ? ' search-toggle-active' : ''}`"
           text
           severity="secondary"
@@ -75,11 +58,10 @@
             />
           </svg>
         </Button>
-        <!-- View menu: grouping (workspace mode always groups by project)
-             and row size. -->
-        <div v-if="navTab === 'dev'" ref="groupMenuRef" class="group-by-wrapper">
+        <!-- View menu: grouping and row size. -->
+        <div ref="groupMenuRef" class="group-by-wrapper">
           <Button
-            :class="`btn-icon${groupBy !== 'none' && !workspaceMode ? ' group-by-active' : ''}`"
+            :class="`btn-icon${groupBy !== 'none' ? ' group-by-active' : ''}`"
             text
             severity="secondary"
             :aria-label="t('viewOptions')"
@@ -97,7 +79,7 @@
             </svg>
           </Button>
           <div v-if="groupMenuOpen" class="group-by-menu">
-            <template v-if="!workspaceMode && !showArchived">
+            <template v-if="!showArchived">
               <div class="group-by-menu-heading">{{ t("groupBy") }}</div>
               <button
                 v-for="value in groupByOptions"
@@ -129,7 +111,7 @@
                 {{ rowSizeLabel(size) }}
               </button>
             </div>
-            <template v-if="!workspaceMode && !showArchived">
+            <template v-if="!showArchived">
               <div class="group-by-menu-separator" />
               <button
                 class="group-by-menu-item"
@@ -158,7 +140,7 @@
           </div>
         </div>
         <Button
-          v-if="navTab === 'dev' && groupBy === 'project'"
+          v-if="groupBy === 'project'"
           class="btn-icon"
           text
           severity="secondary"
@@ -170,7 +152,7 @@
         </Button>
         <!-- New conversation button -->
         <Button
-          v-if="!showArchived && !workspaceMode"
+          v-if="!showArchived"
           class="btn-icon"
           text
           severity="secondary"
@@ -224,40 +206,13 @@
       </div>
     </div>
 
-    <a
-      v-if="workspaceMode && workspace.data.value?.assistant_id"
-      href="/"
-      class="workspace-assistant-row"
-      :class="{ active: assistantActive }"
-      :aria-current="assistantActive ? 'page' : undefined"
-      data-testid="assistant-row"
-      @click="selectAssistant"
-    >
-      <div class="drawer-conversation-item-flex-container">
-        <div class="drawer-conversation-header-row">
-          <div class="conversation-title drawer-conversation-item-flex-container">
-            <i class="pi pi-sparkles workspace-assistant-icon" aria-hidden="true" />Assistant
-          </div>
-          <ActivityMark :mark="assistantMark" role="status" aria-label="Assistant is working" />
-        </div>
-        <div v-if="rowSize !== 'short'" class="conversation-preview">
-          Your permanent workspace companion
-        </div>
-      </div>
-    </a>
     <ServerReachability :restarting="restarting" />
     <p v-if="rowError" class="error-line drawer-error drawer-row-error" role="alert">
       {{ rowError }}
       <button type="button" class="text-button" @click="rowError = ''">{{ t("dismiss") }}</button>
     </p>
-    <!-- The prod tab hides the rest of the drawer but the Assistant (see
-         .nav-prod) rather than unmounting it, so dev keeps its search and
-         scroll state. -->
-    <div v-if="navTab === 'prod'" class="vm-pane">
-      <VmList :current-vm="currentVm" @select="(name) => emit('select-vm', name)" />
-    </div>
     <p
-      v-if="customizations.requestError.value?.place === 'drawer'"
+      v-if="customizations.requestError.value"
       class="error-line drawer-error"
       role="alert"
     >
@@ -430,7 +385,7 @@
         :all="selectableConversations"
         :projects="workspace.data.value?.projects ?? []"
         :all-selected="allSelected"
-        :archived-only="archivedOnly"
+        :archived-only="showArchived"
         :can-move="canMoveSelection"
         :busy="bulkBusy"
         :apply-tags="applyBulkTags"
@@ -464,9 +419,7 @@
             @ user
           </button>
         </span>
-        <!-- Projects, not tags, organize workspace mode's tasks. -->
         <button
-          v-if="!workspaceMode"
           type="button"
           class="drawer-filter-action"
           aria-label="Add tag filter"
@@ -484,16 +437,6 @@
           @click="openEnhancement"
         >
           Ask Shelley
-        </button>
-        <button
-          v-if="workspaceMode"
-          type="button"
-          :class="`drawer-filter-action${showArchived ? ' drawer-filter-action-on' : ''}`"
-          :aria-pressed="showArchived"
-          data-testid="archived-toggle"
-          @click="showArchived = !showArchived"
-        >
-          {{ t("archived") }}
         </button>
         <span
           class="drawer-filter-result-count"
@@ -634,7 +577,7 @@
         <Button text :label="t('retry')" @click="refreshSearchResults" />
       </div>
       <div
-        v-else-if="loadingArchived && archivedOnly && !isSearching"
+        v-else-if="loadingArchived && showArchived && !isSearching"
         class="text-secondary drawer-empty-state"
       >
         <p>{{ t("loading") }}</p>
@@ -738,7 +681,7 @@
               :is="group.project ? 'a' : 'span'"
               class="project-select"
               :href="
-                group.project ? projectViewPath({ id: group.project.id, tab: 'page' }) : undefined
+                group.project ? projectViewPath({ id: group.project.id }) : undefined
               "
               :aria-current="
                 group.project && group.project.id === shownProjectId ? 'page' : undefined
@@ -761,7 +704,7 @@
               />
             </component>
             <button
-              v-if="!archivedOnly"
+              v-if="!showArchived"
               type="button"
               class="project-icon-button"
               :aria-label="t('newConversationInProject').replace('{project}', group.label)"
@@ -801,14 +744,12 @@
                   customizations.mutate(
                     customizationFor(conv.conversation_id)!,
                     'restart',
-                    'drawer',
                   )
                 "
                 @cancel-auto-restart="
                   customizations.mutate(
                     customizationFor(conv.conversation_id)!,
                     'cancelAutoRestart',
-                    'drawer',
                   )
                 "
               />
@@ -816,7 +757,7 @@
           </template>
         </section>
         <p v-if="!projectGroups.length" class="text-secondary drawer-empty-state">
-          {{ archivedOnly ? t("noArchivedConversations") : t("noSearchResults") }}
+          {{ showArchived ? t("noArchivedConversations") : t("noSearchResults") }}
         </p>
       </div>
       <div
@@ -834,12 +775,12 @@
           {{
             isSearching
               ? t("noSearchResults")
-              : archivedOnly
+              : showArchived
                 ? t("noArchivedConversations")
                 : t("noConversationsYet")
           }}
         </p>
-        <p v-if="!archivedOnly && !isSearching" class="text-sm drawer-empty-state-hint">
+        <p v-if="!showArchived && !isSearching" class="text-sm drawer-empty-state-hint">
           {{ t("startNewToGetStarted") }}
         </p>
       </div>
@@ -893,8 +834,8 @@
       </div>
     </div>
 
-    <!-- Footer with archived toggle; workspace mode's is in the search bar -->
-    <div v-if="!workspaceMode" class="drawer-footer">
+    <!-- Footer with archived toggle -->
+    <div class="drawer-footer">
       <Button
         class="drawer-footer-button"
         severity="secondary"
@@ -970,7 +911,6 @@ import {
 } from "../../utils/conversationQuery";
 import ActivityMark from "./ActivityMark.vue";
 import { handleModifiedNavClick } from "../utils/openInNewTab";
-import ExeBrand from "./ExeBrand.vue";
 import { COMPOSER_ROW_ID } from "../../utils/composerRow";
 import {
   loadCollapsedGroups,
@@ -980,8 +920,6 @@ import {
 } from "../../utils/drawerFolds";
 import ConversationRow from "./ConversationDrawerRow.vue";
 import ConversationBulkActions from "./ConversationBulkActions.vue";
-import VmList from "./VmList.vue";
-import { devProdTabs, type NavTab } from "../../services/exeVms";
 import ProjectVMSetup from "./ProjectVMSetup.vue";
 import NameField from "./NameField.vue";
 import CustomizationStatus from "./CustomizationStatus.vue";
@@ -1003,7 +941,6 @@ import {
   ROW_SIZES,
   type RowSize,
 } from "./conversationDrawerShared";
-import { workspaceMode } from "../../utils/workspaceMode";
 import { foldedProjectMark } from "../../utils/workingConversations";
 import { useConversationActivity } from "../composables/conversationActivity";
 import type { EphemeralTerminal } from "./terminalTypes";
@@ -1048,9 +985,6 @@ const props = defineProps<{
   viewedConversation?: Conversation | null;
   showActiveTrigger?: number;
   messageSentTrigger?: number;
-  navTab: NavTab;
-  // The VM shown in the main pane (from the prod tab), if any.
-  currentVm: string | null;
   markUnread: (id: string) => Promise<void>;
 }>();
 
@@ -1063,8 +997,6 @@ const emit = defineEmits<{
   (e: "removed", id: string, next?: Conversation | null): void;
   (e: "unarchived", c: Conversation): void;
   (e: "renamed", c: Conversation): void;
-  (e: "update:navTab", tab: NavTab): void;
-  (e: "select-vm", name: string): void;
 }>();
 
 const { t } = useI18n();
@@ -1082,32 +1014,6 @@ const customizationByConversation = computed(
 );
 const customizationFor = (id: string) => customizationByConversation.value.get(id);
 const rowError = ref("");
-// A VM framed over the Assistant is what's on screen, not the Assistant.
-const assistantActive = computed(
-  () => !props.currentVm && workspace.isAssistant(props.currentConversationId),
-);
-// Its dot is for its own turn alone.
-const assistantMark = computed(() => {
-  const assistant = props.conversations.find((c) => workspace.isAssistant(c.conversation_id));
-  if (!assistant) return null;
-  if (activity.judged.value) return activity.mark(assistant.conversation_id);
-  return assistant.working ? "dot" : null;
-});
-async function selectAssistant(event: MouseEvent) {
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  event.preventDefault();
-  try {
-    const id = workspace.data.value?.assistant_id;
-    if (!id) throw new Error("Assistant is unavailable");
-    const conversation =
-      props.conversations.find((item) => item.conversation_id === id) ??
-      (await api.getConversationBySlug(id));
-    if (!conversation) throw new Error("Assistant could not be loaded");
-    emit("select-conversation", conversation);
-  } catch (err) {
-    rowError.value = err instanceof Error ? err.message : String(err);
-  }
-}
 // The project whose view the main pane shows, or null.
 const shownProjectId = computed(() => workspace.projectView.value?.id ?? null);
 // Clicking a project's name shows its view; a modified or middle click opens
@@ -1143,9 +1049,6 @@ function handleAuxClick(e: MouseEvent, conversation: Conversation) {
 
 // --- State ---
 const showArchived = ref(false);
-// Stock Shelley's footer swaps the list for the archived conversations;
-// workspace mode's Archived toggle, by search, lists them with the others.
-const archivedOnly = computed(() => showArchived.value && !workspaceMode);
 // Naming a new project shows its row, in the project list.
 const namingProject = computed(() => workspace.namingProject.value && !showArchived.value);
 watch(workspace.namingProject, (naming) => {
@@ -1339,7 +1242,7 @@ async function openEnhancement() {
   try {
     const result = await api.startSearchChat(
       searchText.value.trim(),
-      archivedOnly.value,
+      showArchived.value,
       controller.signal,
       displayedConversations.value,
     );
@@ -1404,11 +1307,9 @@ watch(
   },
   { immediate: true },
 );
-// "project" groups by project (see the workspace); workspace mode
-// always does, and offers no other grouping.
+// "project" groups by project (see the workspace).
 const groupBy = ref<GroupBy>(
   (() => {
-    if (workspaceMode) return "project";
     const stored = localStorage.getItem("shelley-group-by");
     return stored === "cwd" ||
       stored === "git_repo" ||
@@ -1421,12 +1322,11 @@ const groupBy = ref<GroupBy>(
   })(),
 );
 if (groupBy.value === "daily") selectedDay.value = shiftLocalDay(new Date(), 0);
-// Kept per browser. Workspace mode, whose rows sit under project headings,
-// starts with title-only rows.
+// Kept per browser.
 const rowSize = ref<RowSize>(
   (() => {
     const stored = localStorage.getItem("shelley-row-size");
-    return ROW_SIZES.find((size) => size === stored) ?? (workspaceMode ? "short" : "full");
+    return ROW_SIZES.find((size) => size === stored) ?? "full";
   })(),
 );
 watch(rowSize, (size) => localStorage.setItem("shelley-row-size", size));
@@ -1487,9 +1387,7 @@ const groupByOptions = computed<GroupBy[]>(() =>
     ? ["none", "cwd", "git_repo", "tag", "daily", "project", "participants"]
     : ["none", "cwd", "git_repo", "tag", "daily", "project"],
 );
-// Workspace mode never seeds it: conversations the Assistant or the API start
-// have no human author, so a user: filter would hide them.
-let participantDefaultsSeeded = workspaceMode;
+let participantDefaultsSeeded = false;
 watch(
   multipleParticipantsAvailable,
   (available) => {
@@ -1511,8 +1409,7 @@ const searchToolbarActive = computed(
   () =>
     searchOpen.value ||
     structuredFiltersActive.value ||
-    searchText.value.trim() !== "" ||
-    (showArchived.value && workspaceMode),
+    searchText.value.trim() !== "",
 );
 const highlightIndex = ref(0);
 const searchWrapRef = ref<HTMLElement | null>(null);
@@ -1592,7 +1489,7 @@ async function fetchSearchResults(query: string, seq: number) {
   const controller = new AbortController();
   searchController = controller;
   try {
-    const scopes = archivedOnly.value ? [true] : showArchived.value ? [false, true] : [false];
+    const scopes = showArchived.value ? [true] : [false];
     const [scopedResults] = await Promise.all([
       Promise.all(
         scopes.map((archived) => api.searchConversationsFTS(query, controller.signal, archived)),
@@ -1749,9 +1646,7 @@ async function loadArchivedConversations() {
 
 const formatCwdForDisplay = tildifyPath;
 
-// Workspace mode's rows leave out the machine and directory: projects set them.
 function workingDirectory(c: Conversation): { text: string; title: string } | null {
-  if (workspaceMode) return null;
   const data = workspace.data.value;
   const vm = data?.vms.find(
     (v) =>
@@ -1767,7 +1662,6 @@ function workingDirectory(c: Conversation): { text: string; title: string } | nu
 // --- Archive / unarchive / delete ---
 async function handleArchive(e: MouseEvent, conversationId: string) {
   e.stopPropagation();
-  if (workspace.isPinnedAssistant(conversationId)) return;
   const nextConversation = neighborAfterRemoval(flatVisualOrder, conversationId);
   try {
     rowError.value = "";
@@ -1925,9 +1819,7 @@ function vmCleanupIssues(project: string | undefined) {
 function archive(e: MouseEvent, id: string) {
   void workspace.confirmArchive(id, () => handleArchive(e, id));
 }
-// Stock Shelley's ⋯ and right-click menu; workspace mode's rows have an
-// Archive button instead. Workspace mode's Assistant can only be renamed;
-// no Assistant can move to a project.
+// The ⋯ and right-click menu; no Assistant can move to a project.
 function conversationActions(conversation: Conversation): MenuItem[] {
   const id = conversation.conversation_id;
   const rename: MenuItem = {
@@ -1945,7 +1837,6 @@ function conversationActions(conversation: Conversation): MenuItem[] {
           command: () => void markConversationUnread(id),
         },
       ];
-  if (workspace.isPinnedAssistant(id)) return [rename, ...markUnread];
   const note = workspace.archiveNote(id);
   const pinned = parseTags(conversation).includes("pin");
   const items: MenuItem[] = [
@@ -2137,7 +2028,6 @@ function closeSearch() {
   queryEditorRef.value?.finishStructuredEdit();
   searchQuery.value = "";
   setActivity(null);
-  if (workspaceMode) showArchived.value = false;
   searchOpen.value = false;
 }
 
@@ -2273,7 +2163,7 @@ const stableTopLevelConversations = computed(() => {
   void resortKey.value;
   const sorted = sortConversationsByBucket(
     props.conversations.filter(
-      (c) => !c.parent_conversation_id && !workspace.isPinnedAssistant(c.conversation_id),
+      (c) => !c.parent_conversation_id,
     ),
   );
   const { items, order } = applyStableOrder(sorted, topOrder);
@@ -2323,7 +2213,7 @@ const draftLabels = computed<Record<string, string>>(() => {
 // Listed with the active ones, a conversation the conversation list reports
 // unarchived before the archived list drops it is listed once, as active.
 const archivedRows = computed(() => {
-  if (archivedOnly.value) return archivedConversations.value;
+  if (showArchived.value) return archivedConversations.value;
   const active = new Set(props.conversations.map((c) => c.conversation_id));
   return archivedConversations.value.filter((c) => !active.has(c.conversation_id));
 });
@@ -2331,7 +2221,7 @@ const stableArchivedConversations = computed(() => {
   resetOrderRefsForResort();
   void resortKey.value;
   const sorted = sortConversationsByBucket(
-    archivedRows.value.filter((c) => !workspace.isPinnedAssistant(c.conversation_id)),
+    archivedRows.value,
   );
   const { items, order } = applyStableOrder(sorted, archivedOrder);
   archivedOrder = order;
@@ -2354,14 +2244,14 @@ const isSearching = computed(() => searchText.value.trim().length > 0);
 // fold. Folding one then lasts only as long as the search: searchFolds, never
 // saved, goes when it ends, and each project returns to its saved fold.
 const searchingProjects = computed(
-  () => isSearching.value || structuredFiltersActive.value || (showArchived.value && workspaceMode),
+  () => isSearching.value || structuredFiltersActive.value,
 );
 const searchFolds = ref(new Map<string, boolean>());
 watch(searchingProjects, () => (searchFolds.value = new Map()));
 
 // The top-level rows the list shows before any search or filter.
 const listPool = computed<ConversationWithParticipants[]>(() => {
-  if (archivedOnly.value) return archivedRows.value;
+  if (showArchived.value) return archivedRows.value;
   const active = props.conversations.filter((c) => !c.parent_conversation_id);
   return showArchived.value ? [...active, ...archivedRows.value] : active;
 });
@@ -2412,7 +2302,7 @@ const displayedConversations = computed<(Conversation | ConversationWithState)[]
     return filterDrawerQuery(
       filterConversationsByParticipantQuery(
         filterConversationsByDay(
-          (searchResults.value ?? []).filter((c) => !workspace.isPinnedAssistant(c.conversation_id)),
+          searchResults.value ?? [],
           selectedDay.value,
         ),
         selectedUsers.value,
@@ -2420,9 +2310,7 @@ const displayedConversations = computed<(Conversation | ConversationWithState)[]
       ),
       parsedQuery.value,
     );
-  if (archivedOnly.value) return stableArchivedConversations.value;
-  if (showArchived.value)
-    return [...topLevelConversations.value, ...stableArchivedConversations.value];
+  if (showArchived.value) return stableArchivedConversations.value;
   return topLevelConversations.value;
 });
 const displayedConversationIds = computed(
@@ -2430,7 +2318,7 @@ const displayedConversationIds = computed(
 );
 const selectableConversations = computed(() =>
   displayedConversations.value.filter(
-    (c) => c.conversation_id !== COMPOSER_ROW_ID && !workspace.isPinnedAssistant(c.conversation_id),
+    (c) => c.conversation_id !== COMPOSER_ROW_ID,
   ),
 );
 const selectableIds = computed(
@@ -2552,7 +2440,7 @@ async function moveSelection(project: string): Promise<boolean> {
   });
 }
 async function archiveSelection() {
-  const restore = archivedOnly.value;
+  const restore = showArchived.value;
   const targets = selectedConversations.value.filter((c) => (restore ? c.archived : !c.archived));
   const archived: string[] = [];
   let deletedVM = false;
@@ -2623,13 +2511,13 @@ const tagFilterPool = computed<ConversationWithParticipants[]>(() => {
   if (isSearching.value)
     return filterConversationsByParticipantQuery(
       filterConversationsByDay(
-        filterUnread(searchResults.value ?? []).filter((c) => !workspace.isPinnedAssistant(c.conversation_id)),
+        filterUnread(searchResults.value ?? []),
         selectedDay.value,
       ),
       selectedUsers.value,
       parsedQuery.value.includeUnattributed,
     );
-  const pool = filterUnread(listPool.value).filter((c) => !workspace.isPinnedAssistant(c.conversation_id));
+  const pool = filterUnread(listPool.value);
   return filterConversationsByParticipantQuery(
     filterConversationsByDay(pool, selectedDay.value),
     selectedUsers.value,
@@ -2731,7 +2619,6 @@ const addUserFilterTooltip = computed(() => ({
 const filterMenuDismissed = ref(false);
 const tagMenuOpen = computed(
   () =>
-    !workspaceMode &&
     searchOpen.value &&
     activeTagPrefix.value !== null &&
     !filterMenuDismissed.value,
@@ -2850,7 +2737,6 @@ const projectGroups = computed(() => {
     conversations: [] as Conversation[],
   };
   for (const conversation of displayedConversations.value) {
-    if (workspace.isPinnedAssistant(conversation.conversation_id)) continue;
     const project =
       memberships.get(conversation.conversation_id) ??
       props.composerProjects.get(conversation.conversation_id) ??
@@ -3084,7 +2970,6 @@ provide(DrawerCtxKey, {
   selectConversation: (c: Conversation) => emit("select-conversation", c),
   toggleSubagents,
   handleStartRename,
-  archive,
   conversationActions,
   openContextMenu,
   contextMenuId,
@@ -3121,43 +3006,5 @@ button.drawer-search-shelley:disabled {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-.drawer.nav-prod
-  > :not(
-    .drawer-header,
-    .workspace-assistant-row,
-    .server-reachability,
-    .drawer-row-error,
-    .vm-pane
-  ) {
-  display: none;
-}
-.vm-pane {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
-.nav-tabs {
-  display: flex;
-  gap: 0.125rem;
-  padding: 0.125rem;
-  border-radius: 0.5rem;
-  background: var(--bg-secondary);
-}
-.nav-tab {
-  padding: 0.125rem 0.625rem;
-  border: none;
-  border-radius: 0.375rem;
-  background: none;
-  color: var(--text-secondary);
-  font-size: var(--font-size-13);
-  font-weight: 500;
-  cursor: pointer;
-}
-.nav-tab.active {
-  background: var(--bg-base);
-  color: var(--text-primary);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
 }
 </style>

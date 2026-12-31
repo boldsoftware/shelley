@@ -511,14 +511,3 @@ func (q *Queries) UnpinAssistant(ctx context.Context, conversationID string) err
 	_, err := q.db.ExecContext(ctx, unpinAssistant, conversationID)
 	return err
 }
-
-const workspaceMode = `-- name: WorkspaceMode :one
-SELECT CAST(EXISTS (SELECT 1 FROM feature_flags WHERE name = 'workspace' AND trim(value) = 'true') AS BOOLEAN)
-`
-
-func (q *Queries) WorkspaceMode(ctx context.Context) (bool, error) {
-	row := q.db.QueryRowContext(ctx, workspaceMode)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
-}

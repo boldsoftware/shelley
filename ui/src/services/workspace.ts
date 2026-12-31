@@ -27,17 +27,14 @@ export interface Project {
   vm: ProjectVM | null;
   /** GitHub repositories attached through exe.dev GitHub integrations. */
   repos: ProjectRepo[];
-  /** The web page the project's view opens on, "" for none. */
-  page_url: string;
   /** Who the project's tasks commit as; both "" for the default commit
    * identity (Workspace.commit_identity). */
   commit_identity: CommitIdentity;
 }
 
 /** A project as created or saved: the server assigns its id and position,
- * and keeps its page_url and commit_identity when they are left out. */
-export type ProjectInput = Omit<Project, "id" | "position" | "page_url" | "commit_identity"> & {
-  page_url?: string;
+ * and keeps its commit_identity when it is left out. */
+export type ProjectInput = Omit<Project, "id" | "position" | "commit_identity"> & {
   commit_identity?: CommitIdentity;
 };
 
@@ -50,9 +47,8 @@ export interface CommitIdentity {
 /** Names and emails to offer as a commit identity. */
 export interface CommitIdentitySuggestions {
   names: string[];
-  /** source: a GitHub account's public email ("github"), its no-reply
-   * address ("github_noreply"), or the exe.dev account's ("exe_dev"). */
-  emails: { email: string; source: "github" | "github_noreply" | "exe_dev" }[];
+  /** source: the exe.dev account's ("exe_dev"). */
+  emails: { email: string; source: "exe_dev" }[];
   /** Sources that couldn't be read. */
   errors: string[];
 }
@@ -67,71 +63,6 @@ export interface ProjectRepo {
 export interface GithubRepo extends ProjectRepo {
   team: boolean;
 }
-
-/** Where a project's tasks run, as edited, for the exe.dev account views:
- * this host, copies of base, or a shared VM; integration acts as the user
- * ("" is this host's default). */
-export interface ProjectPlacement {
-  integration: string;
-  mode: "host" | "own" | "shared";
-  base: string;
-  shared_vm: string;
-}
-
-/** An integration of the user's exe.dev account. */
-export interface ExeAccountIntegration {
-  name: string;
-  type: string;
-  team: boolean;
-  /** The catalog or database title, or "". */
-  title: string;
-  comment: string;
-  repositories: string[];
-  /** Specs: vm:NAME, tag:NAME, auto:all. */
-  attachments: string[];
-  /** Attached to the project's tag. */
-  added: boolean;
-  /** Reaches every VM the project's tasks run on now. */
-  reaches: boolean;
-}
-
-export interface ExeAccountView {
-  integration: string;
-  /** The tag that brings integrations to the project's VMs, "" until
-   * something is added. */
-  tag: string;
-  vms: { vm_name: string; found: boolean; tags: string[]; tagged: boolean }[];
-  integrations: ExeAccountIntegration[];
-  /** Why the account can't be shown (e.g. a restricted key), or "". */
-  error: string;
-  /** Where to manage integrations on exe.dev, "" where unknown. */
-  manage_url: string;
-}
-
-export interface GithubAccount {
-  account: string;
-  github_login: string;
-  repos: { full_name: string; private: boolean }[];
-  /** Why this account's repositories can't be listed, or "". */
-  error: string;
-}
-
-/** The exe.dev environment, for the workspace's first-run cards. */
-export interface Onboarding {
-  /** The number to text this VM's Assistant at, "" where there is none. */
-  text_number: string;
-  /** A number is connected to this VM. */
-  text_connected: boolean;
-  /** The exe-dev integration a web app's VM is created through, "" for
-   * none, and a VM's hostname, with NAME for its name. */
-  exe_dev: string;
-  vm_host: string;
-}
-
-export type ExeAccountChange =
-  | { action: "add" | "remove"; name: string; team: boolean }
-  | { action: "tag" }
-  | { action: "github"; repository: string };
 
 /** Where a project's conversations run off this host: all on shared_vm if
  * it is set, else each on its own VM, copied from base, or new and empty
@@ -171,7 +102,7 @@ export interface ConversationVM {
    * created. */
   dir: string;
   conversation_archived: boolean;
-  /** A VM of its own the conversation moved away from (changeConversationVM):
+  /** A VM of its own the conversation moved away from:
    * kept until archiving the conversation deletes it. */
   replaced: boolean;
 }
@@ -223,8 +154,6 @@ export interface Workspace {
   runs: ActionRunSummary[];
   vms: ConversationVM[];
   base_vms: ProjectBaseVM[];
-  /** Whether the user dismissed the Assistant's onboarding card. */
-  onboarding_dismissed: boolean;
   /** The default commit identity, both "" for none. */
   commit_identity: CommitIdentity;
 }
@@ -244,30 +173,6 @@ export const workspaceApi = {
       "/api/github-repos",
       "Failed to load GitHub repositories",
     ),
-  /** The exe.dev account's integrations, as they reach the project's VMs. */
-  exeAccount: (project: string, placement: ProjectPlacement) =>
-    apiJSON<ExeAccountView>(
-      `/api/projects/${encodeURIComponent(project)}/exe-account?${new URLSearchParams({ ...placement })}`,
-      "Failed to load exe.dev integrations",
-    ),
-  /** Changes the account as the user clicked; "github" returns the
-   * project repository to add. */
-  changeExeAccount: (project: string, placement: ProjectPlacement, change: ExeAccountChange) =>
-    apiJSON<ProjectRepo | undefined>(
-      `/api/projects/${encodeURIComponent(project)}/exe-account`,
-      "exe.dev change failed",
-      "POST",
-      { ...placement, ...change },
-    ),
-  /** GitHub accounts connected to the exe.dev account, through exe-dev
-   * integration ("" for this host's default), with their repositories;
-   * none means GitHub isn't connected, setup_url ("" where unknown)
-   * connects it. */
-  githubAccounts: (integration: string) =>
-    apiJSON<{ accounts: GithubAccount[] | null; error: string; setup_url: string }>(
-      `/api/github-accounts?${new URLSearchParams({ integration })}`,
-      "Failed to load GitHub repositories",
-    ),
   /** Sets the default commit identity; both "" removes it. */
   setCommitIdentity: (identity: CommitIdentity) =>
     apiJSON<CommitIdentity>(
@@ -276,17 +181,12 @@ export const workspaceApi = {
       "PUT",
       identity,
     ),
-  /** Commit identities to offer, from the public profiles of GitHub
-   * accounts logins and the exe.dev account. */
-  commitIdentitySuggestions: (logins: string[]) =>
+  /** Commit identities to offer, from the exe.dev account. */
+  commitIdentitySuggestions: () =>
     apiJSON<CommitIdentitySuggestions>(
-      `/api/commit-identity/suggestions?${new URLSearchParams(logins.map((login) => ["login", login]))}`,
+      "/api/commit-identity/suggestions",
       "Failed to load commit identity suggestions",
     ),
-  /** What the first-run cards need from the exe.dev environment. */
-  onboarding: () => apiJSON<Onboarding>("/api/onboarding", "Failed to load onboarding"),
-  dismissOnboarding: () =>
-    apiJSON<void>("/api/onboarding/dismiss", "Failed to dismiss onboarding", "POST"),
   createProject: (project: ProjectInput) =>
     apiJSON<Project>("/api/projects", "Failed to create the project", "POST", project),
   /** Replaces project name's data; a different project.name renames it. */
@@ -314,16 +214,6 @@ export const workspaceApi = {
       "Failed to move the conversation",
       "PUT",
       { project },
-    ),
-  /** Moves an idle conversation's tools to vm from its next turn: null for
-   * this host, a shared_vm for an existing machine, else a new VM of its own
-   * (a copy of base, or empty). dir "" is the machine's default. */
-  changeConversationVM: (id: string, vm: ProjectVM | null, dir: string) =>
-    apiJSON<{ vm: ConversationVM | null; cwd: string }>(
-      `/api/conversation/${encodeURIComponent(id)}/vm`,
-      "Failed to change the machine",
-      "PUT",
-      { vm: vm && { base: vm.base, shared_vm: vm.shared_vm, integration: vm.integration }, dir },
     ),
   run: (id: string) =>
     apiJSON<ActionRun>(

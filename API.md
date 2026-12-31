@@ -751,8 +751,7 @@ one an agent or a client creates, is an ordinary conversation.
   notifications off; its next turn starts as the Assistant's.
 - Without an Assistant, a chat's first message makes one: the most recent
   texted chat's conversation that is in no project, or a new conversation
-  from the `Assistant` profile. In workspace mode, Shelley makes one at
-  startup. It is named `assistant` unless another conversation has that
+  from the `Assistant` profile. It is named `assistant` unless another conversation has that
   name.
 - The tools the Assistant answers with, `message_user` for texts and the
   Slack tools for Slack, are off by default and on in the `Assistant`

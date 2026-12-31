@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"shelley.exe.dev/db"
 	"shelley.exe.dev/featureflags"
 )
 
@@ -107,9 +106,6 @@ func (s *Server) featureFlagChanged(ctx context.Context, name string) error {
 			s.graphs.Unlock()
 		}
 		return err
-	}
-	if name == db.WorkspaceFlag {
-		return s.workspaceFlagChanged(ctx)
 	}
 	return nil
 }

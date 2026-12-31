@@ -15,8 +15,8 @@ import (
 	"shelley.exe.dev/llm"
 )
 
-// assistantChannelTest is a debug-channel server in workspace mode, whose
-// Assistant takes texted messages.
+// assistantChannelTest is a debug-channel server whose Assistant takes
+// texted messages.
 type assistantChannelTest struct {
 	t           *testing.T
 	server      *Server
@@ -38,8 +38,10 @@ func currentAssistant(t *testing.T, s *Server) string {
 func newAssistantChannelTest(t *testing.T) *assistantChannelTest {
 	t.Helper()
 	server, database, h, _ := debugChannelTestServer(t)
-	setWorkspaceFlag(t, server, "true")
-	id := currentAssistant(t, server)
+	id, err := server.ensureAssistant(t.Context(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return &assistantChannelTest{t: t, server: server, database: database, h: h, assistantID: id}
 }
 

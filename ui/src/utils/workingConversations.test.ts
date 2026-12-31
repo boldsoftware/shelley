@@ -3,7 +3,6 @@ import { test } from "node:test";
 import type { ConversationWithState } from "../types";
 import {
   activityMark,
-  anyTaskRunning,
   conversationActivities,
   conversationActivity,
   foldedProjectMark,
@@ -142,31 +141,4 @@ test("a project marks its rows' work only while folded", () => {
     foldedProjectMark(true, rows, marks({ idle: "hourglass", busy: "spinner" })),
     "spinner",
   );
-});
-
-test("a task runs while any conversation works or any action runs", () => {
-  const idle = conversation("idle");
-  const done = { status: "succeeded" };
-  for (const judged of [false, true]) {
-    assert.equal(anyTaskRunning([idle], [done], judged), false);
-    assert.equal(anyTaskRunning([], [], judged), false);
-    assert.equal(anyTaskRunning([idle, conversation("assistant", null, true)], [], judged), true);
-    assert.equal(anyTaskRunning([idle, conversation("sub", "idle", true)], [], judged), true);
-    assert.equal(anyTaskRunning([conversation("job", null, false, 1)], [], judged), true);
-    assert.equal(anyTaskRunning([idle], [done, { status: "running" }], judged), true);
-    // A subagent whose parent the list leaves out.
-    assert.equal(anyTaskRunning([conversation("sub", "gone", true)], [], judged), true);
-  }
-});
-
-test("judged, a task runs while any conversation isn't its user's move", () => {
-  const sub = conversation("sub", "asked", true);
-  assert.equal(anyTaskRunning([judgedConversation("asked", "user"), sub], [], false), true);
-  assert.equal(anyTaskRunning([judgedConversation("asked", "user"), sub], [], true), false);
-  assert.equal(
-    anyTaskRunning([judgedConversation("asked", "user", { running_background_jobs: 1 })], [], true),
-    false,
-  );
-  assert.equal(anyTaskRunning([judgedConversation("waits", "work")], [], true), true);
-  assert.equal(anyTaskRunning([judgedConversation("waits", "work")], [], false), false);
 });

@@ -245,8 +245,10 @@ func TestPublishConversationStateSkipsAssistant(t *testing.T) {
 	server, database, _ := newTestServer(t)
 	ch := recordTurnEnds(t, server)
 
-	setWorkspaceFlag(t, server, "true")
-	assistantID := currentAssistant(t, server)
+	assistantID, err := server.ensureAssistant(t.Context(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	conv, err := database.CreateConversation(t.Context(), nil, true, nil, nil, db.ConversationOptions{})
 	if err != nil {
 		t.Fatal(err)

@@ -326,8 +326,7 @@ body {
   color: var(--text-primary);
 }
 
-.text-secondary,
-.conversation-item-archived .conversation-title {
+.text-secondary {
   color: var(--text-secondary);
 }
 
@@ -776,8 +775,7 @@ body {
   pointer-events: none;
 }
 
-.conversation-query-editor-host,
-.project-form .project-repo-filters input {
+.conversation-query-editor-host {
   flex: 1;
   min-width: 0;
 }
@@ -1579,9 +1577,7 @@ body {
   letter-spacing: 0.02em;
 }
 
-.conversation-group-header:hover,
-.conversation-place:hover,
-.conversation-place[aria-expanded="true"] {
+.conversation-group-header:hover {
   background: var(--bg-secondary);
   color: var(--text-primary);
 }
@@ -1616,8 +1612,7 @@ body {
   padding: 0.25rem 0.5rem 0.5rem;
 }
 
-.conversation-item,
-.workspace-assistant-row {
+.conversation-item {
   width: 100%;
   text-align: left;
   padding: 0.75rem;
@@ -1631,13 +1626,11 @@ body {
 }
 
 .conversation-item:hover,
-.workspace-assistant-row:hover,
 .project-heading:not(.active):has(> a.project-select:hover) {
   background: color-mix(in srgb, var(--text-primary) 4%, transparent);
 }
 
 .conversation-item.active,
-.workspace-assistant-row.active,
 .project-heading.active {
   background: var(--primary);
   color: white;
@@ -1661,8 +1654,7 @@ body {
   font-style: italic;
 }
 
-.conversation-item .conversation-title,
-.workspace-assistant-row .conversation-title {
+.conversation-item .conversation-title {
   font-weight: 500;
   font-size: var(--font-size-14);
   overflow: hidden;
@@ -1670,8 +1662,7 @@ body {
   white-space: nowrap;
 }
 
-.conversation-item .conversation-preview,
-.workspace-assistant-row .conversation-preview {
+.conversation-item .conversation-preview {
   font-size: var(--font-size-12);
   color: var(--text-tertiary);
   overflow: hidden;
@@ -1681,7 +1672,6 @@ body {
 }
 
 .conversation-item.active .conversation-preview,
-.workspace-assistant-row.active .conversation-preview,
 .project-heading.active .conversation-group-count {
   color: rgba(255, 255, 255, 0.8);
 }
@@ -1982,8 +1972,7 @@ body {
   white-space: nowrap;
 }
 
-.message-reaction-count,
-.conversation-place-popover a i {
+.message-reaction-count {
   font-size: var(--font-size-11);
 }
 
@@ -4658,8 +4647,7 @@ diffs-container {
   opacity: 0.45;
 }
 
-.recording-status-dot.error,
-.conversation-place-dot.place-danger {
+.recording-status-dot.error {
   background: var(--error-text);
 }
 
@@ -11396,8 +11384,7 @@ svg {
   color: var(--text-secondary);
 }
 .integrations-notify-controls,
-.directory-picker-input-container,
-.project-repo-filters {
+.directory-picker-input-container {
   display: flex;
   gap: 0.5rem;
 }
@@ -15179,7 +15166,6 @@ kbd {
 }
 
 .conversation-item .working-indicator,
-.workspace-assistant-row .working-indicator,
 .project-heading .working-indicator {
   display: inline-block;
   align-self: center;
@@ -15192,7 +15178,6 @@ kbd {
 }
 
 .conversation-item.active .working-indicator,
-.workspace-assistant-row.active .working-indicator,
 .project-heading.active .working-indicator {
   background-color: white;
   color: white;
@@ -15248,8 +15233,7 @@ kbd {
   background: currentColor;
 }
 
-.conversation-item.active .drawer-interrupted-indicator,
-.workspace-assistant-row.active .workspace-assistant-icon {
+.conversation-item.active .drawer-interrupted-indicator {
   color: currentColor;
 }
 
@@ -15283,10 +15267,6 @@ kbd {
   align-self: flex-start;
   flex-shrink: 0;
   min-width: 1.75rem;
-}
-
-.workspace-mode .drawer-actions-top {
-  min-width: 1.5rem;
 }
 
 .conversation-time {
@@ -15475,76 +15455,6 @@ kbd {
 
 .drawer-row-end-chapters .conversation-time {
   margin-right: 0.125rem;
-}
-
-/* With a mouse, workspace mode's row buttons (Archive; Restore and Delete)
-   take the time's place while the row is pointed at, keyboard-focused or
-   confirming a delete, as a ⋯ menu does; touch screens, which can't point, show them
-   beside the time on the open row. */
-@media (hover: hover) and (pointer: fine) {
-  .workspace-mode .drawer-row-end {
-    display: grid;
-    justify-items: end;
-    align-items: center;
-  }
-  .workspace-mode .drawer-row-end > * {
-    grid-row: 1;
-    grid-column: 1;
-  }
-  .workspace-mode .drawer-row-end .drawer-chapters-toggle {
-    grid-column: 2;
-  }
-  .workspace-mode .drawer-row-end .conversation-time,
-  .workspace-mode .drawer-row-end .drawer-working-indicator {
-    margin-right: 0.25rem;
-  }
-  /* A working row's dot, in the time's place, makes way for the buttons. */
-  .workspace-mode .drawer-row-end .drawer-working-indicator {
-    transition: margin-right 0.15s;
-  }
-  .workspace-mode
-    .conversation-item:is(
-      .context-menu-target,
-      :hover,
-      :focus-visible,
-      :has(:focus-visible, .drawer-actions-trigger[aria-expanded="true"])
-    )
-    .drawer-row-end:has(.drawer-actions-trigger)
-    .drawer-working-indicator {
-    margin-right: 2.25rem;
-  }
-  .workspace-mode
-    .conversation-item:is(
-      .context-menu-target,
-      :hover,
-      :focus-visible,
-      :has(:focus-visible, .drawer-actions-trigger[aria-expanded="true"], .drawer-delete-confirm)
-    )
-    .drawer-row-end:has(.drawer-actions-trigger, .drawer-delete-confirm)
-    .conversation-time,
-  .workspace-mode
-    .conversation-item:not(
-      .context-menu-target,
-      :hover,
-      :focus-visible,
-      :has(:focus-visible, .drawer-actions-trigger[aria-expanded="true"], .drawer-delete-confirm)
-    )
-    .drawer-actions-top
-    > * {
-    opacity: 0;
-    transition: opacity 0.15s;
-    /* Faded out, it still sits over what took its place, in its own
-       stacking context (opacity below 1 makes one), and would take the
-       pointer from a button at full opacity, which has none. */
-    pointer-events: none;
-  }
-}
-
-@media (hover: none), (pointer: coarse) {
-  .workspace-mode .conversation-item:not(.active) .drawer-actions-top > * {
-    opacity: 0;
-    visibility: hidden;
-  }
 }
 
 /* Inline delete confirmation rendered in place of the trash icon. */
@@ -18987,7 +18897,6 @@ kbd {
   .btw-inline-spinner,
   .command-palette-spinner,
   .conversation-loading-bar-fill,
-  .conversation-place-dot.place-progress,
   .export-spinner,
   .message-voice-btn.listening,
   .patch-tool-running,
@@ -19247,19 +19156,6 @@ kbd {
 
 /* The Assistant's row, pinned above the drawer's lists; otherwise styled as a
    .conversation-item. */
-.workspace-assistant-row {
-  width: auto;
-  flex-shrink: 0;
-  margin: 0.25rem 0.375rem 0;
-  color: inherit;
-  text-decoration: none;
-}
-
-.workspace-assistant-icon {
-  margin-right: 0.375rem;
-  color: var(--primary);
-  font-size: var(--font-size-12);
-}
 
 .project-list {
   padding-bottom: 0.5rem;
@@ -19334,19 +19230,9 @@ kbd {
   flex-shrink: 0;
 }
 
-.project-heading .project-icon-button,
-.workspace-mode .drawer-actions-trigger.btn-icon-sm {
+.project-heading .project-icon-button {
   width: 1.5rem;
   height: 1.5rem;
-}
-
-/* Workspace mode shows a project's + while its heading is hovered or
-   focused; touch screens, which can't hover, keep it. */
-@media not (pointer: coarse) {
-  .workspace-mode .project-heading:not(:hover, :focus-within) .project-icon-button {
-    opacity: 0;
-    transition: opacity 0.1s;
-  }
 }
 
 /* A new project's row while its name is typed. */
@@ -19553,19 +19439,9 @@ kbd {
   min-width: 0;
 }
 
-.project-choice > span > .project-muted,
-.project-repo-name > .project-muted {
+.project-choice > span > .project-muted {
   flex-basis: 100%;
   line-height: 1.4;
-}
-
-.project-badge {
-  padding: 0.05rem 0.45rem;
-  border-radius: 1rem;
-  background: var(--blue-bg);
-  color: var(--blue-text);
-  font-size: var(--font-size-11);
-  font-weight: 600;
 }
 
 .project-empty-repos {
@@ -19586,16 +19462,13 @@ kbd {
   font-size: var(--font-size-13);
 }
 
-.project-repo-links a,
-.project-section-link {
+.project-repo-links a {
   color: var(--link-color);
   text-decoration: none;
   white-space: nowrap;
 }
 
-.project-repo-links .pi,
-.project-section-link .pi,
-.project-connect-button .pi-external-link {
+.project-repo-links .pi {
   font-size: var(--font-size-11);
   vertical-align: baseline;
 }
@@ -19618,102 +19491,9 @@ kbd {
   border-radius: 0.5rem;
 }
 
-.project-section-heading .text-button,
-.project-section-link {
+.project-section-heading .text-button {
   margin-top: 0.5rem;
   font-size: var(--font-size-12);
-}
-
-/* A notice: e.g. exe.dev refusing a restricted integration. */
-.project-notice {
-  margin: 0;
-  padding: 0.6rem 0.8rem;
-  border: 1px solid var(--warning-border);
-  border-radius: 0.5rem;
-  background: var(--warning-bg);
-  color: var(--warning-text);
-  font-size: var(--font-size-13);
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
-.project-github-connect {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.project-connect-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.45rem 0.9rem;
-  border-radius: 0.5rem;
-  background: var(--text-primary);
-  color: var(--bg-base);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.project-form .project-repo-filters select {
-  flex: none;
-  width: auto;
-  max-width: 40%;
-}
-
-/* A long list of repositories or integrations, one compact row each. */
-.project-repo-list {
-  max-height: 26rem;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: 0.6rem;
-  list-style: none;
-}
-
-.project-repo-row {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  padding: 0.45rem 0.75rem;
-  border-top: 1px solid var(--border);
-}
-
-.project-repo-row:first-child {
-  border-top: 0;
-}
-
-.project-repo-row.selected {
-  background: var(--bg-secondary);
-  box-shadow: inset 3px 0 0 var(--primary);
-}
-
-.project-repo-row > .pi {
-  flex: none;
-  color: var(--text-secondary);
-}
-
-.project-repo-name {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.1rem 0.5rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.project-repo-none {
-  padding: 0.75rem;
-  text-align: center;
-}
-
-.project-badge-plain {
-  background: var(--bg-tertiary);
-  color: var(--text-secondary);
-  font-weight: 500;
 }
 
 .project-action-editor {
@@ -19798,32 +19578,8 @@ kbd {
   padding-bottom: 0.375rem;
 }
 
-/* Workspace mode's drawer is denser. */
-.workspace-mode .drawer-header {
-  padding: 0.5rem 0.5rem 0.5rem 0.75rem;
-}
-
-.workspace-mode .conversation-list,
-.workspace-mode .drawer-day-filter ~ .drawer-body .conversation-list,
-.workspace-mode .drawer-search ~ .drawer-body .conversation-list {
-  padding: 0.25rem 0.375rem;
-}
-
-.workspace-mode .conversation-item,
-.workspace-assistant-row {
-  padding: 0.375rem 0.5rem;
-  border-radius: 0.375rem;
-  margin-bottom: 0.125rem;
-  line-height: 1.4;
-}
-
 /* The mobile drawer keeps finger-sized targets. */
 @media (max-width: 768px) {
-  .workspace-mode .conversation-item,
-  .workspace-assistant-row {
-    padding: 0.5rem 0.625rem;
-  }
-
   .project-select {
     padding-block: 0.5rem;
   }
@@ -19862,22 +19618,10 @@ kbd {
   margin-left: calc(var(--project-toggle-width) - 0.125rem);
 }
 
-.row-size-short .workspace-assistant-row {
-  min-height: 1.75rem;
-  padding: 0.125rem 0.5rem 0.125rem 0.125rem;
-}
-
 .row-size-short .conversation-item .conversation-title {
   min-width: 0;
   font-size: var(--font-size-13);
   font-weight: 400;
-}
-
-.row-size-short .workspace-assistant-icon {
-  display: inline-block;
-  width: var(--project-toggle-width);
-  margin-right: 0.25rem;
-  text-align: center;
 }
 
 .row-size-short .drawer-interrupted-indicator {
@@ -19887,8 +19631,7 @@ kbd {
 
 /* The mobile drawer keeps finger-sized targets, ⋯ under +. */
 @media (max-width: 768px) {
-  .row-size-short .conversation-item,
-  .row-size-short .workspace-assistant-row {
+  .row-size-short .conversation-item {
     min-height: 2.25rem;
     padding-right: 0.625rem;
   }
@@ -19944,90 +19687,10 @@ kbd {
   max-width: 14rem;
 }
 
-/* PrimeVue has no overlay font-size token; match the status bar's scale. */
-.p-select-overlay.project-picker-panel {
-  min-width: 10rem;
-  font-size: var(--font-size-13);
-}
-
-/* Workspace mode's title row: the title gives way first, then the page
-   tabs, which scroll; where the task runs is one icon after them. */
+/* A title row's title gives way first. */
 .header-title-yields {
   flex-shrink: 1000;
   min-width: 4rem;
-}
-
-.conversation-place {
-  position: relative;
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  margin-left: -0.25rem;
-  border: none;
-  border-radius: 0.3rem;
-  background: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.conversation-place > .conversation-place-dot {
-  position: absolute;
-  right: 0.2rem;
-  bottom: 0.25rem;
-  box-shadow: 0 0 0 2px var(--bg-base);
-}
-
-.conversation-place-dot {
-  display: inline-block;
-  width: 0.45rem;
-  height: 0.45rem;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.conversation-place-dot.place-success {
-  background: var(--success-text);
-}
-
-.conversation-place-dot.place-warning {
-  background: var(--warning-text);
-}
-
-.conversation-place-dot.place-neutral {
-  background: var(--text-tertiary);
-}
-
-.conversation-place-dot.place-progress {
-  background: var(--link-color);
-  animation: pulse 1.2s ease-in-out infinite;
-}
-
-.conversation-place-popover {
-  max-width: min(22rem, calc(100vw - 1rem));
-  font-size: var(--font-size-13);
-}
-
-.conversation-place-popover p {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.conversation-place-popover p + p {
-  margin-top: 0.4rem;
-}
-
-.conversation-place-path {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-12);
-  color: var(--text-secondary);
-}
-
-.project-header > .project-header-row > .customization-status {
-  margin: 0;
-  font-size: var(--font-size-13);
 }
 
 /* Secrets (docs/secrets.md): the pill in messages, the composer's row, and

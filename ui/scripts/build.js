@@ -384,13 +384,10 @@ async function build() {
       }
     }
     fs.writeFileSync("dist/SymbolsNerdFontMono.woff2", await symbolsNerdFont());
-    // Workspace mode's favicon (the server inlines it) and home-screen icon.
-    fs.copyFileSync("src/vue/assets/exe-fish.svg", "dist/exe-fish.svg");
     for (const [icon, file, size] of [
       ["src/app-icon.svg", "icon-192.png", 192],
       ["src/app-icon.svg", "icon-512.png", 512],
       ["src/app-icon.svg", "apple-touch-icon.png", 180],
-      ["src/exe-app-icon.svg", "exe-apple-touch-icon.png", 180],
     ]) {
       const png = new Resvg(fs.readFileSync(icon), {
         fitTo: { mode: "width", value: size },
