@@ -120,6 +120,8 @@ func TestChapterIndexResults(t *testing.T) {
 		{name: "first opening message", reply: `{"chapters":[{"title":"Migration choices","message_id":"%s"}]}`, wantChapters: 1},
 		{name: "second opening message", reply: `{"chapters":[{"title":"Migration choices","message_id":"%s"}]}`, wantChapters: 1, anchor: 2},
 		{name: "no shift", reply: `{"chapters":[]}`},
+		{name: "fenced chapter", reply: "```json\n" + `{"chapters":[{"title":"Migration choices","message_id":"u2"}]}` + "\n```", wantChapters: 1, anchor: 2},
+		{name: "malformed fenced JSON", reply: "```json\n{\"chapters\":[}\n```", wantError: true},
 		{name: "missing chapters", reply: `{}`, wantError: true},
 		{name: "null chapters", reply: `{"chapters":null}`, wantError: true},
 		{name: "invalid json", reply: `not json`, wantError: true},

@@ -188,7 +188,7 @@ func (cm *ConversationManager) indexChapters(ctx context.Context, endSeq int64, 
 	var result struct {
 		Chapters *[]db.ConversationChapter `json:"chapters"`
 	}
-	if err := json.Unmarshal([]byte(llm.FirstText(response)), &result); err != nil {
+	if err := json.Unmarshal([]byte(unfence(llm.FirstText(response))), &result); err != nil {
 		return fmt.Errorf("decode chapter index: %w", err)
 	}
 	if result.Chapters == nil {
