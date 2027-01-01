@@ -160,3 +160,120 @@ func TestTurnSeen(t *testing.T) {
 		}
 	})
 }
+
+// TestTurnSeenWhilePreparingPushes checks that a turn end seen while its
+// pushes are being prepared is neither sent nor marked as pushed.
+func TestTurnSeenWhilePreparingPushes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newExeNotifyTestServer(t)
+		owed := &owedTurnEnd{}
+		s.owedTurnEnds["c"] = owed
+		prepared := false
+		s.holdTurnEnd("c", 5, owed, true, func() func() {
+			prepared = true
+			s.seeTurnEnd("c", 5)
+			return func() { t.Error("pushed a seen turn end") }
+		})
+		time.Sleep(turnSeenGrace)
+		synctest.Wait()
+		if !prepared {
+			t.Error("pushes were not prepared")
+		}
+		if _, ok := s.exePushed["c"]; ok {
+			t.Error("marked a seen turn end as pushed")
+		}
+	})
+}
+
+// TestDeleteDropsHeldPushes checks that deleting a conversation drops the
+// pushes held for its turn end.
+func TestDeleteDropsHeldPushes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newExeNotifyTestServer(t)
+		conv, err := s.db.CreateConversation(t.Context(), nil, true, nil, nil, db.ConversationOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		owed := &owedTurnEnd{}
+		s.owedTurnEnds[conv.ConversationID] = owed
+		s.holdTurnEnd(conv.ConversationID, 5, owed, true, func() func() {
+			t.Error("prepared a deleted conversation's pushes")
+			return nil
+		})
+		if err := s.deleteConversation(t.Context(), conv.ConversationID); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(turnSeenGrace)
+		synctest.Wait()
+	})
+}
+
+// TestHeldPushesUseCurrentName checks that a conversation renamed while its
+// turn end's pushes are held is pushed under its new name.
+func TestHeldPushesUseCurrentName(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newExeNotifyTestServer(t)
+		defer stopActiveConversationLoops(s)
+		s.hooksDir = t.TempDir()
+		s.exeNotifyOnce.Do(func() { s.exeNotifyDetected = true })
+		type push struct {
+			Title string            `json:"title"`
+			Data  map[string]string `json:"data"`
+		}
+		pushes := make(chan push, 10)
+		s.hookClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			var p push
+			if err := json.NewDecoder(req.Body).Decode(&p); err != nil {
+				t.Errorf("decode push: %v", err)
+			}
+			pushes <- p
+			return testHTTPResponse(http.StatusOK, `{}`), nil
+		})}
+		events := make(chan notifications.Event, 10)
+		s.notifDispatcher.Register(notificationChannelFunc(func(ctx context.Context, event notifications.Event) error {
+			events <- event
+			return nil
+		}))
+		mux := http.NewServeMux()
+		s.RegisterRoutes(mux)
+		post := func(path, body string, want int) {
+			t.Helper()
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))
+			if w.Code != want {
+				t.Fatalf("POST %s: %d %s", path, w.Code, w.Body)
+			}
+		}
+
+		oldName := "old-name"
+		conv, err := s.db.CreateConversation(t.Context(), &oldName, true, nil, nil, db.ConversationOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := "/api/conversation/" + conv.ConversationID
+		post(path+"/chat", `{"message":"echo: hi","model":"predictable"}`, http.StatusAccepted)
+		synctest.Wait()
+		if s.IsAgentWorking(conv.ConversationID) {
+			t.Fatal("turn did not end")
+		}
+		if len(pushes) != 0 || len(events) != 0 {
+			t.Fatal("pushed before the rename")
+		}
+		post(path+"/rename", `{"slug":"new-name"}`, http.StatusOK)
+		time.Sleep(turnSeenGrace)
+		synctest.Wait()
+
+		if len(pushes) != 1 || len(events) != 1 {
+			t.Fatalf("%d pushes and %d events, want 1 of each", len(pushes), len(events))
+		}
+		wantURL := s.conversationURL("new-name")
+		p := <-pushes
+		if p.Title != "new-name" || p.Data["conversation_title"] != "new-name" || p.Data["conversation_url"] != wantURL {
+			t.Errorf("push = %+v, want new-name at %s", p, wantURL)
+		}
+		payload := (<-events).Payload.(notifications.AgentDonePayload)
+		if payload.ConversationTitle != "new-name" || payload.ConversationURL != wantURL {
+			t.Errorf("event = %+v, want new-name at %s", payload, wantURL)
+		}
+	})
+}

@@ -218,6 +218,10 @@ func (s *Server) stopDeletedConversationManagers(ids []string) {
 		// Nothing is left to settle its turn end.
 		delete(s.owedTurnEnds, id)
 		delete(s.judgingTurnEnds, id)
+		if held := s.heldTurnEnds[id]; held != nil {
+			held.timer.Stop()
+			delete(s.heldTurnEnds, id)
+		}
 	}
 	s.mu.Unlock()
 	for _, manager := range managers {

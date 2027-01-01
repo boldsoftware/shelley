@@ -19,14 +19,17 @@ type heldTurnEnd struct {
 	timer *time.Timer
 }
 
-// holdTurnEnd runs push after turnSeenGrace, unless seeTurnEnd sees the turn
-// end (through seq) first, or a later turn end of the conversation replaces
-// it. The turn end stops being owed as its pushes are held, so whatever
-// overtakes it finds one or the other: holdTurnEnd reports whether owed was
-// still owed, and holds nothing if not. Nor does it if a client saw the turn
-// end while it was owed for its verdict; after a wait on work, the pushes say
-// more than that client saw: that the conversation went idle.
-func (s *Server) holdTurnEnd(conversationID string, seq int64, owed *owedTurnEnd, push func()) bool {
+// holdTurnEnd sends a turn end's pushes after turnSeenGrace, unless
+// seeTurnEnd sees the turn end (through seq) first, or a later turn end of
+// the conversation replaces it. After the grace, prepare returns the send,
+// or nil for none; the turn end stays held while it runs, so it can still be
+// seen. viaGateway is whether the notify gateway is among the pushes. The
+// turn end stops being owed as its pushes are held, so whatever overtakes it
+// finds one or the other: holdTurnEnd reports whether owed was still owed,
+// and holds nothing if not. Nor does it if a client saw the turn end while
+// it was owed for its verdict; after a wait on work, the pushes say more
+// than that client saw: that the conversation went idle.
+func (s *Server) holdTurnEnd(conversationID string, seq int64, owed *owedTurnEnd, viaGateway bool, prepare func() func()) bool {
 	held := &heldTurnEnd{seq: seq}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -43,14 +46,19 @@ func (s *Server) holdTurnEnd(conversationID string, seq int64, owed *owedTurnEnd
 	}
 	s.heldTurnEnds[conversationID] = held
 	held.timer = time.AfterFunc(turnSeenGrace, func() {
+		send := prepare()
 		s.mu.Lock()
 		due := s.heldTurnEnds[conversationID] == held
 		if due {
 			delete(s.heldTurnEnds, conversationID)
 		}
+		if due && send != nil && viaGateway {
+			// Marked before sending, so a message racing the push still clears it.
+			s.exePushed[conversationID] = seq
+		}
 		s.mu.Unlock()
-		if due {
-			push()
+		if due && send != nil {
+			send()
 		}
 	})
 	return true

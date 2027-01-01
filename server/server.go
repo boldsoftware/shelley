@@ -2583,20 +2583,28 @@ func (s *Server) sendTurnEnd(ctx context.Context, conv *generated.Conversation, 
 	if err != nil {
 		s.logger.Error("Failed to look for a reply address", "conversationID", conv.ConversationID, "error", err)
 	}
-	held := s.holdTurnEnd(conv.ConversationID, seenSeq, owed, func() {
+	viaGateway := replyID == "" && slices.ContainsFunc(hooks, func(h db.ConversationHook) bool { return h.URL == exeNotifyGatewayURL })
+	held := s.holdTurnEnd(conv.ConversationID, seenSeq, owed, viaGateway, func() func() {
 		if replyID != "" {
-			return
+			return nil
 		}
-		// Mark before sending, so a message racing the push still clears it.
-		if slices.ContainsFunc(hooks, func(h db.ConversationHook) bool { return h.URL == exeNotifyGatewayURL }) {
-			s.mu.Lock()
-			s.exePushed[conv.ConversationID] = seenSeq
-			s.mu.Unlock()
+		// The conversation may have been renamed while the pushes were held.
+		current, err := s.db.GetConversationByID(pushCtx, conv.ConversationID)
+		if err != nil {
+			s.logger.Error("Failed to load conversation for end-of-turn pushes", "conversationID", conv.ConversationID, "error", err)
+			return nil
 		}
-		for _, hook := range hooks {
-			go s.sendEndOfTurnHook(pushCtx, hook, event)
+		pushPayload := payload
+		pushPayload.ConversationTitle = derefString(current.Slug)
+		pushPayload.ConversationURL = s.conversationURL(pushPayload.ConversationTitle)
+		pushEvent := event
+		pushEvent.Payload = pushPayload
+		return func() {
+			for _, hook := range hooks {
+				go s.sendEndOfTurnHook(pushCtx, hook, pushEvent)
+			}
+			s.notifDispatcher.Dispatch(pushCtx, pushEvent)
 		}
-		s.notifDispatcher.Dispatch(pushCtx, event)
 	})
 	if !held {
 		return nil // another turn started meanwhile
