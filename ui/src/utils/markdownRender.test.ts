@@ -372,7 +372,8 @@ assert(!withoutId.includes("<img"), "local image dropped with no messageId to au
   // stay links.
   root.innerHTML = renderMarkdownToSafeHTML(
     "[a](/tmp/sbx/a.png) [b](out/b.csv) [c](report.md) [d](sandbox:/tmp/d.png) " +
-      "[e](https://x.test/e.png) [f](/c/abc?message_id=1) [g](#top) [h](mailto:h@x.test)",
+      "[e](https://x.test/e.png) [f](/c/abc?message_id=1) [g](#top) [h](mailto:h@x.test) " +
+      "[i](/mcp/login/readwise)",
     "msg-1",
   );
   const hrefs = [...root.querySelectorAll("a")].map((a) => a.getAttribute("href"));
@@ -385,10 +386,16 @@ assert(!withoutId.includes("<img"), "local image dropped with no messageId to au
     "/c/abc?message_id=1",
     "#top",
     "mailto:h@x.test",
+    "/mcp/login/readwise",
   ];
   assert(
     JSON.stringify(hrefs) === JSON.stringify(want),
     `plain local links: ${JSON.stringify(hrefs)}`,
+  );
+  const mcpLogin = root.querySelectorAll("a")[8];
+  assert(
+    mcpLogin?.getAttribute("target") === "_blank" && !mcpLogin.hasAttribute("download"),
+    "mcp login link opens in a new tab, not as a download",
   );
   const image = root.querySelector("a");
   assert(

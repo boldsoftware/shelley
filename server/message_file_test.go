@@ -648,6 +648,8 @@ func TestLinkedFilePath(t *testing.T) {
 		"//host/a.png":         "",
 		"/c/abc?message_id=1":  "",
 		"/api/message/x/file":  "",
+		"/mcp/login/readwise":  "",
+		"/mcp/oauth/callback":  "",
 		"https://example.com/": "",
 		"mailto:a@b.c":         "",
 		"localhost:8000/a":     "",
