@@ -1,0 +1,126 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "Navigate to /new. Wait for exactly two visible .conversation-item[data-conversation-id] rows, both with a [data-tag=\"docs\"] chip. Either initial order is valid. Save their conversation IDs in DOM order in sessionStorage so they survive reload. Right-click the second row and click the menu item \"Pin\". Check that both IDs are now in reverse order and the first row shows an svg.conversation-pin in its header, no [data-tag=\"pin\"] chip, and still has its docs chip. Reload. Check both IDs are still in reverse order and the first row still has the pin. Right-click it and click \"Unpin\". Check both IDs are back in the saved order and the second row has no pin and still has its docs chip.",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/new"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".conversation-item[data-conversation-id] [data-tag='docs']",
+      "timeout": "15s"
+    },
+    {
+      "action": "assert_count",
+      "selector": ".conversation-item[data-conversation-id]:has([data-tag='docs'])",
+      "count": 2
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const rows = document.querySelectorAll('.conversation-item[data-conversation-id]:has([data-tag=\"docs\"])'); const ids = [...rows].map(r =\u003e r.getAttribute('data-conversation-id')); sessionStorage.setItem('conv_ids', JSON.stringify(ids)); return ids; })()",
+      "save": "INITIAL_IDS"
+    },
+    {
+      "action": "eval",
+      "expression": "JSON.parse(sessionStorage.getItem('conv_ids'))[0]",
+      "save": "ID0"
+    },
+    {
+      "action": "eval",
+      "expression": "JSON.parse(sessionStorage.getItem('conv_ids'))[1]",
+      "save": "ID1"
+    },
+    {
+      "action": "click",
+      "selector": ".conversation-item[data-conversation-id='{{ID1}}']",
+      "button": "right"
+    },
+    {
+      "action": "wait_text",
+      "text": "Pin",
+      "timeout": "10s"
+    },
+    {
+      "action": "click",
+      "role": "menuitem",
+      "name": "Pin"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const rows = document.querySelectorAll('.conversation-item[data-conversation-id]:has([data-tag=\"docs\"])'); return [...rows].map(r =\u003e r.getAttribute('data-conversation-id')); })()",
+      "expect": "[\"{{ID1}}\",\"{{ID0}}\"]",
+      "timeout": "10s"
+    },
+    {
+      "action": "assert_visible",
+      "selector": ".conversation-item[data-conversation-id='{{ID1}}'] svg.conversation-pin"
+    },
+    {
+      "action": "assert_count",
+      "selector": ".conversation-item[data-conversation-id='{{ID1}}'] [data-tag='pin']",
+      "count": 0
+    },
+    {
+      "action": "assert_visible",
+      "selector": ".conversation-item[data-conversation-id='{{ID1}}'] [data-tag='docs']"
+    },
+    {
+      "action": "reload"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".conversation-item[data-conversation-id] [data-tag='docs']",
+      "timeout": "15s"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const rows = document.querySelectorAll('.conversation-item[data-conversation-id]:has([data-tag=\"docs\"])'); return [...rows].map(r =\u003e r.getAttribute('data-conversation-id')); })()",
+      "expect": "[\"{{ID1}}\",\"{{ID0}}\"]",
+      "timeout": "10s"
+    },
+    {
+      "action": "assert_visible",
+      "selector": ".conversation-item[data-conversation-id='{{ID1}}'] svg.conversation-pin"
+    },
+    {
+      "action": "click",
+      "selector": ".conversation-item[data-conversation-id='{{ID1}}']",
+      "button": "right"
+    },
+    {
+      "action": "wait_text",
+      "text": "Unpin",
+      "timeout": "10s"
+    },
+    {
+      "action": "click",
+      "role": "menuitem",
+      "name": "Unpin"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const rows = document.querySelectorAll('.conversation-item[data-conversation-id]:has([data-tag=\"docs\"])'); return [...rows].map(r =\u003e r.getAttribute('data-conversation-id')); })()",
+      "expect": "[\"{{ID0}}\",\"{{ID1}}\"]",
+      "timeout": "10s"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": ".conversation-item[data-conversation-id='{{ID1}}'] svg.conversation-pin"
+    },
+    {
+      "action": "assert_visible",
+      "selector": ".conversation-item[data-conversation-id='{{ID1}}'] [data-tag='docs']"
+    }
+  ],
+  "metadata": {
+    "created_at": "2027-01-01T23:52:25.126825072Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 345420,
+    "output_tokens": 4501,
+    "estimated_cost_usd": 0.2489427,
+    "mode": "generated"
+  }
+}

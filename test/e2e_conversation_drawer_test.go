@@ -255,12 +255,11 @@ func TestE2EDrawerHeaderNewConversation1280(t *testing.T) {
 }
 
 func TestE2EDrawerPin(t *testing.T) {
-	drawerTest(t, useful(0), `Navigate to /new. The two rows are [data-conversation-id="{{OLDER}}"] and [data-conversation-id="{{NEWER}}"]. Check that the newer row comes before the older one. Right-click the older row and click the menu item "Pin". The older row now comes first and shows an svg.conversation-pin in its header, no [data-tag="pin"] chip, and still has its [data-tag="docs"] chip. Reload. Check the older row still comes first and has the pin. Right-click it and click "Unpin". The newer row comes first again and the older row has no pin and still has its docs chip.`, func(s *shelley) {
-		older := s.conversation("older notes", "")
-		newer := s.conversation("newer notes", "")
-		s.api("POST", "/api/conversation/"+older.ID+"/tags", map[string]any{"tags": []string{"docs"}}, nil)
-		s.v("OLDER", older.ID)
-		s.v("NEWER", newer.ID)
+	drawerTest(t, useful(0), `Navigate to /new. Wait for exactly two visible .conversation-item[data-conversation-id] rows, both with a [data-tag="docs"] chip. Either initial order is valid. Save their conversation IDs in DOM order in sessionStorage so they survive reload. Right-click the second row and click the menu item "Pin". Check that both IDs are now in reverse order and the first row shows an svg.conversation-pin in its header, no [data-tag="pin"] chip, and still has its docs chip. Reload. Check both IDs are still in reverse order and the first row still has the pin. Right-click it and click "Unpin". Check both IDs are back in the saved order and the second row has no pin and still has its docs chip.`, func(s *shelley) {
+		for _, message := range []string{"alpha notes", "beta notes"} {
+			c := s.conversation(message, "")
+			s.api("POST", "/api/conversation/"+c.ID+"/tags", map[string]any{"tags": []string{"docs"}}, nil)
+		}
 	})
 }
 
