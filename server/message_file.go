@@ -124,7 +124,7 @@ func linkedFilePath(dest string) (string, bool) {
 	if p, ok := strings.CutPrefix(dest, sandboxScheme); ok {
 		return p, true
 	}
-	for _, prefix := range []string{"#", "?", "//", "/c/", "/api/"} {
+	for _, prefix := range []string{"#", "?", "//", "/c/", "/api/", "/mcp/"} {
 		if strings.HasPrefix(dest, prefix) {
 			return "", false
 		}

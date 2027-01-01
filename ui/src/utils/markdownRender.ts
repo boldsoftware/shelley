@@ -62,7 +62,8 @@ function destinationFile(path: string): string {
 // Models link files they made either way.
 export function linkedFilePath(href: string): string | undefined {
   if (href.startsWith(SANDBOX_SCHEME)) return destinationFile(href.slice(SANDBOX_SCHEME.length));
-  if (["#", "?", "//", "/c/", "/api/"].some((prefix) => href.startsWith(prefix))) return undefined;
+  if (["#", "?", "//", "/c/", "/api/", "/mcp/"].some((prefix) => href.startsWith(prefix)))
+    return undefined;
   if (href === "" || /^[a-z][a-z0-9+.-]*:/i.test(href)) return undefined;
   return destinationFile(href);
 }
