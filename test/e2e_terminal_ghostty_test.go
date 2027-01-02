@@ -75,11 +75,11 @@ func TestE2ETerminalGhosttyThemeSwitchKeys(t *testing.T) {
 5. Eval: window.__focused = []; document.addEventListener("focusin", (e) => window.__focused.push(e.target.closest(".terminal-panel-content") ? "terminal" : "elsewhere")).
 6. Focus the input (eval .focus()). Eval: window.__oldCanvas = the terminal's canvas.
 7. Set the theme to dark. window.__oldCanvas.isConnected should become false. The background should become exactly "`+dark+`".
-8. Read all output until it contains {{SCREEN}}. Then window.__focused must not contain "terminal" (check once).
+8. Read all output until it contains {{SCREEN}}. Insert focuses the message input after updating its value. Wait for [data-testid="message-input"] to be focused (assert_focused, do not focus it yourself). Then window.__focused must not contain "terminal" (check once).
 9. A focused terminal stays focused: focus the terminal's input, '`+visibleTerminal+` textarea[aria-label="Terminal input"]' (eval .focus()). Eval: window.__oldCanvas = the terminal's canvas; window.__mark = window.__sockets.length.
 10. Set the theme to light. window.__oldCanvas.isConnected should become false. The background should become exactly "`+light+`". The terminal's input should be focused (assert_focused).
 11. Focus returns before the replacement socket opens. Wait for the replay without moving focus through the composer: eval window.__sockets.slice(window.__mark).some((s) => s.termId && s.outputs > 0) should become true.
-12. Press Control+v, then Control+Shift+c, then q (press_key, on the focused terminal input).
+12. The terminal's input should still be focused (assert_focused). Press Control+v, then Control+Shift+c, then q (press_key without a selector: the keys must go to whatever has focus, and a selector would refocus the terminal).
 13. There should be exactly 1 ".terminal-panel-tab-success".
 14. Read all output until it matches /keys=\$'\\026'/ (Ctrl+V reached the program as ^V; Ctrl+Shift+C neither pasted nor sent ^C).`), func(s *shelley) {
 		s.v("SCREEN", "ghostty-ready A"+strings.Repeat(" ", 8)+"B 漢字 👩\u200d💻")
