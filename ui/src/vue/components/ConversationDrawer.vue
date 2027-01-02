@@ -861,11 +861,12 @@
       </Button>
     </div>
 
+    <!-- PrimeVue waits for enter to finish before focusing the menu for Escape. -->
     <ContextMenu
       ref="contextMenuRef"
       :model="contextMenuItems"
       :aria-label="t('actions')"
-      :pt="navMenuPt('conversation-context-menu')"
+      :pt="{ ...navMenuPt('conversation-context-menu'), transition: { css: false } }"
       @hide="onContextMenuHide"
     />
   </div>
@@ -1900,7 +1901,6 @@ async function moveConversation(id: string, project: string) {
 // One right-click menu serves every row; opening it on another row moves it.
 const contextMenuRef = ref<InstanceType<typeof ContextMenu> | null>(null);
 const contextMenuId = ref<string | null>(null);
-// Kept after hiding so the items don't vanish while the menu fades out.
 const contextMenuItems = shallowRef<MenuItem[]>([]);
 function openContextMenu(e: MouseEvent, conversation: Conversation) {
   // PrimeVue closes it only on a click. A right-click elsewhere should too;
