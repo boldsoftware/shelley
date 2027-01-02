@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1043,7 +1044,8 @@ type ConversationListItem struct {
 	// AwaitingUser, AwaitingWork, or "" for no judgment. Always there as
 	// a string: shipped apps can't apply a list patch that adds a field to
 	// a row, takes one away, or makes one null.
-	Awaiting string `json:"awaiting"`
+	Awaiting    string      `json:"awaiting"`
+	WaitDetails WaitDetails `json:"wait_details"`
 }
 
 // What a conversation waits on.
@@ -1127,12 +1129,20 @@ func workingSubagents(ctx context.Context, q *generated.Queries) (map[string]int
 
 // newConversationListItem assembles a list item from a conversation row and
 // the derived columns the list/search queries compute alongside it.
-func newConversationListItem(conv generated.Conversation, previewPacked string, maxSequenceID int64, participantsJSON string, subagentCount, runningBackgroundJobs int64, awaiting string, working map[string]int64) (ConversationListItem, error) {
+func newConversationListItem(conv generated.Conversation, previewPacked string, maxSequenceID int64, participantsJSON string, subagentCount, runningBackgroundJobs int64, verdict string, working map[string]int64) (ConversationListItem, error) {
+	end, err := decodeTurnEnd(verdict)
+	if err != nil {
+		return ConversationListItem{}, err
+	}
 	participants, err := decodeParticipants(participantsJSON)
 	if err != nil {
 		return ConversationListItem{}, err
 	}
 	preview, updatedAt := splitPreviewPacked(previewPacked)
+	var details WaitDetails
+	if end.WaitDetails != nil {
+		details = *end.WaitDetails
+	}
 	return ConversationListItem{
 		Conversation:          conv,
 		Preview:               preview,
@@ -1142,7 +1152,8 @@ func newConversationListItem(conv generated.Conversation, previewPacked string, 
 		SubagentCount:         subagentCount,
 		RunningBackgroundJobs: runningBackgroundJobs,
 		SubagentsWorking:      working[conv.ConversationID],
-		Awaiting:              awaiting,
+		Awaiting:              end.Awaiting,
+		WaitDetails:           details,
 	}, nil
 }
 
@@ -1164,7 +1175,7 @@ func (db *DB) ListConversations(ctx context.Context, limit, offset int64) ([]Con
 		}
 		items = make([]ConversationListItem, len(rows))
 		for i, r := range rows {
-			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, r.Awaiting, working)
+			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, r.Verdict, working)
 			if err != nil {
 				return err
 			}
@@ -1193,7 +1204,7 @@ func (db *DB) ListAllConversations(ctx context.Context, limit, offset int64) ([]
 		}
 		items = make([]ConversationListItem, len(rows))
 		for i, r := range rows {
-			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, r.Awaiting, working)
+			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, r.Verdict, working)
 			if err != nil {
 				return err
 			}
@@ -1224,7 +1235,7 @@ func (db *DB) SearchConversations(ctx context.Context, query string, limit, offs
 		}
 		items = make([]ConversationListItem, len(rows))
 		for i, r := range rows {
-			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, r.Awaiting, working)
+			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, r.Verdict, working)
 			if err != nil {
 				return err
 			}
@@ -1255,7 +1266,7 @@ func (db *DB) SearchConversationsWithMessages(ctx context.Context, query string,
 		}
 		items = make([]ConversationListItem, len(rows))
 		for i, r := range rows {
-			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, r.Awaiting, working)
+			item, err := newConversationListItem(r.Conversation, r.PreviewPacked, r.MaxSequenceID, r.ParticipantsJson, r.SubagentCount, r.RunningBackgroundJobs, r.Verdict, working)
 			if err != nil {
 				return err
 			}
@@ -1338,7 +1349,7 @@ func (db *DB) SearchConversationsFTS(ctx context.Context, query string, archived
 		results = make([]ConversationSearchResult, len(convs))
 		convIDs := make([]string, len(convs))
 		for i, c := range convs {
-			item, err := newConversationListItem(c.Conversation, c.PreviewPacked, c.MaxSequenceID, c.ParticipantsJson, c.SubagentCount, c.RunningBackgroundJobs, c.Awaiting, working)
+			item, err := newConversationListItem(c.Conversation, c.PreviewPacked, c.MaxSequenceID, c.ParticipantsJson, c.SubagentCount, c.RunningBackgroundJobs, c.Verdict, working)
 			if err != nil {
 				return err
 			}
@@ -2370,6 +2381,7 @@ func createMarkerTx(ctx context.Context, q *generated.Queries, conversationID st
 // the turn's own rows. What is learned later is recorded again: the latest
 // TurnEnd of a turn is the one that holds.
 type TurnEnd struct {
+	WaitDetails *WaitDetails `json:"wait_details,omitempty"`
 	// SequenceID is the sequence id of the message that ended the turn.
 	SequenceID int64 `json:"sequence_id"`
 	// Awaiting is what the conversation then waited on: AwaitingUser or
@@ -2377,13 +2389,25 @@ type TurnEnd struct {
 	Awaiting string `json:"awaiting"`
 }
 
+type WaitDetails struct {
+	InputKind   string `json:"input_kind,omitempty"`
+	InputAction string `json:"input_action,omitempty"`
+	// The reply that asked, even after a later progress update.
+	InputSequenceID int64    `json:"input_sequence_id,omitempty"`
+	InputDismissed  bool     `json:"input_dismissed,omitempty"`
+	WaitingOn       []string `json:"waiting_on,omitempty"`
+	ArchiveReason   string   `json:"archive_reason,omitempty"`
+}
+
 // TurnEndReply is what the model answered after a turn ended.
 type TurnEndReply struct {
 	// Usage is what each call made for it cost.
 	Usage []llm.PurposedUsage
-	// Awaiting, if set, is what the conversation waits on: AwaitingUser or
-	// AwaitingWork.
+	// Awaiting, if set, is what the model said: AwaitingUser or AwaitingWork.
+	// An undismissed carried blocker takes precedence.
 	Awaiting string
+	// WaitDetails can carry a dismissed question even without a verdict.
+	WaitDetails *WaitDetails
 	// Suggestion, if set, is the suggested next user message and quick
 	// replies. An empty Text records that the model had no suggestion.
 	Suggestion *NextPromptSuggestion
@@ -2404,12 +2428,6 @@ func (db *DB) RecordTurnEndReply(ctx context.Context, conversationID string, seq
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal usage: %w", err)
 	}
-	var turnEndJSON *string
-	if reply.Awaiting != "" {
-		if turnEndJSON, err = marshalJSON(TurnEnd{SequenceID: seq, Awaiting: reply.Awaiting}); err != nil {
-			return nil, fmt.Errorf("failed to marshal turn end: %w", err)
-		}
-	}
 	var quickRepliesJSON []byte
 	if reply.Suggestion != nil {
 		quickReplies := reply.Suggestion.QuickReplies
@@ -2423,6 +2441,22 @@ func (db *DB) RecordTurnEndReply(ctx context.Context, conversationID string, seq
 	var message generated.Message
 	err = db.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
 		q := generated.New(tx.Conn())
+		var turnEndJSON *string
+		if reply.Awaiting != "" || reply.WaitDetails != nil {
+			end := TurnEnd{SequenceID: seq, Awaiting: reply.Awaiting, WaitDetails: reply.WaitDetails}
+			if err := refreshCarriedInput(ctx, q, conversationID, &end); err != nil {
+				return err
+			}
+			carried := end.WaitDetails != nil && end.WaitDetails.InputSequenceID > 0
+			if carried && !end.WaitDetails.InputDismissed {
+				end.Awaiting = AwaitingUser
+			}
+			if end.Awaiting != "" || carried {
+				if turnEndJSON, err = marshalJSON(end); err != nil {
+					return fmt.Errorf("failed to marshal turn end: %w", err)
+				}
+			}
+		}
 		if message, err = createMarkerTx(ctx, q, conversationID, usageJSON, turnEndJSON); err != nil {
 			return err
 		}
@@ -2445,13 +2479,30 @@ func (db *DB) RecordTurnEndReply(ctx context.Context, conversationID string, seq
 // RecordTurnEnd appends a marker carrying turnEnd alone, for what the model
 // was not asked. Returns the marker, which the caller must publish.
 func (db *DB) RecordTurnEnd(ctx context.Context, conversationID string, turnEnd TurnEnd) (*generated.Message, error) {
-	turnEndJSON, err := marshalJSON(turnEnd)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal turn end: %w", err)
-	}
 	var message generated.Message
-	err = db.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
-		message, err = createMarkerTx(ctx, generated.New(tx.Conn()), conversationID, nil, turnEndJSON)
+	err := db.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
+		q := generated.New(tx.Conn())
+		if err := refreshCarriedInput(ctx, q, conversationID, &turnEnd); err != nil {
+			return err
+		}
+		if turnEnd.WaitDetails == nil && turnEnd.Awaiting == AwaitingUser {
+			// Work finishing without another turn doesn't resolve its blocker.
+			last, err := latestTurnEndThrough(ctx, q, conversationID, turnEnd.SequenceID)
+			if err != nil {
+				return err
+			}
+			if last.SequenceID == turnEnd.SequenceID {
+				if d := last.WaitDetails; d != nil && d.InputSequenceID > 0 {
+					d.WaitingOn = nil
+					turnEnd.WaitDetails = d
+				}
+			}
+		}
+		turnEndJSON, err := marshalJSON(turnEnd)
+		if err != nil {
+			return fmt.Errorf("failed to marshal turn end: %w", err)
+		}
+		message, err = createMarkerTx(ctx, q, conversationID, nil, turnEndJSON)
 		return err
 	})
 	if err != nil {
@@ -2460,13 +2511,126 @@ func (db *DB) RecordTurnEnd(ctx context.Context, conversationID string, turnEnd 
 	return &message, nil
 }
 
+// PreviousInput returns the last blocker (including its dismissal) if no
+// user message has intervened.
+func (db *DB) PreviousInput(ctx context.Context, id string, seq int64) (*WaitDetails, error) {
+	end, err := db.QueriesRes(ctx, func(q *generated.Queries) (TurnEnd, error) {
+		return latestTurnEndThrough(ctx, q, id, seq-1)
+	})
+	if err != nil || end.WaitDetails == nil || end.WaitDetails.InputSequenceID == 0 {
+		return nil, err
+	}
+	end.WaitDetails.WaitingOn = nil
+	return end.WaitDetails, nil
+}
+
+func latestTurnEndThrough(ctx context.Context, q *generated.Queries, id string, seq int64) (TurnEnd, error) {
+	raw, err := q.LatestTurnVerdictThrough(ctx, generated.LatestTurnVerdictThroughParams{ConversationID: id, SequenceID: seq})
+	if errors.Is(err, sql.ErrNoRows) {
+		return TurnEnd{}, nil
+	}
+	if err != nil {
+		return TurnEnd{}, err
+	}
+	return decodeTurnEnd(raw)
+}
+
+func refreshCarriedInput(ctx context.Context, q *generated.Queries, id string, end *TurnEnd) error {
+	d := end.WaitDetails
+	if d == nil || d.InputSequenceID == 0 {
+		return nil
+	}
+	last, err := latestTurnEndThrough(ctx, q, id, end.SequenceID)
+	if err != nil {
+		return err
+	}
+	if last.WaitDetails == nil || last.WaitDetails.InputSequenceID != d.InputSequenceID {
+		end.WaitDetails = &WaitDetails{WaitingOn: d.WaitingOn}
+	} else {
+		details := *d
+		details.InputDismissed = last.WaitDetails.InputDismissed
+		end.WaitDetails = &details
+	}
+	return nil
+}
+
+// SetInputDismissed changes only the question the user saw, leaving newer
+// waits and metadata intact. A nil marker means the request changed.
+func (db *DB) SetInputDismissed(ctx context.Context, id string, seq int64, dismissed bool) (*generated.Message, error) {
+	var marker *generated.Message
+	err := db.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
+		q := generated.New(tx.Conn())
+		end, err := latestTurnEndThrough(ctx, q, id, math.MaxInt64)
+		if err != nil || end.WaitDetails == nil || end.WaitDetails.InputSequenceID != seq || end.WaitDetails.InputDismissed == dismissed {
+			return err
+		}
+		end.WaitDetails.InputDismissed = dismissed
+		if !dismissed {
+			end.Awaiting = AwaitingUser
+		}
+		body, err := marshalJSON(end)
+		if err != nil {
+			return err
+		}
+		msg, err := createMarkerTx(ctx, q, id, nil, body)
+		marker = &msg
+		return err
+	})
+	return marker, err
+}
+
+// ClearTurnEndWait removes named waits only if seq is still the current turn
+// end, preserving the rest of the verdict, including any dismissal changes.
+func (db *DB) ClearTurnEndWait(ctx context.Context, id string, seq int64) (*generated.Message, error) {
+	var marker *generated.Message
+	err := db.pool.Tx(ctx, func(ctx context.Context, tx *Tx) error {
+		q := generated.New(tx.Conn())
+		raw, err := q.GetConversationAwaiting(ctx, id)
+		if err != nil {
+			return err
+		}
+		end, err := decodeTurnEnd(raw)
+		if err != nil || end.SequenceID != seq || end.WaitDetails == nil || len(end.WaitDetails.WaitingOn) == 0 {
+			return err
+		}
+		end.WaitDetails.WaitingOn = nil
+		body, err := marshalJSON(end)
+		if err != nil {
+			return err
+		}
+		msg, err := createMarkerTx(ctx, q, id, nil, body)
+		marker = &msg
+		return err
+	})
+	return marker, err
+}
+
 // Awaiting returns what the conversation waits on by the latest turn end's
 // judgment, AwaitingUser or AwaitingWork, or "" if none holds: see the
 // conversation_awaiting view.
 func (db *DB) Awaiting(ctx context.Context, conversationID string) (string, error) {
-	return db.QueriesRes(ctx, func(q *generated.Queries) (string, error) {
+	end, err := db.CurrentTurnEnd(ctx, conversationID)
+	return end.Awaiting, err
+}
+
+func decodeTurnEnd(raw string) (end TurnEnd, err error) {
+	if raw != "" {
+		err = json.Unmarshal([]byte(raw), &end)
+		if d := end.WaitDetails; d != nil && d.InputKind != "" && d.InputAction != "" && d.InputSequenceID == 0 {
+			d.InputSequenceID = end.SequenceID
+		}
+	}
+	return end, err
+}
+
+func (db *DB) CurrentTurnEnd(ctx context.Context, conversationID string) (TurnEnd, error) {
+	raw, err := db.QueriesRes(ctx, func(q *generated.Queries) (string, error) {
 		return q.GetConversationAwaiting(ctx, conversationID)
 	})
+	if err != nil {
+		return TurnEnd{}, err
+	}
+	return decodeTurnEnd(raw)
 }
 
 type CreateWarningMessageResult struct {
@@ -2754,6 +2918,28 @@ func (db *DB) ArchiveConversation(ctx context.Context, conversationID string) (*
 		}
 		return q.ArchiveConversation(ctx, conversationID)
 	})
+	return &conversation, err
+}
+
+// ArchiveFinishedConversation acts only on the idle turn the user saw.
+// The normal archive command has no such restriction.
+func (db *DB) ArchiveFinishedConversation(ctx context.Context, id string, finishedSeq int64) (*generated.Conversation, error) {
+	conversation, err := db.QueriesTxRes(ctx, func(q *generated.Queries) (generated.Conversation, error) {
+		pending, err := q.HasDependentWork(ctx, id)
+		if err != nil {
+			return generated.Conversation{}, err
+		}
+		if pending {
+			return generated.Conversation{}, ErrConflict
+		}
+		return q.ArchiveFinishedConversation(ctx, generated.ArchiveFinishedConversationParams{
+			ConversationID: id,
+			FinishedSeq:    finishedSeq,
+		})
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrConflict
+	}
 	return &conversation, err
 }
 

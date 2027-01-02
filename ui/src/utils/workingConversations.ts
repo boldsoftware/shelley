@@ -62,7 +62,7 @@ export function conversationActivities(
 // How a row marks its activity. Judged, a spinner is its turn and an
 // hourglass the agent's own work, and what merely runs shows in the row's
 // job and subagent badges alone; otherwise a dot is any of it.
-export type ActivityMark = "dot" | "spinner" | "hourglass";
+export type ActivityMark = "dot" | "spinner" | "hourglass" | "input";
 
 export function activityMark(activity: Activity | null, judged: boolean): ActivityMark | null {
   if (!judged) return activity && "dot";
@@ -81,8 +81,8 @@ export function foldedProjectMark(
   let found: ActivityMark | null = null;
   for (const row of rows) {
     const m = mark(row.conversation_id);
-    if (m && m !== "hourglass") return m;
-    found ??= m;
+    if (m === "input") return m;
+    if (!found || found === "hourglass") found = m ?? found;
   }
   return found;
 }

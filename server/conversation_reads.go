@@ -56,6 +56,32 @@ func (s *Server) handleConversationRead(w http.ResponseWriter, r *http.Request, 
 	writeJSON(w, http.StatusOK, event)
 }
 
+func (s *Server) handleDismissInput(w http.ResponseWriter, r *http.Request) {
+	if !s.requireReadUser(w, r) {
+		return
+	}
+	var request struct {
+		InputSequenceID int64 `json:"input_sequence_id"`
+		Undo            bool  `json:"undo"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&request); err != nil || request.InputSequenceID <= 0 {
+		http.Error(w, "input_sequence_id is required", http.StatusBadRequest)
+		return
+	}
+	id := r.PathValue("id")
+	marker, err := s.db.SetInputDismissed(r.Context(), id, request.InputSequenceID, !request.Undo)
+	if err != nil {
+		http.Error(w, "Failed to update input request", http.StatusInternalServerError)
+		return
+	}
+	if marker == nil {
+		http.Error(w, "Input request changed", http.StatusConflict)
+		return
+	}
+	s.notifySubscribers(context.WithoutCancel(r.Context()), id, *marker)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) handleConversationUnread(w http.ResponseWriter, r *http.Request, conversationID string) {
 	if !s.requireReadUser(w, r) {
 		return

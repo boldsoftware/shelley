@@ -83,7 +83,17 @@ export interface HookHealthStatus {
   conversation_id?: string;
 }
 
+export interface WaitDetails {
+  input_kind?: string;
+  input_action?: string;
+  input_sequence_id?: number;
+  input_dismissed?: boolean;
+  waiting_on?: string[] | null;
+  archive_reason?: string;
+}
+
 export interface TurnEnd {
+  wait_details?: WaitDetails | null;
   sequence_id: number;
   awaiting: string;
 }
@@ -193,6 +203,7 @@ export interface ConversationWithStateForTS {
   running_background_jobs: number;
   subagents_working: number;
   awaiting: string;
+  wait_details: WaitDetails;
   preview?: string;
   preview_updated_at?: string;
   search_snippet?: string;

@@ -937,6 +937,7 @@ func (s *Server) registerConversationRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/conversation/{id}/unread", func(w http.ResponseWriter, r *http.Request) {
 		s.handleConversationUnread(w, r, r.PathValue("id"))
 	})
+	mux.HandleFunc("POST /api/conversation/{id}/dismiss-input", s.handleDismissInput)
 	// POST endpoints - small responses, no compression needed
 	mux.HandleFunc("POST /api/conversation/{id}/chat", func(w http.ResponseWriter, r *http.Request) {
 		s.handleChatConversation(w, r, r.PathValue("id"))
@@ -3764,7 +3765,28 @@ func (s *Server) handleArchiveConversation(w http.ResponseWriter, r *http.Reques
 		s.internalError(w, "Failed to load conversation's project", err, "conversationID", conversationID)
 		return
 	}
-	conversation, err := s.db.ArchiveConversation(ctx, conversationID)
+	var conversation *generated.Conversation
+	if query := r.URL.Query(); query.Has("finished_seq") {
+		seq, parseErr := strconv.ParseInt(query.Get("finished_seq"), 10, 64)
+		if parseErr != nil || seq <= 0 {
+			http.Error(w, "Invalid finished_seq", http.StatusBadRequest)
+			return
+		}
+		// A call on another device may not have delegated its first task yet.
+		s.liveCalls.mu.Lock()
+		if s.liveCalls.activeLocked(conversationID) {
+			err = db.ErrConflict
+		} else {
+			conversation, err = s.db.ArchiveFinishedConversation(ctx, conversationID, seq)
+		}
+		s.liveCalls.mu.Unlock()
+		if errors.Is(err, db.ErrConflict) {
+			http.Error(w, "Chat changed. Not archived.", http.StatusConflict)
+			return
+		}
+	} else {
+		conversation, err = s.db.ArchiveConversation(ctx, conversationID)
+	}
 	if err != nil {
 		s.internalError(w, "Failed to archive conversation", err, "conversationID", conversationID)
 		return

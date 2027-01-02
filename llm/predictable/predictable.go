@@ -1607,7 +1607,8 @@ That's a variety of table widths for testing!`
 // It judges the conversation to await the user unless the reply says
 // "(still working)". It gives no verdict on a reply that says "(no verdict)",
 // and none the first time it is asked about one that says "(no verdict at
-// first)".
+// first)". "Input needed: " and "Handoff: " specify requests. "Waiting on: "
+// lists comma-separated dependencies. "(finished)" offers archive.
 //
 // It renames the conversation as the user's latest line "Rename: name | reason"
 // says, if any.
@@ -1623,6 +1624,20 @@ func (s *Service) makeTurnEndResponse(req *llm.Request, prompt string, inputToke
 	answer := map[string]any{}
 	if strings.Contains(prompt, `"awaiting_user":`) && s.hasVerdict(reply) {
 		answer["awaiting_user"] = !strings.Contains(reply, "(still working)")
+		if strings.Contains(reply, "(finished)") {
+			answer["archive_reason"] = "verified_delivery"
+		}
+		for line := range strings.Lines(reply) {
+			if action, ok := strings.CutPrefix(strings.TrimSpace(line), "Input needed: "); ok {
+				answer["input_kind"], answer["input_action"] = "blocked", action
+			}
+			if action, ok := strings.CutPrefix(strings.TrimSpace(line), "Handoff: "); ok {
+				answer["input_kind"], answer["input_action"] = "handoff", action
+			}
+			if waits, ok := strings.CutPrefix(strings.TrimSpace(line), "Waiting on: "); ok {
+				answer["waiting_on"] = strings.Split(waits, ",")
+			}
+		}
 	}
 	if strings.Contains(prompt, `"vocabulary":`) {
 		vocabulary := []map[string]string{}

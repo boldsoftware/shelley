@@ -40,6 +40,7 @@ function conv(id: string, slug: string, working = false): ConversationWithState 
     running_background_jobs: 0,
     subagents_working: 0,
     awaiting: "",
+    wait_details: {},
     max_sequence_id: 0,
   };
 }

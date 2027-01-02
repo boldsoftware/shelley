@@ -983,12 +983,12 @@ watch(isSmallScreen, (small) => {
 // of the placeholder, while the composer could take it: shown, not replaced
 // by a recording, and empty (no text, attachments, or skills). Typing hides
 // it; Tab or its button takes it.
+const empty = computed(
+  () => message.value === "" && !attachments.value.length && !selectedSkills.value.length,
+);
+
 const suggestion = computed(() =>
-  !props.composerHidden &&
-  (!recordingActive.value || recordingFloating.value) &&
-  message.value === "" &&
-  !attachments.value.length &&
-  !selectedSkills.value.length
+  !props.composerHidden && (!recordingActive.value || recordingFloating.value) && empty.value
     ? (props.nextPromptSuggestion ?? "")
     : "",
 );
@@ -1078,6 +1078,9 @@ function handleResize() {
   handleViewportResize();
 }
 
+const idleAndEmpty = computed(
+  () => empty.value && !recordingActive.value && !submitting.value && submissions.value === 0,
+);
 const canRecordAudio = computed(
   () => mediaRecordingAvailable && props.recordingInlineAvailable && !isDisabled.value &&
     !submitting.value && submissions.value === 0 && uploadsInProgress.value === 0 &&
@@ -1085,7 +1088,7 @@ const canRecordAudio = computed(
 );
 const canRecordScreen = computed(() => canRecordAudio.value && screenRecordingAvailable);
 
-defineExpose({ canRecordAudio, canRecordScreen, beginRecording });
+defineExpose({ canRecordAudio, canRecordScreen, beginRecording, idleAndEmpty });
 
 function beginRecording(mode: RecordingMode) {
   if (!(mode === "screen" ? canRecordScreen.value : canRecordAudio.value)) return;

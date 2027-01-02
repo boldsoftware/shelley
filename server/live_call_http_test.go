@@ -33,6 +33,55 @@ func (e *liveMessageEnv) liveProvider() {
 	e.s.liveSessionURL, e.s.liveSessionClient = provider.URL, provider.Client()
 }
 
+func TestLiveSessionLosesToFinishedArchive(t *testing.T) {
+	h := NewTestHarness(t)
+	ctx := t.Context()
+	conv, err := h.db.CreateConversation(ctx, nil, true, nil, nil, db.ConversationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := conv.ConversationID
+	msg, err := h.db.CreateMessage(ctx, db.CreateMessageParams{ConversationID: id, Type: db.MessageTypeAgent, MarkAgentDone: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := db.TurnEnd{SequenceID: msg.SequenceID, Awaiting: db.AwaitingUser, WaitDetails: &db.WaitDetails{ArchiveReason: "verified_delivery"}}
+	if _, err := h.db.RecordTurnEnd(ctx, id, end); err != nil {
+		t.Fatal(err)
+	}
+
+	var providerRequests atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		providerRequests.Add(1)
+		// Archive before returning the SDP answer.
+		req := httptest.NewRequestWithContext(r.Context(), http.MethodPost, fmt.Sprintf("/api/conversation/%s/archive?finished_seq=%d", id, msg.SequenceID), nil)
+		archive := httptest.NewRecorder()
+		h.server.handleArchiveConversation(archive, req, id)
+		if archive.Code != http.StatusOK {
+			t.Errorf("archive during Live setup: %d %s", archive.Code, archive.Body.String())
+		}
+		w.WriteHeader(http.StatusCreated)
+		io.WriteString(w, `{"session":{"id":"live_archive"},"transport":{"type":"webrtc","sdp":"answer"}}`)
+	}))
+	t.Cleanup(provider.Close)
+	h.server.liveSessionURL = provider.URL
+
+	for _, attempt := range []string{"racing archive", "already archived"} {
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/conversation/"+id+"/live-session", strings.NewReader(`{"sdp":"v=0"}`))
+		w := httptest.NewRecorder()
+		h.server.handleLiveSession(w, req, id)
+		if w.Code != http.StatusConflict {
+			t.Fatalf("Live setup %s: got %d, want 409: %s", attempt, w.Code, w.Body.String())
+		}
+	}
+	if got := providerRequests.Load(); got != 1 {
+		t.Errorf("provider got %d requests, want 1", got)
+	}
+	if h.server.liveCalls.get(id, "live_archive") != nil {
+		t.Error("registered a Live call on an archived chat")
+	}
+}
+
 func (e *liveMessageEnv) do(method, path, body string) (int, string) {
 	e.t.Helper()
 	req, err := http.NewRequest(method, e.ts.URL+path, strings.NewReader(body))

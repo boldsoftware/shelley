@@ -590,6 +590,7 @@ type Server struct {
 	// that ended the turn the model is being asked about (guarded by mu); see
 	// turnEndJudged.
 	judgingTurnEnds          map[string]int64
+	delegatedWaits           map[string]int64 // turn ends with delegated work to settle, guarded by mu
 	searchChatMu             sync.Mutex
 	mu                       sync.Mutex
 	deletingConversations    map[string]bool
@@ -746,6 +747,7 @@ func NewServer(database *db.DB, llmManager LLMProvider, toolSetConfig claudetool
 		stoppingParents:       make(map[string]bool),
 		owedTurnEnds:          make(map[string]*owedTurnEnd),
 		judgingTurnEnds:       make(map[string]int64),
+		delegatedWaits:        make(map[string]int64),
 		exePushed:             make(map[string]int64),
 		heldTurnEnds:          make(map[string]*heldTurnEnd),
 		deletingConversations: make(map[string]bool),
@@ -1731,8 +1733,9 @@ func (s *Server) insertMessages(ctx context.Context, conversationID string, para
 		// being owed, so its pushes are held by now or never will be.
 		s.seeTurnEnd(conversationID, math.MaxInt64)
 	}
+	newMsgs := created
 	if mgr != nil {
-		if slices.ContainsFunc(params, func(p db.CreateMessageParams) bool { return p.MarkAgentDone }) {
+		if end := slices.IndexFunc(params, func(p db.CreateMessageParams) bool { return p.MarkAgentDone }); end >= 0 {
 			// Only an actual successful turn arms the idle timer. Compaction
 			// carries old end-of-turn rows through this same insertion path.
 			i := slices.IndexFunc(params, func(p db.CreateMessageParams) bool {
@@ -1744,6 +1747,21 @@ func (s *Server) insertMessages(ctx context.Context, conversationID string, para
 				s.mu.Lock()
 				s.judgingTurnEnds[conversationID] = created[i].SequenceID
 				s.mu.Unlock()
+			} else if params[end].Type == db.MessageTypeError {
+				// A failed automated turn doesn't resolve an unanswered blocker.
+				carryCtx := context.WithoutCancel(ctx)
+				seq := created[end].SequenceID
+				details, err := s.db.PreviousInput(carryCtx, conversationID, seq)
+				if err == nil && details != nil {
+					var marker *generated.Message
+					marker, err = s.db.RecordTurnEndReply(carryCtx, conversationID, seq, db.TurnEndReply{WaitDetails: details})
+					if err == nil {
+						newMsgs = append(newMsgs, *marker)
+					}
+				}
+				if err != nil {
+					s.logger.Error("Failed to carry input after turn error", "conversationID", conversationID, "error", err)
+				}
 			}
 			mgr.syncAgentWorking(false)
 			if i >= 0 && !mgr.scheduleIdleWork(created[i].SequenceID) {
@@ -1753,7 +1771,7 @@ func (s *Server) insertMessages(ctx context.Context, conversationID string, para
 		mgr.Touch()
 	}
 	// WithoutCancel: the request may end before subscribers are told.
-	go s.notifySubscribers(context.WithoutCancel(ctx), conversationID, created...)
+	go s.notifySubscribers(context.WithoutCancel(ctx), conversationID, newMsgs...)
 	return created, nil
 }
 
@@ -2264,6 +2282,7 @@ func (s *Server) publishConversationState(state ConversationState) {
 		s.mu.Lock()
 		delete(s.owedTurnEnds, state.ConversationID)
 		delete(s.judgingTurnEnds, state.ConversationID)
+		delete(s.delegatedWaits, state.ConversationID)
 		s.mu.Unlock()
 	} else {
 		notifEvent = s.announceTurnEnd(state.ConversationID, state.Model)
@@ -2336,15 +2355,23 @@ func (s *Server) announceTurnEnd(conversationID, model string) *notifications.Ev
 // turnEndJudged takes the model's verdict on the turn of conversationID that
 // ended at endSeq: db.AwaitingUser or db.AwaitingWork, or "" if the model
 // was not asked or gave no usable answer. A verdict later than
-// turnEndVerdictGrace still counts if the turn end is still owed.
+// turnEndVerdictGrace still counts if the turn end is owed or has a
+// delegated wait to settle.
 func (s *Server) turnEndJudged(conversationID string, endSeq int64, awaiting string) {
 	s.mu.Lock()
+	wait := s.delegatedWaits[conversationID] == endSeq
 	if s.judgingTurnEnds[conversationID] == endSeq {
 		delete(s.judgingTurnEnds, conversationID)
+		if wait && awaiting != db.AwaitingUser {
+			delete(s.delegatedWaits, conversationID)
+		}
 	}
 	owed := s.owedTurnEnds[conversationID]
 	if owed == nil || owed.endSeq != endSeq {
 		s.mu.Unlock()
+		if wait && awaiting == db.AwaitingUser {
+			s.settleDelegatedWait(context.Background(), conversationID)
+		}
 		return
 	}
 	owed.judging = false
@@ -2374,7 +2401,7 @@ func (s *Server) announcesTurnEnds(conv *generated.Conversation) bool {
 // before it was marked delivered).
 func (s *Server) settleTurnEnds(conversationID string) {
 	s.mu.Lock()
-	none := len(s.owedTurnEnds) == 0
+	none := len(s.owedTurnEnds) == 0 && len(s.delegatedWaits) == 0
 	s.mu.Unlock()
 	ctx := context.Background()
 	for seen := map[string]bool{}; !none && !seen[conversationID]; {
@@ -2393,6 +2420,7 @@ func (s *Server) settleTurnEnds(conversationID string) {
 // takeOwedTurnEnd sends conversationID's owed turn end if it is due now (see
 // announceTurnEnd), and returns the event; nil if nothing was sent.
 func (s *Server) takeOwedTurnEnd(ctx context.Context, conversationID string) *notifications.Event {
+	defer s.settleDelegatedWait(ctx, conversationID)
 	s.mu.Lock()
 	owed := s.owedTurnEnds[conversationID]
 	s.mu.Unlock()
@@ -2454,6 +2482,11 @@ func (s *Server) takeOwedTurnEnd(ctx context.Context, conversationID string) *no
 			awaiting = db.AwaitingUser
 		}
 	}
+	// Remember delegated work even when grace expires before the verdict.
+	if send && owed.endSeq != 0 && (delegated || owed.heldForWork) &&
+		(owed.awaiting == db.AwaitingUser || s.judgingTurnEnds[conversationID] == owed.endSeq) {
+		s.delegatedWaits[conversationID] = owed.endSeq
+	}
 	if drop {
 		delete(s.owedTurnEnds, conversationID)
 	}
@@ -2487,6 +2520,38 @@ func (s *Server) takeOwedTurnEnd(ctx context.Context, conversationID string) *no
 	return s.sendTurnEnd(ctx, conv, owed, awaiting)
 }
 
+// A turn may have announced while still waiting on work or on its verdict.
+func (s *Server) settleDelegatedWait(ctx context.Context, conversationID string) {
+	s.mu.Lock()
+	seq := s.delegatedWaits[conversationID]
+	judging := s.judgingTurnEnds[conversationID] == seq
+	s.mu.Unlock()
+	if seq == 0 || judging {
+		return
+	}
+	busy, err := s.willWorkAgain(ctx, conversationID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		s.logger.Error("Failed to check for pending work", "conversationID", conversationID, "error", err)
+		return
+	}
+	if busy {
+		return
+	}
+	marker, err := s.db.ClearTurnEndWait(ctx, conversationID, seq)
+	if err != nil {
+		s.logger.Error("Failed to clear turn end wait", "conversationID", conversationID, "error", err)
+		return
+	}
+	s.mu.Lock()
+	if s.delegatedWaits[conversationID] == seq {
+		delete(s.delegatedWaits, conversationID)
+	}
+	s.mu.Unlock()
+	if marker != nil {
+		s.publishTurnEnd(ctx, conversationID, marker)
+	}
+}
+
 // recordTurnEnd records and publishes turnEnd.
 func (s *Server) recordTurnEnd(ctx context.Context, conversationID string, turnEnd db.TurnEnd) {
 	marker, err := s.db.RecordTurnEnd(ctx, conversationID, turnEnd)
@@ -2494,6 +2559,10 @@ func (s *Server) recordTurnEnd(ctx context.Context, conversationID string, turnE
 		s.logger.Error("Failed to record turn end", "conversationID", conversationID, "error", err)
 		return
 	}
+	s.publishTurnEnd(ctx, conversationID, marker)
+}
+
+func (s *Server) publishTurnEnd(ctx context.Context, conversationID string, marker *generated.Message) {
 	data := StreamResponse{ConversationID: conversationID, Messages: toAPIMessages([]generated.Message{*marker})}
 	if conv, err := s.db.GetConversationByID(ctx, conversationID); err == nil {
 		data.Conversation = conv

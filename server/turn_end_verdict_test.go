@@ -17,6 +17,7 @@ import (
 	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
 	"shelley.exe.dev/execfile"
+	"shelley.exe.dev/llm"
 )
 
 // A turn end is announced when the model's verdict says the conversation
@@ -157,6 +158,110 @@ func TestTurnEndAnnouncedByVerdict(t *testing.T) {
 			s.mu.Unlock()
 			if owed != nil {
 				t.Fatalf("still owed: %+v", owed)
+			}
+		})
+	}
+}
+
+func TestNamedWaitClearsAfterSubagentStops(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		external  bool
+		dismissed bool
+	}{
+		{name: "active blocker"},
+		{name: "dismissed blocker", dismissed: true},
+		{name: "external wait", external: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s, database, _ := newTestServer(t)
+			ch := recordTurnEnds(t, s)
+			conv, err := database.CreateConversation(ctx, nil, true, nil, nil, db.ConversationOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := conv.ConversationID
+			setWorking := func(child *generated.Conversation, working bool) {
+				t.Helper()
+				if err := database.SetConversationAgentWorking(ctx, child.ConversationID, working); err != nil {
+					t.Fatal(err)
+				}
+			}
+			first := delegate(t, database, id)
+			last, err := database.CreateSubagentConversation(ctx, "other-helper", id, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !tc.external {
+				setWorking(first, true)
+				setWorking(last, true)
+			}
+			msg, err := database.CreateMessage(ctx, db.CreateMessageParams{
+				ConversationID: id,
+				Type:           db.MessageTypeAgent,
+				LLMData:        &llm.Message{EndOfTurn: true},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			seq := msg.SequenceID
+			s.mu.Lock()
+			s.judgingTurnEnds[id] = seq
+			s.mu.Unlock()
+			s.publishConversationState(ConversationState{ConversationID: id, Model: "predictable"})
+			wait := "Check from the subagent"
+			if tc.external {
+				wait = "An external delivery"
+			}
+			details := &db.WaitDetails{InputKind: "blocked", InputAction: "Choose a region", WaitingOn: []string{wait}}
+			if _, err := database.RecordTurnEndReply(ctx, id, seq, db.TurnEndReply{Awaiting: db.AwaitingUser, WaitDetails: details}); err != nil {
+				t.Fatal(err)
+			}
+			s.turnEndJudged(id, seq, db.AwaitingUser)
+			if n := ch.count(); n != 1 {
+				t.Fatalf("announced %d times after question, want 1", n)
+			}
+			if tc.dismissed {
+				if marker, err := database.SetInputDismissed(ctx, id, seq, true); err != nil || marker == nil {
+					t.Fatalf("dismissing the question: marker=%v, error=%v", marker, err)
+				}
+			}
+			check := func(want []string) {
+				t.Helper()
+				end, err := database.CurrentTurnEnd(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				d := end.WaitDetails
+				if end.SequenceID != seq || end.Awaiting != db.AwaitingUser || d == nil ||
+					d.InputKind != "blocked" || d.InputSequenceID != seq || d.InputAction != details.InputAction ||
+					d.InputDismissed != tc.dismissed || !slices.Equal(d.WaitingOn, want) {
+					t.Fatalf("verdict = %+v, details = %+v; want original blocker with waits %v", end, d, want)
+				}
+			}
+			if tc.external {
+				// Unrelated work stopping after the verdict is not evidence
+				// that Shelley was managing the external wait.
+				setWorking(last, true)
+			}
+			setWorking(first, false)
+			s.settleTurnEnds(first.ConversationID)
+			check([]string{wait})
+			setWorking(last, false)
+			s.settleTurnEnds(last.ConversationID)
+			s.settleTurnEnds(last.ConversationID)
+			wantMarkers := 1
+			if tc.external {
+				check([]string{wait})
+				wantMarkers = 0
+			} else {
+				check(nil)
+			}
+			if n := ch.count(); n != 1 || len(ch.turnEnds) != wantMarkers {
+				t.Fatalf("announced %d times (want 1), streamed %d corrections (want %d)", n, len(ch.turnEnds), wantMarkers)
 			}
 		})
 	}
@@ -310,45 +415,102 @@ func TestTurnEndOvertakenByVerdict(t *testing.T) {
 }
 
 // A verdict that takes longer than turnEndVerdictGrace doesn't hold the
-// announcement up, and still counts while the turn end is owed.
+// announcement up, but can still settle a wait after the announcement.
 func TestTurnEndVerdictGrace(t *testing.T) {
 	t.Parallel()
-	for _, job := range []bool{false, true} {
+	for _, tc := range []struct {
+		name    string
+		job     bool
+		stopped bool
+		verdict string
+	}{
+		{name: "idle", verdict: db.AwaitingUser},
+		{name: "running job", job: true, verdict: db.AwaitingUser},
+		{name: "stopped subagent", stopped: true, verdict: db.AwaitingUser},
+		{name: "stopped subagent, still awaits work", stopped: true, verdict: db.AwaitingWork},
+	} {
 		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
 			s, database, _ := newTestServer(t)
 			ch := recordTurnEnds(t, s)
-			conv, err := database.CreateConversation(t.Context(), nil, true, nil, nil, db.ConversationOptions{})
+			conv, err := database.CreateConversation(ctx, nil, true, nil, nil, db.ConversationOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			id := conv.ConversationID
-			if job {
-				if err := s.recordBackgroundJob(t.Context(), claudetool.BackgroundJob{ID: "job1", ConversationID: id}); err != nil {
+			if tc.job {
+				if err := s.recordBackgroundJob(ctx, claudetool.BackgroundJob{ID: "job1", ConversationID: id}); err != nil {
 					t.Fatal(err)
 				}
 			}
+			var child *generated.Conversation
+			if tc.stopped {
+				child = delegate(t, database, id)
+				if err := database.SetConversationAgentWorking(ctx, child.ConversationID, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			msg, err := database.CreateMessage(ctx, db.CreateMessageParams{
+				ConversationID: id,
+				Type:           db.MessageTypeAgent,
+				LLMData:        &llm.Message{EndOfTurn: true},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
 			s.mu.Lock()
-			s.judgingTurnEnds[id] = 7
+			s.judgingTurnEnds[id] = msg.SequenceID
 			s.mu.Unlock()
 			s.publishConversationState(ConversationState{ConversationID: id, Model: "predictable"})
+			if child != nil {
+				if err := database.SetConversationAgentWorking(ctx, child.ConversationID, false); err != nil {
+					t.Fatal(err)
+				}
+				s.settleTurnEnds(child.ConversationID)
+			}
 			time.Sleep(turnEndVerdictGrace - time.Nanosecond)
 			synctest.Wait()
 			if n := ch.count(); n != 0 {
-				t.Fatalf("job %v: announced %d times within the grace period", job, n)
+				t.Fatalf("%s: announced %d times within the grace period", tc.name, n)
 			}
 			time.Sleep(time.Nanosecond)
 			synctest.Wait()
 			// Idle, it is announced; waiting on the job, it is owed.
 			want := 1
-			if job {
+			if tc.job {
 				want = 0
 			}
 			if n := ch.count(); n != want {
-				t.Fatalf("job %v: announced %d times after the grace period, want %d", job, n, want)
+				t.Fatalf("%s: announced %d times after the grace period, want %d", tc.name, n, want)
 			}
-			s.turnEndJudged(id, 7, db.AwaitingUser)
-			if n := ch.count(); n != 1 {
-				t.Fatalf("job %v: announced %d times after a late verdict, want 1", job, n)
+			waits := []string{"Follow-up check"}
+			details := &db.WaitDetails{WaitingOn: waits}
+			if _, err := database.RecordTurnEndReply(ctx, id, msg.SequenceID, db.TurnEndReply{Awaiting: tc.verdict, WaitDetails: details}); err != nil {
+				t.Fatal(err)
+			}
+			checkWaits := func(want []string) {
+				t.Helper()
+				end, err := database.CurrentTurnEnd(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if end.Awaiting != tc.verdict || end.WaitDetails == nil || !slices.Equal(end.WaitDetails.WaitingOn, want) {
+					t.Fatalf("%s: verdict = %+v, details = %+v; want %q with waits %v", tc.name, end, end.WaitDetails, tc.verdict, want)
+				}
+			}
+			s.settleTurnEnds(id)
+			checkWaits(waits) // The judgment callback hasn't run yet.
+			s.turnEndJudged(id, msg.SequenceID, tc.verdict)
+			wantMarkers := 0
+			if tc.stopped && tc.verdict == db.AwaitingUser {
+				waits = nil
+				wantMarkers = 1
+			}
+			checkWaits(waits)
+			s.settleTurnEnds(id)
+			checkWaits(waits)
+			if n := ch.count(); n != 1 || len(ch.turnEnds) != wantMarkers {
+				t.Fatalf("%s: announced %d times after a late verdict (want 1), streamed %d corrections (want %d)", tc.name, n, len(ch.turnEnds), wantMarkers)
 			}
 		})
 	}

@@ -38,6 +38,7 @@ function conv(id: string, extra: Partial<ConversationWithState> = {}): Conversat
     running_background_jobs: 0,
     subagents_working: 0,
     awaiting: "",
+    wait_details: {},
     max_sequence_id: 0,
     ...extra,
   };

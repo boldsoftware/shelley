@@ -1,0 +1,196 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "Shelley needs a decision but can continue other work. The viewport is 1280x900. \"The row\" is .conversation-item[data-conversation-id=\"{{ASK}}\"]. \"The other row\" is .conversation-item[data-conversation-id=\"{{WAIT}}\"]. Every selector you need is given here, so do not explore the source code or read other tests (the old Playwright spec is being replaced and does not apply): write all the steps in one run_steps call right away, and look something up only if a step fails. \n1. Navigate to /new. Wait for the row's button.input-trigger and button.parallel-wait containing .activity-hourglass. The other row has button.wait-trigger containing .activity-hourglass. The idle row is .conversation-item[data-conversation-id=\"{{IDLE}}\"]. In all three rows the right edges of .conversation-time align within 1px. The horizontal centers of the two hourglass icons align within 1px. The input dot is to the left of the hourglass, which is left of the time. The idle row's .conversation-title is at least 40px wider than the row with both icons.\n2. Click the other row's .wait-trigger. The .wait-details shows the actual agent message containing Server tests and Mobile review, and both named waits. There is no Show message button. The URL remains /new.\n3. Click the row's .input-trigger. Wait for /c/{{ASK_SLUG}}. The .lit-reply contains Choose a day. No .wait-details popover is visible.\n4. Click the .waiting-on-you .status button to dismiss. The row shows button.undo-request. Click it before the 7-second undo expires; the .input-trigger returns.\n5. Click the other row's .conversation-title. Wait for /c/{{WAIT_SLUG}}. Click [data-testid=\"running-work-toggle\"] and check .wait-reasons has exactly 2 li elements. Click the row's .conversation-title. Wait for /c/{{ASK_SLUG}}. The .lit-reply .waiting-on-you is visible.\n6. Click .request-filter. Click Dismiss all and then .priority-actions .undo-request. The row's .input-trigger returns. Click .waiting-on-you .status button and move the pointer by hovering .request-filter. Allow 15s for the row to leave the filter (assert_not_visible). Click .request-filter to show all rows. The row still has a .wait-trigger containing .activity-hourglass but no .input-trigger.",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/new"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".conversation-item[data-conversation-id=\"{{ASK}}\"] button.input-trigger"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".conversation-item[data-conversation-id=\"{{ASK}}\"] button.parallel-wait .activity-hourglass"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".conversation-item[data-conversation-id=\"{{WAIT}}\"] button.wait-trigger .activity-hourglass"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const askRow = document.querySelector('.conversation-item[data-conversation-id=\"{{ASK}}\"]'); const waitRow = document.querySelector('.conversation-item[data-conversation-id=\"{{WAIT}}\"]'); const idleRow = document.querySelector('.conversation-item[data-conversation-id=\"{{IDLE}}\"]'); const askTime = askRow.querySelector('.conversation-time').getBoundingClientRect(); const waitTime = waitRow.querySelector('.conversation-time').getBoundingClientRect(); const idleTime = idleRow.querySelector('.conversation-time').getBoundingClientRect(); const maxRight = Math.max(askTime.right, waitTime.right, idleTime.right); const minRight = Math.min(askTime.right, waitTime.right, idleTime.right); return maxRight - minRight \u003c= 1; })()",
+      "expect": "true"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const askRow = document.querySelector('.conversation-item[data-conversation-id=\"{{ASK}}\"]'); const waitRow = document.querySelector('.conversation-item[data-conversation-id=\"{{WAIT}}\"]'); const askHourglass = askRow.querySelector('.parallel-wait .activity-hourglass').getBoundingClientRect(); const waitHourglass = waitRow.querySelector('.wait-trigger .activity-hourglass').getBoundingClientRect(); const askCenter = askHourglass.left + askHourglass.width / 2; const waitCenter = waitHourglass.left + waitHourglass.width / 2; return Math.abs(askCenter - waitCenter) \u003c= 1; })()",
+      "expect": "true"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const askRow = document.querySelector('.conversation-item[data-conversation-id=\"{{ASK}}\"]'); const inputTrigger = askRow.querySelector('button.input-trigger').getBoundingClientRect(); const hourglass = askRow.querySelector('.parallel-wait .activity-hourglass').getBoundingClientRect(); const time = askRow.querySelector('.conversation-time').getBoundingClientRect(); return inputTrigger.right \u003c= hourglass.left + 1 \u0026\u0026 hourglass.right \u003c= time.left + 1; })()",
+      "expect": "true"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const askRow = document.querySelector('.conversation-item[data-conversation-id=\"{{ASK}}\"]'); const idleRow = document.querySelector('.conversation-item[data-conversation-id=\"{{IDLE}}\"]'); const askTitle = askRow.querySelector('.conversation-title').getBoundingClientRect(); const idleTitle = idleRow.querySelector('.conversation-title').getBoundingClientRect(); return idleTitle.width - askTitle.width \u003e= 40; })()",
+      "expect": "true"
+    },
+    {
+      "action": "click",
+      "selector": ".conversation-item[data-conversation-id=\"{{WAIT}}\"] button.wait-trigger"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".wait-details"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": ".wait-details",
+      "text": "Server tests"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": ".wait-details",
+      "text": "Mobile review"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": ".wait-details button",
+      "has_text": "Show message"
+    },
+    {
+      "action": "assert_url",
+      "value": "/new"
+    },
+    {
+      "action": "click",
+      "selector": ".conversation-item[data-conversation-id=\"{{ASK}}\"] button.input-trigger"
+    },
+    {
+      "action": "wait_url",
+      "text": "/c/{{ASK_SLUG}}"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".lit-reply"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": ".lit-reply",
+      "text": "Choose a day"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": ".wait-details"
+    },
+    {
+      "action": "click",
+      "selector": ".waiting-on-you .status button"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".conversation-item[data-conversation-id=\"{{ASK}}\"] button.undo-request",
+      "timeout": "15s"
+    },
+    {
+      "action": "click",
+      "selector": ".conversation-item[data-conversation-id=\"{{ASK}}\"] button.undo-request"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".conversation-item[data-conversation-id=\"{{ASK}}\"] button.input-trigger"
+    },
+    {
+      "action": "click",
+      "selector": ".conversation-item[data-conversation-id=\"{{WAIT}}\"] .conversation-title"
+    },
+    {
+      "action": "wait_url",
+      "text": "/c/{{WAIT_SLUG}}"
+    },
+    {
+      "action": "click",
+      "selector": "[data-testid=\"running-work-toggle\"]"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".wait-reasons"
+    },
+    {
+      "action": "assert_count",
+      "selector": ".wait-reasons li",
+      "count": 2
+    },
+    {
+      "action": "click",
+      "selector": ".conversation-item[data-conversation-id=\"{{ASK}}\"] .conversation-title"
+    },
+    {
+      "action": "wait_url",
+      "text": "/c/{{ASK_SLUG}}"
+    },
+    {
+      "action": "assert_visible",
+      "selector": ".lit-reply .waiting-on-you"
+    },
+    {
+      "action": "click",
+      "selector": ".request-filter"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Dismiss all"
+    },
+    {
+      "action": "click",
+      "selector": ".priority-actions .undo-request"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".conversation-item[data-conversation-id=\"{{ASK}}\"] button.input-trigger"
+    },
+    {
+      "action": "click",
+      "selector": ".waiting-on-you .status button"
+    },
+    {
+      "action": "hover",
+      "selector": ".request-filter"
+    },
+    {
+      "action": "wait_hidden",
+      "selector": ".conversation-item[data-conversation-id=\"{{ASK}}\"]",
+      "timeout": "15s"
+    },
+    {
+      "action": "click",
+      "selector": ".request-filter"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".conversation-item[data-conversation-id=\"{{ASK}}\"]"
+    },
+    {
+      "action": "assert_visible",
+      "selector": ".conversation-item[data-conversation-id=\"{{ASK}}\"] button.wait-trigger .activity-hourglass"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": ".conversation-item[data-conversation-id=\"{{ASK}}\"] button.input-trigger"
+    }
+  ],
+  "metadata": {
+    "created_at": "2027-01-02T01:25:08.625413978Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 117599,
+    "output_tokens": 8508,
+    "estimated_cost_usd": 0.21118950000000003,
+    "mode": "generated"
+  }
+}

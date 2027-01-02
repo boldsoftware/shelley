@@ -610,6 +610,48 @@ func (q *Queries) LatestTurnInputTime(ctx context.Context, conversationID string
 	return created_at, err
 }
 
+const latestTurnVerdictThrough = `-- name: LatestTurnVerdictThrough :one
+SELECT CAST(COALESCE(verdict, '') AS TEXT) AS verdict
+FROM (
+  SELECT m.sequence_id, m.type, (
+    SELECT r.turn_end FROM messages r
+    WHERE r.conversation_id = m.conversation_id AND r.sequence_id > m.sequence_id
+      AND r.turn_end ->> '$.sequence_id' = m.sequence_id
+    ORDER BY r.sequence_id DESC LIMIT 1
+  ) AS verdict
+  FROM messages m
+  WHERE m.conversation_id = ?1
+    AND m.sequence_id <= ?2
+    AND m.generation = (SELECT current_generation FROM conversations WHERE conversation_id = m.conversation_id)
+    AND ((m.type IN ('agent', 'error') AND json_extract(m.llm_data, '$.EndOfTurn') = 1)
+      OR (m.type = 'user'
+        AND (m.user_data IS NULL OR m.user_data IN ('', 'null') OR (
+          json_valid(m.user_data) AND NOT EXISTS (
+            SELECT 1 FROM json_each(m.user_data) u WHERE u.key != 'live_delivery_id'
+          )
+        ))
+        AND NOT EXISTS (
+          SELECT 1 FROM json_each(m.llm_data, '$.Content') c
+          WHERE json_extract(c.value, '$.Type') = 6
+        )))
+)
+WHERE verdict IS NOT NULL OR type = 'user'
+ORDER BY sequence_id DESC LIMIT 1
+`
+
+type LatestTurnVerdictThroughParams struct {
+	ConversationID string `json:"conversation_id"`
+	SequenceID     int64  `json:"sequence_id"`
+}
+
+// Skip unjudged turns, but stop at a real user reply.
+func (q *Queries) LatestTurnVerdictThrough(ctx context.Context, arg LatestTurnVerdictThroughParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, latestTurnVerdictThrough, arg.ConversationID, arg.SequenceID)
+	var verdict string
+	err := row.Scan(&verdict)
+	return verdict, err
+}
+
 const latestUserExternalMessageID = `-- name: LatestUserExternalMessageID :one
 SELECT external_message_id FROM messages m
 WHERE m.conversation_id = ? AND m.type = 'user'

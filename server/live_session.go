@@ -152,6 +152,10 @@ func (s *Server) handleLiveSession(w http.ResponseWriter, r *http.Request, conve
 		http.Error(w, "Conversation not found", http.StatusNotFound)
 		return
 	}
+	if conversation.Archived {
+		http.Error(w, "Conversation is archived", http.StatusConflict)
+		return
+	}
 	// Model, cwd and profile are a draft's current selection; a conversation
 	// under way has its own.
 	// The call's delegations deliver them with the draft's first message.
@@ -248,6 +252,10 @@ func (s *Server) handleLiveSession(w http.ResponseWriter, r *http.Request, conve
 	}
 
 	if err := s.startLiveCall(r, conversationID, result.Session.ID, lastSeq, offer.liveSettings, preferences.ProgressUpdates); err != nil {
+		if errors.Is(err, db.ErrConflict) {
+			http.Error(w, "Conversation is archived", http.StatusConflict)
+			return
+		}
 		s.internalError(w, "Failed to start the call", err)
 		return
 	}

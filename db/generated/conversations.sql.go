@@ -50,6 +50,65 @@ func (q *Queries) ArchiveConversation(ctx context.Context, conversationID string
 	return i, err
 }
 
+const archiveFinishedConversation = `-- name: ArchiveFinishedConversation :one
+UPDATE conversations SET archived = TRUE
+WHERE conversations.conversation_id = ?1
+  AND NOT archived AND NOT is_draft AND parent_conversation_id IS NULL
+  AND NOT agent_working AND NOT turn_interrupted AND draft = '' AND queued_messages = '[]'
+  AND EXISTS (
+    SELECT 1 FROM conversation_awaiting a WHERE a.conversation_id = conversations.conversation_id
+      AND a.verdict ->> '$.sequence_id' = CAST(?2 AS INTEGER)
+      AND a.awaiting = 'user'
+      AND a.verdict ->> '$.wait_details.archive_reason' IN ('user_closed', 'verified_delivery', 'standalone_answer'))
+  AND NOT EXISTS (SELECT 1 FROM background_jobs j WHERE j.conversation_id = conversations.conversation_id
+                  AND (NOT j.exited OR NOT j.notified))
+  AND NOT EXISTS (SELECT 1 FROM action_runs r WHERE r.conversation_id = conversations.conversation_id
+                  AND r.status = 'running')
+  AND NOT EXISTS (SELECT 1 FROM pinned_assistant p WHERE p.conversation_id = conversations.conversation_id)
+  AND NOT EXISTS (SELECT 1 FROM conversation_vms v WHERE v.conversation_id = conversations.conversation_id
+                  AND NOT v.shared AND v.status NOT IN ('deleted', 'kept'))
+RETURNING conversation_id, slug, user_initiated, created_at, updated_at, cwd, archived, parent_conversation_id, model, conversation_options, current_generation, agent_working, tags, is_draft, draft, queued_messages, turn_interrupted, external_conversation_id, external_endpoint, next_prompt_suggestion, next_prompt_suggestion_seq, draft_updated_at, next_prompt_quick_replies, moved_to
+`
+
+type ArchiveFinishedConversationParams struct {
+	ConversationID string `json:"conversation_id"`
+	FinishedSeq    int64  `json:"finished_seq"`
+}
+
+// Recheck the clicked turn, and never archive anything that would unpin
+// the Assistant or delete a VM (including one the conversation left).
+func (q *Queries) ArchiveFinishedConversation(ctx context.Context, arg ArchiveFinishedConversationParams) (Conversation, error) {
+	row := q.db.QueryRowContext(ctx, archiveFinishedConversation, arg.ConversationID, arg.FinishedSeq)
+	var i Conversation
+	err := row.Scan(
+		&i.ConversationID,
+		&i.Slug,
+		&i.UserInitiated,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Cwd,
+		&i.Archived,
+		&i.ParentConversationID,
+		&i.Model,
+		&i.ConversationOptions,
+		&i.CurrentGeneration,
+		&i.AgentWorking,
+		&i.Tags,
+		&i.IsDraft,
+		&i.Draft,
+		&i.QueuedMessages,
+		&i.TurnInterrupted,
+		&i.ExternalConversationID,
+		&i.ExternalEndpoint,
+		&i.NextPromptSuggestion,
+		&i.NextPromptSuggestionSeq,
+		&i.DraftUpdatedAt,
+		&i.NextPromptQuickReplies,
+		&i.MovedTo,
+	)
+	return i, err
+}
+
 const claimInterruptedTurn = `-- name: ClaimInterruptedTurn :execrows
 UPDATE conversations
 SET turn_interrupted = FALSE,
@@ -518,16 +577,16 @@ func (q *Queries) GetConversation(ctx context.Context, conversationID string) (C
 
 const getConversationAwaiting = `-- name: GetConversationAwaiting :one
 SELECT CAST(COALESCE((
-  SELECT a.awaiting FROM conversation_awaiting a
-   WHERE a.conversation_id = ?1), '') AS TEXT) AS awaiting
+  SELECT a.verdict FROM conversation_awaiting a
+   WHERE a.conversation_id = ?1), '') AS TEXT) AS verdict
 `
 
 // See conversation_awaiting; ” where it has no row.
 func (q *Queries) GetConversationAwaiting(ctx context.Context, conversationID string) (string, error) {
 	row := q.db.QueryRowContext(ctx, getConversationAwaiting, conversationID)
-	var awaiting string
-	err := row.Scan(&awaiting)
-	return awaiting, err
+	var verdict string
+	err := row.Scan(&verdict)
+	return verdict, err
 }
 
 const getConversationBySlug = `-- name: GetConversationBySlug :one
@@ -971,8 +1030,8 @@ SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, 
          WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
   -- See conversation_awaiting; '' where it has no row.
   CAST(COALESCE((
-    SELECT a.awaiting FROM conversation_awaiting a
-     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
+    SELECT a.verdict FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS verdict
 FROM conversations c
 WHERE c.archived = FALSE
 ORDER BY c.updated_at DESC
@@ -991,7 +1050,7 @@ type ListAllConversationsRow struct {
 	ParticipantsJson      string       `json:"participants_json"`
 	SubagentCount         int64        `json:"subagent_count"`
 	RunningBackgroundJobs int64        `json:"running_background_jobs"`
-	Awaiting              string       `json:"awaiting"`
+	Verdict               string       `json:"verdict"`
 }
 
 // Like ListConversations but includes subagents. Used by the conversation
@@ -1036,7 +1095,7 @@ func (q *Queries) ListAllConversations(ctx context.Context, arg ListAllConversat
 			&i.ParticipantsJson,
 			&i.SubagentCount,
 			&i.RunningBackgroundJobs,
-			&i.Awaiting,
+			&i.Verdict,
 		); err != nil {
 			return nil, err
 		}
@@ -1213,8 +1272,8 @@ SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, 
          WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
   -- See conversation_awaiting; '' where it has no row.
   CAST(COALESCE((
-    SELECT a.awaiting FROM conversation_awaiting a
-     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
+    SELECT a.verdict FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS verdict
 FROM conversations c
 WHERE c.archived = FALSE AND c.parent_conversation_id IS NULL
 ORDER BY c.updated_at DESC
@@ -1233,7 +1292,7 @@ type ListConversationsRow struct {
 	ParticipantsJson      string       `json:"participants_json"`
 	SubagentCount         int64        `json:"subagent_count"`
 	RunningBackgroundJobs int64        `json:"running_background_jobs"`
-	Awaiting              string       `json:"awaiting"`
+	Verdict               string       `json:"verdict"`
 }
 
 func (q *Queries) ListConversations(ctx context.Context, arg ListConversationsParams) ([]ListConversationsRow, error) {
@@ -1275,7 +1334,7 @@ func (q *Queries) ListConversations(ctx context.Context, arg ListConversationsPa
 			&i.ParticipantsJson,
 			&i.SubagentCount,
 			&i.RunningBackgroundJobs,
-			&i.Awaiting,
+			&i.Verdict,
 		); err != nil {
 			return nil, err
 		}
@@ -1317,8 +1376,8 @@ SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, 
          WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
   -- See conversation_awaiting; '' where it has no row.
   CAST(COALESCE((
-    SELECT a.awaiting FROM conversation_awaiting a
-     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
+    SELECT a.verdict FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS verdict
 FROM conversations c
 WHERE c.conversation_id IN (/*SLICE:ids*/?)
 `
@@ -1330,7 +1389,7 @@ type ListConversationsByIDRow struct {
 	ParticipantsJson      string       `json:"participants_json"`
 	SubagentCount         int64        `json:"subagent_count"`
 	RunningBackgroundJobs int64        `json:"running_background_jobs"`
-	Awaiting              string       `json:"awaiting"`
+	Verdict               string       `json:"verdict"`
 }
 
 // The list rows of the conversations @ids, as ListConversations has them.
@@ -1383,7 +1442,7 @@ func (q *Queries) ListConversationsByID(ctx context.Context, ids []string) ([]Li
 			&i.ParticipantsJson,
 			&i.SubagentCount,
 			&i.RunningBackgroundJobs,
-			&i.Awaiting,
+			&i.Verdict,
 		); err != nil {
 			return nil, err
 		}
@@ -1878,8 +1937,8 @@ SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, 
          WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
   -- See conversation_awaiting; '' where it has no row.
   CAST(COALESCE((
-    SELECT a.awaiting FROM conversation_awaiting a
-     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
+    SELECT a.verdict FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS verdict
 FROM conversations c
 WHERE c.slug LIKE '%' || ? || '%' AND c.archived = FALSE AND c.parent_conversation_id IS NULL
 ORDER BY c.updated_at DESC
@@ -1899,7 +1958,7 @@ type SearchConversationsRow struct {
 	ParticipantsJson      string       `json:"participants_json"`
 	SubagentCount         int64        `json:"subagent_count"`
 	RunningBackgroundJobs int64        `json:"running_background_jobs"`
-	Awaiting              string       `json:"awaiting"`
+	Verdict               string       `json:"verdict"`
 }
 
 func (q *Queries) SearchConversations(ctx context.Context, arg SearchConversationsParams) ([]SearchConversationsRow, error) {
@@ -1941,7 +2000,7 @@ func (q *Queries) SearchConversations(ctx context.Context, arg SearchConversatio
 			&i.ParticipantsJson,
 			&i.SubagentCount,
 			&i.RunningBackgroundJobs,
-			&i.Awaiting,
+			&i.Verdict,
 		); err != nil {
 			return nil, err
 		}
@@ -1998,8 +2057,8 @@ SELECT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.updated_at, 
          WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
   -- See conversation_awaiting; '' where it has no row.
   CAST(COALESCE((
-    SELECT a.awaiting FROM conversation_awaiting a
-     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
+    SELECT a.verdict FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS verdict
 FROM conversations c
 WHERE c.parent_conversation_id IS NULL
   AND c.archived = ?2
@@ -2028,7 +2087,7 @@ type SearchConversationsFTSListRow struct {
 	ParticipantsJson      string       `json:"participants_json"`
 	SubagentCount         int64        `json:"subagent_count"`
 	RunningBackgroundJobs int64        `json:"running_background_jobs"`
-	Awaiting              string       `json:"awaiting"`
+	Verdict               string       `json:"verdict"`
 }
 
 // Top-level conversations matching either a slug substring or an FTS5 MATCH
@@ -2081,7 +2140,7 @@ func (q *Queries) SearchConversationsFTSList(ctx context.Context, arg SearchConv
 			&i.ParticipantsJson,
 			&i.SubagentCount,
 			&i.RunningBackgroundJobs,
-			&i.Awaiting,
+			&i.Verdict,
 		); err != nil {
 			return nil, err
 		}
@@ -2199,8 +2258,8 @@ SELECT DISTINCT c.conversation_id, c.slug, c.user_initiated, c.created_at, c.upd
          WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
   -- See conversation_awaiting; '' where it has no row.
   CAST(COALESCE((
-    SELECT a.awaiting FROM conversation_awaiting a
-     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
+    SELECT a.verdict FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS verdict
 FROM conversations c
 LEFT JOIN messages m ON c.conversation_id = m.conversation_id AND m.type IN ('user', 'agent')
 WHERE c.archived = FALSE
@@ -2227,7 +2286,7 @@ type SearchConversationsWithMessagesRow struct {
 	ParticipantsJson      string       `json:"participants_json"`
 	SubagentCount         int64        `json:"subagent_count"`
 	RunningBackgroundJobs int64        `json:"running_background_jobs"`
-	Awaiting              string       `json:"awaiting"`
+	Verdict               string       `json:"verdict"`
 }
 
 // Search conversations by slug OR message content (user messages and agent responses, not system prompts)
@@ -2272,7 +2331,7 @@ func (q *Queries) SearchConversationsWithMessages(ctx context.Context, arg Searc
 			&i.ParticipantsJson,
 			&i.SubagentCount,
 			&i.RunningBackgroundJobs,
-			&i.Awaiting,
+			&i.Verdict,
 		); err != nil {
 			return nil, err
 		}

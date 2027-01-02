@@ -79,12 +79,9 @@
         <!-- A short row's build status, from the drawer; and a draft's
              delete, on rows without the meta line that holds it. -->
         <slot />
-        <div v-if="!full && deletable" class="conversation-actions drawer-actions-row">
+        <div v-if="!full && deletable && !activityColumns" class="conversation-actions drawer-actions-row">
           <DeleteButton :conversation-id="conversation.conversation_id" />
         </div>
-        <!-- When it last changed, or a working row's mark ("now") in its
-             place, right-aligned beside the row's actions, whose place every
-             row keeps so the times line up. -->
         <svg
           v-if="allTags.includes('pin')"
           class="conversation-pin"
@@ -95,15 +92,66 @@
           <title>{{ ctx.t("pinned") }}</title>
           <path fill="currentColor" d="M4 1h8v2h-1v4l2 2v1H9l-1 6-1-6H3V9l2-2V3H4z" />
         </svg>
-        <div class="drawer-row-end" :class="{ 'drawer-row-end-chapters': chapterSlot }">
-          <ActivityMark
-            v-if="mark"
-            :mark="mark"
-            class="drawer-working-indicator"
-            data-testid="drawer-working-indicator"
-            :title="ctx.t('agentIsWorking')"
-          />
-          <CompactTime v-else-if="!isPlaceholder" :timestamp="conversation.updated_at" />
+        <div
+          class="drawer-row-end"
+          :class="{ 'drawer-row-end-chapters': chapterSlot, 'priority-end': activityColumns }"
+        >
+          <CompactTime v-if="!isPlaceholder && (activityColumns || !mark)" :timestamp="conversation.updated_at" />
+          <template v-if="!ctx.selectionMode.value && (inputAction || (ctx.showAttentionPopovers.value && mark === 'hourglass'))">
+            <button
+              v-if="inputAction"
+              type="button"
+              class="drawer-working-indicator wait-trigger input-trigger"
+              :aria-label="`Open question: ${inputAction}`"
+              :title="inputAction"
+              @click="ctx.selectConversation(conversation, details?.input_sequence_id)"
+              @auxclick.stop
+            >
+              <ActivityMark mark="input" aria-hidden="true" />
+            </button>
+            <AttentionDetails
+              v-if="ctx.showAttentionPopovers.value && (mark === 'hourglass' || waits.length)"
+              :conversation-id="conversation.conversation_id"
+              :waits="waits"
+              v-slot="{ open, toggle }"
+            >
+              <button
+                type="button"
+                class="wait-trigger"
+                :class="inputAction ? 'parallel-wait' : 'drawer-working-indicator'"
+                :aria-label="waits.length ? `Waiting on: ${waits.join(', ')}` : ctx.t('agentAwaitingWork')"
+                aria-haspopup="dialog"
+                :aria-expanded="open"
+                @click="toggle"
+                @auxclick.stop
+              >
+                <ActivityMark mark="hourglass" aria-hidden="true" data-testid="drawer-working-indicator" />
+              </button>
+            </AttentionDetails>
+            <ActivityMark v-else-if="waits.length" mark="hourglass" class="parallel-wait" />
+          </template>
+          <template v-else-if="mark">
+            <ActivityMark
+              :mark="mark"
+              :input-action="inputAction"
+              class="drawer-working-indicator"
+              data-testid="drawer-working-indicator"
+              :title="ctx.t('agentIsWorking')"
+            />
+            <ActivityMark v-if="inputAction && waits.length" mark="hourglass" class="parallel-wait" />
+          </template>
+
+          <button
+            v-if="pending && pending !== bulkDismissal && !ctx.selectionMode.value"
+            type="button"
+            class="undo-request"
+            :disabled="pending.saving"
+            title="Restore dismissed request"
+            @click.stop="pending.undo"
+          >
+            Undo
+          </button>
+
           <button
             v-if="chaptersAvailable"
             type="button"
@@ -128,8 +176,12 @@
           </button>
           <span v-else-if="chapterSlot" class="drawer-chapters-slot" aria-hidden="true" />
           <div class="conversation-actions drawer-actions-top">
+            <DeleteButton
+              v-if="activityColumns && !full && deletable"
+              :conversation-id="conversation.conversation_id"
+            />
             <NavActionsMenu
-              v-if="hasActions"
+              v-else-if="hasActions"
               ref="actionsMenuRef"
               :items="actionsMenuItems"
               :label="ctx.t('actions')"
@@ -138,6 +190,7 @@
           </div>
         </div>
       </div>
+
 
       <ConversationThemes
         v-if="chaptersAvailable && chaptersExpanded"
@@ -461,14 +514,12 @@
                 <template v-else>{{ sub.slug }}</template>
               </div>
             </div>
-            <ActivityMark
-              :mark="ctx.activityMark(sub.conversation_id)"
-              :title="ctx.t('subagentIsWorking')"
-            />
-            <div class="drawer-row-end">
-              <CompactTime
-                v-if="!ctx.activityMark(sub.conversation_id)"
-                :timestamp="sub.updated_at"
+            <div class="drawer-row-end" :class="{ 'priority-end': activityColumns }">
+              <CompactTime v-if="activityColumns || !ctx.activityMark(sub.conversation_id)" :timestamp="sub.updated_at" />
+              <ActivityMark
+                class="drawer-working-indicator"
+                :mark="ctx.activityMark(sub.conversation_id)"
+                :title="ctx.t('subagentIsWorking')"
               />
               <div class="drawer-actions-top" />
             </div>
@@ -507,6 +558,8 @@ import {
   type VNode,
 } from "vue";
 import Button from "primevue/button";
+import AttentionDetails from "./AttentionDetails.vue";
+import { bulkDismissal, pendingUndo } from "../composables/inputDismissals";
 import NavActionsMenu from "./NavActionsMenu.vue";
 import WorkspaceActionIcon from "./WorkspaceActionIcon.vue";
 import type { Conversation, ConversationWithState } from "../../types";
@@ -528,9 +581,11 @@ import ConversationThemes from "./ConversationThemes.vue";
 
 const props = defineProps<{
   conversation: Conversation | ConversationWithState;
+
 }>();
 
 const ctx = inject(DrawerCtxKey)!;
+const activityColumns = ctx.activityColumns;
 const composerPreview = inject(ComposerPreviewKey, null);
 
 const short = computed(() => ctx.rowSize.value === "short");
@@ -541,10 +596,20 @@ const tagInput = ref<HTMLInputElement | null>(null);
 const actionsMenuRef = ref<InstanceType<typeof NavActionsMenu> | null>(null);
 const busy = computed(() => ctx.activity(props.conversation.conversation_id) !== null);
 const mark = computed(() => ctx.activityMark(props.conversation.conversation_id));
+
 const actionsMenuItems = computed(() => ctx.conversationActions(props.conversation));
 
 const workingDirectory = computed(() => ctx.workingDirectory(props.conversation));
 const convState = computed(() => props.conversation as ConversationWithState);
+// Search results retain their snippet snapshot, not the current question.
+const details = computed(() => ctx.waitDetails(props.conversation.conversation_id));
+const pending = computed(() => pendingUndo(props.conversation.conversation_id, details.value?.input_sequence_id));
+const inputAction = computed(() => mark.value === "input" ? details.value?.input_action : undefined);
+const waits = computed(() =>
+  mark.value === "hourglass" || mark.value === "input" ? details.value?.waiting_on ?? [] : [],
+);
+
+
 const participantSummaries = computed(() => {
   const values =
     (
@@ -719,6 +784,8 @@ function onTagChipClick(e: MouseEvent, tag: string) {
 }
 
 function onRowClick(e: MouseEvent | KeyboardEvent) {
+  // Let the click reach the document to close another icon's popover.
+  if ((e.target as Element).closest(".wait-trigger")) return;
   if (ctx.selectionMode.value) {
     ctx.toggleSelection(e, props.conversation);
     return;
@@ -1009,6 +1076,98 @@ const DeleteButton = defineComponent({
 
 .conversation-item-unread .conversation-title {
   font-weight: 700;
+}
+
+.priority-end {
+  --status-ink: #526471;
+  --working-ink: #226d5a;
+  display: grid;
+  /* Undo, input, progress, age, chapters, menu. Unmarked rows only need the age. */
+  grid-template-columns: auto 0 0 max-content auto auto;
+  align-items: center;
+}
+.priority-end:has(> :is(.drawer-working-indicator, .parallel-wait)) {
+  grid-template-columns: auto max-content 24px 1.875rem auto auto;
+}
+.dark .priority-end {
+  --status-ink: var(--text-secondary);
+  --working-ink: #7ed3b4;
+}
+.conversation-item.active .priority-end {
+  --status-ink: white;
+  --working-ink: white;
+}
+.priority-end > :is(.drawer-working-indicator, .parallel-wait, .conversation-time, .undo-request) {
+  grid-row: 1;
+  justify-self: center;
+  margin-inline: 0;
+}
+.priority-end > .conversation-time {
+  grid-column: 4;
+  justify-self: end;
+}
+.priority-end > :is(.drawer-working-indicator, .parallel-wait) {
+  grid-column: 3;
+  color: var(--status-ink);
+}
+.priority-end > :is(.input-trigger, .activity-input) {
+  grid-column: 2;
+}
+.priority-end > .activity-input {
+  margin-inline: 4px 6px;
+}
+.priority-end > .activity-spinner {
+  width: 12px;
+  height: 12px;
+  border-color: var(--working-ink);
+  border-top-color: transparent;
+  opacity: 1;
+}
+.priority-end > .undo-request {
+  grid-column: 1;
+  margin-inline-end: 8px;
+}
+.priority-end > :is(.drawer-chapters-toggle, .drawer-chapters-slot) {
+  grid-area: 1 / 5;
+}
+.priority-end > .drawer-actions-top {
+  grid-area: 1 / 6;
+  min-height: 1.75rem;
+  align-items: center;
+  justify-content: center;
+}
+.undo-request {
+  height: 1.75rem;
+  font: 500 0.71875rem/1rem system-ui, sans-serif;
+  color: inherit;
+  padding: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.conversation-item.active .wait-trigger :deep(.activity-input) {
+  box-shadow: none;
+}
+.wait-trigger {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 28px;
+  margin-block: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.wait-trigger :deep(.activity-input) {
+  box-shadow: 0 0 0 1.25px #667687;
+}
+.wait-trigger:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  background: color-mix(in srgb, currentColor 14%, transparent);
 }
 
 .conversation-running-work {

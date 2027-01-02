@@ -186,6 +186,7 @@
           v-for="(entity, entityIndex) in contentEntities"
           :key="entity.key"
           class="msg-container-relative"
+          :class="{ 'lit-reply': entity === waitingAnswer && !inputRequest?.dismissed }"
           :data-content-entity="entity.kind"
           @click="handleMessageClick($event, entity.key)"
           @mousemove="hoverSuspended || (hoveredActionKey = entity.key)"
@@ -279,6 +280,10 @@
               <MessageContentBlock v-else :content="item.content!" />
             </div>
           </template>
+          <WaitingOnYou
+            v-if="inputRequest && entity === waitingAnswer"
+            :row="inputRequest.row"
+          />
         </div>
         <details
           v-for="(context, i) in appContexts"
@@ -344,6 +349,8 @@ import CwdChangeMessage from "./CwdChangeMessage.vue";
 import RenameMessage from "./RenameMessage.vue";
 import ContextNudgeMessage from "./ContextNudgeMessage.vue";
 import ErrorRetryButton from "./ErrorRetryButton.vue";
+import WaitingOnYou from "./WaitingOnYou.vue";
+import { inputRequestKey } from "../composables/conversationActivity";
 import { CHATGPT_USAGE_URL } from "./chatgptPlan";
 import RefusalContinueButton from "./RefusalContinueButton.vue";
 import { RefusalContinueKey } from "./refusalContinue";
@@ -672,6 +679,7 @@ const isRefusal = computed(() => errorMeta.value.errorType === "refusal");
 // last and the button disappears.
 const { t } = useI18n();
 const lastMessageId = inject<ComputedRef<string | null>>("lastMessageId");
+const inputRequest = inject(inputRequestKey, null);
 const isLastMessage = computed(() => lastMessageId?.value === props.message.message_id);
 
 // What views told the model with this message, shown apart from it.
@@ -737,6 +745,20 @@ const contentEntities = computed(() =>
       ]
     : splitContentEntities(coalescedContent.value),
 );
+
+// A reply can interleave thinking and answer runs. Only light up the final answer.
+const waitingAnswer = computed(() => {
+  const request = inputRequest?.value;
+  if (
+    !request ||
+    props.message.type !== "agent" ||
+    request.row.conversation_id !== props.message.conversation_id ||
+    request.row.wait_details.input_sequence_id !== props.message.sequence_id
+  ) {
+    return null;
+  }
+  return contentEntities.value.filter((entity) => entity.kind === "content").at(-1);
+});
 
 // A message with one content region shows at most one action bar, so hovering
 // anywhere on the row can reveal it. This matters because an entity is only as

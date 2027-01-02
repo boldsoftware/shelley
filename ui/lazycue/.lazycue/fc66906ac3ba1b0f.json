@@ -1,0 +1,90 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "The viewport is 1280x900. \"The row\" is .conversation-item[data-conversation-id=\"{{ASK}}\"], and \"the other row\" is .conversation-item[data-conversation-id=\"{{OTHER}}\"]. Every selector you need is given here, so do not explore the source code or read other tests (the old Playwright spec is being replaced and does not apply): write all the steps in one run_steps call right away, and look something up only if a step fails. \n1. Navigate to /new. Wait for both rows' .input-trigger buttons. Their horizontal centers and the right edges of their .conversation-time elements each align within 1px across rows.\n2. Click the row's .input-trigger. Wait for /c/{{ASK_SLUG}}. The .lit-reply contains Choose a day. There is no .wait-details popover. Enter \"echo: Friday\" in the normal [data-testid=\"message-input\"] composer and press Enter.\n3. Wait for the transcript to contain Friday. The row's .input-trigger disappears and the other row's .input-trigger remains.",
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "url": "/new"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".conversation-item[data-conversation-id=\"{{ASK}}\"] .input-trigger"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".conversation-item[data-conversation-id=\"{{OTHER}}\"] .input-trigger"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const askTrigger = document.querySelector('.conversation-item[data-conversation-id=\"{{ASK}}\"] .input-trigger'); const otherTrigger = document.querySelector('.conversation-item[data-conversation-id=\"{{OTHER}}\"] .input-trigger'); const askR = askTrigger.getBoundingClientRect(); const otherR = otherTrigger.getBoundingClientRect(); const askCenter = (askR.left + askR.right) / 2; const otherCenter = (otherR.left + otherR.right) / 2; return Math.abs(askCenter - otherCenter); })()",
+      "expect": "0"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const askTime = document.querySelector('.conversation-item[data-conversation-id=\"{{ASK}}\"] .conversation-time'); const otherTime = document.querySelector('.conversation-item[data-conversation-id=\"{{OTHER}}\"] .conversation-time'); const askR = askTime.getBoundingClientRect(); const otherR = otherTime.getBoundingClientRect(); return Math.abs(askR.right - otherR.right) \u003c= 1 ? 'ok' : `diff: ${Math.abs(askR.right - otherR.right)}`; })()",
+      "expect": "ok"
+    },
+    {
+      "action": "eval",
+      "expression": "(() =\u003e { const askTrigger = document.querySelector('.conversation-item[data-conversation-id=\"{{ASK}}\"] .input-trigger'); const otherTrigger = document.querySelector('.conversation-item[data-conversation-id=\"{{OTHER}}\"] .input-trigger'); const askR = askTrigger.getBoundingClientRect(); const otherR = otherTrigger.getBoundingClientRect(); const askCenter = (askR.left + askR.right) / 2; const otherCenter = (otherR.left + otherR.right) / 2; return Math.abs(askCenter - otherCenter) \u003c= 1 ? 'ok' : `diff: ${Math.abs(askCenter - otherCenter)}`; })()",
+      "expect": "ok"
+    },
+    {
+      "action": "click",
+      "selector": ".conversation-item[data-conversation-id=\"{{ASK}}\"] .input-trigger"
+    },
+    {
+      "action": "wait_url",
+      "value": "/c/{{ASK_SLUG}}"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".lit-reply"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": ".lit-reply",
+      "text": "Choose a day"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": ".wait-details"
+    },
+    {
+      "action": "fill",
+      "selector": "[data-testid=\"message-input\"]",
+      "value": "echo: Friday"
+    },
+    {
+      "action": "press_key",
+      "key": "Enter"
+    },
+    {
+      "action": "wait_text",
+      "text": "Friday",
+      "timeout": "30s"
+    },
+    {
+      "action": "navigate",
+      "url": "/new"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".conversation-item[data-conversation-id=\"{{OTHER}}\"] .input-trigger"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": ".conversation-item[data-conversation-id=\"{{ASK}}\"] .input-trigger"
+    }
+  ],
+  "metadata": {
+    "created_at": "2027-01-02T01:17:19.263088354Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 16568,
+    "output_tokens": 2031,
+    "estimated_cost_usd": 0.0433026,
+    "mode": "generated"
+  }
+}

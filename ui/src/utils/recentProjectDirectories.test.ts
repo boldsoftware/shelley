@@ -38,6 +38,7 @@ function conversation(
     running_background_jobs: 0,
     subagents_working: 0,
     awaiting: "",
+    wait_details: {},
     ...overrides,
   };
 }

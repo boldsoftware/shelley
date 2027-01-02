@@ -18,6 +18,14 @@
       />
     </svg>
   </span>
+  <span
+    v-else-if="mark === 'input'"
+    v-bind="$attrs"
+    class="activity-input"
+    role="img"
+    :title="inputAction || 'Needs your input'"
+    :aria-label="inputAction || 'Needs your input'"
+  />
   <span v-else-if="mark === 'spinner'" v-bind="$attrs" class="activity-spinner" />
   <span v-else-if="mark === 'dot'" v-bind="$attrs" class="working-indicator" />
 </template>
@@ -27,6 +35,18 @@ import { useI18n } from "../composables/i18n";
 import type { ActivityMark } from "../../utils/workingConversations";
 
 defineOptions({ inheritAttrs: false });
-defineProps<{ mark: ActivityMark | null }>();
+defineProps<{ mark: ActivityMark | null; inputAction?: string }>();
 const { t } = useI18n();
 </script>
+
+<style scoped>
+.activity-input {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 45%);
+}
+</style>

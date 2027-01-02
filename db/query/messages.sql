@@ -278,6 +278,35 @@ WHERE conversation_id = ? AND type = 'user'
   )
 ORDER BY COALESCE(user_data LIKE '%compaction_carried%', 0), sequence_id DESC;
 
+-- name: LatestTurnVerdictThrough :one
+-- Skip unjudged turns, but stop at a real user reply.
+SELECT CAST(COALESCE(verdict, '') AS TEXT) AS verdict
+FROM (
+  SELECT m.sequence_id, m.type, (
+    SELECT r.turn_end FROM messages r
+    WHERE r.conversation_id = m.conversation_id AND r.sequence_id > m.sequence_id
+      AND r.turn_end ->> '$.sequence_id' = m.sequence_id
+    ORDER BY r.sequence_id DESC LIMIT 1
+  ) AS verdict
+  FROM messages m
+  WHERE m.conversation_id = sqlc.arg('conversation_id')
+    AND m.sequence_id <= sqlc.arg('sequence_id')
+    AND m.generation = (SELECT current_generation FROM conversations WHERE conversation_id = m.conversation_id)
+    AND ((m.type IN ('agent', 'error') AND json_extract(m.llm_data, '$.EndOfTurn') = 1)
+      OR (m.type = 'user'
+        AND (m.user_data IS NULL OR m.user_data IN ('', 'null') OR (
+          json_valid(m.user_data) AND NOT EXISTS (
+            SELECT 1 FROM json_each(m.user_data) u WHERE u.key != 'live_delivery_id'
+          )
+        ))
+        AND NOT EXISTS (
+          SELECT 1 FROM json_each(m.llm_data, '$.Content') c
+          WHERE json_extract(c.value, '$.Type') = 6
+        )))
+)
+WHERE verdict IS NOT NULL OR type = 'user'
+ORDER BY sequence_id DESC LIMIT 1;
+
 -- name: ListTurnUserMessages :many
 -- The user messages that mention dictation in the turn that ends at
 -- end_sequence_id: those after the end-of-turn message before it.

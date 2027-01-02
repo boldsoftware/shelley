@@ -1,0 +1,132 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "A background result does not answer a question. The viewport is 1280x900. \"The row\" is .conversation-item[data-conversation-id=\"{{ASK}}\"]. Every selector you need is given here, so do not explore the source code or read other tests (the old Playwright spec is being replaced and does not apply): write all the steps in one run_steps call right away, and look something up only if a step fails. \n1. Navigate to /c/{{OTHER_SLUG}}. Wait for the transcript to show \"Other conversation\". Call \"ask\" to post a long blocking question in a different chat. Wait for the row's .input-trigger and .parallel-wait containing .activity-hourglass.\n2. Call \"finish\" to finish the background job. Wait for .parallel-wait to disappear. Click the row's .input-trigger.\n3. Wait for the text \"Noted: the background job finished.\" in the transcript. The single .lit-reply contains Choose a branch, not the job result. Without scrolling or clicking, wait until the entire .lit-reply .waiting-on-you is within the vertical bounds of .messages-container (compare their getBoundingClientRect top and bottom in JS, allowing 1px rounding). The .lit-reply is taller than .messages-container. There is no .archive-finished.\n4. Click the .waiting-on-you .status button to dismiss. As soon as .undo-request appears reload the page, without waiting for Undo to expire. Wait for the job result text and the row. The row has no .input-trigger and the transcript has no .waiting-on-you.\n5. Call \"answer\" to send a real user reply and verify stale dismissal handling. Wait for the .archive-finished button containing Archive chat. No .input-trigger or .waiting-on-you is present.",
+  "version": 1,
+  "steps": [
+    {
+      "action": "set_viewport",
+      "width": 1280,
+      "height": 900,
+      "scale": 2.75,
+      "mobile": false,
+      "touch": false
+    },
+    {
+      "action": "navigate",
+      "url": "/c/{{OTHER_SLUG}}"
+    },
+    {
+      "action": "wait_text",
+      "text": "Other conversation",
+      "timeout": "15s"
+    },
+    {
+      "action": "call",
+      "value": "ask"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".conversation-item[data-conversation-id='{{ASK}}'] .input-trigger",
+      "timeout": "15s"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".conversation-item[data-conversation-id='{{ASK}}'] .parallel-wait .activity-hourglass",
+      "timeout": "15s"
+    },
+    {
+      "action": "call",
+      "value": "finish"
+    },
+    {
+      "action": "wait_hidden",
+      "selector": ".conversation-item[data-conversation-id='{{ASK}}'] .parallel-wait",
+      "timeout": "15s"
+    },
+    {
+      "action": "click",
+      "selector": ".conversation-item[data-conversation-id='{{ASK}}'] .input-trigger"
+    },
+    {
+      "action": "wait_text",
+      "text": "Noted: the background job finished.",
+      "timeout": "15s"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": ".lit-reply",
+      "text": "Choose a branch"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": ".archive-finished"
+    },
+    {
+      "action": "eval",
+      "expression": "(async () =\u003e { const waitUntil = Date.now() + 15000; while (Date.now() \u003c waitUntil) { const waiting = document.querySelector('.lit-reply .waiting-on-you'); const messages = document.querySelector('.messages-container'); if (waiting \u0026\u0026 messages) { const wr = waiting.getBoundingClientRect(); const mr = messages.getBoundingClientRect(); if (wr.top \u003e= mr.top - 1 \u0026\u0026 wr.bottom \u003c= mr.bottom + 1) return true; } await new Promise(r =\u003e setTimeout(r, 100)); } return false; })()",
+      "expect": "true",
+      "timeout": "20s"
+    },
+    {
+      "action": "click",
+      "selector": ".waiting-on-you .status button"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".undo-request",
+      "timeout": "15s"
+    },
+    {
+      "action": "reload"
+    },
+    {
+      "action": "wait_text",
+      "text": "Noted: the background job finished.",
+      "timeout": "15s"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".conversation-item[data-conversation-id='{{ASK}}']",
+      "timeout": "15s"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": ".conversation-item[data-conversation-id='{{ASK}}'] .input-trigger"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": ".waiting-on-you"
+    },
+    {
+      "action": "call",
+      "value": "answer"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".archive-finished",
+      "timeout": "15s"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": ".archive-finished",
+      "text": "Archive chat"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": ".input-trigger"
+    },
+    {
+      "action": "assert_not_visible",
+      "selector": ".waiting-on-you"
+    }
+  ],
+  "metadata": {
+    "created_at": "2027-01-02T01:39:02.369908858Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 16801,
+    "output_tokens": 1748,
+    "estimated_cost_usd": 0.0626013,
+    "mode": "generated"
+  }
+}

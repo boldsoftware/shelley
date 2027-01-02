@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"shelley.exe.dev/db"
 	"shelley.exe.dev/db/generated"
 )
 
@@ -27,6 +28,10 @@ type liveCalls struct {
 func (l *liveCalls) add(c *liveCall) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.addLocked(c)
+}
+
+func (l *liveCalls) addLocked(c *liveCall) {
 	if l.calls == nil {
 		l.calls = map[string]*liveCall{}
 	}
@@ -91,10 +96,20 @@ func (l *liveCalls) withActiveProgress(conversationID string, f func(*liveCall))
 // conversation up to initialSeq. Its tasks go through chat as r's user,
 // with a draft's settings until the draft is promoted.
 func (s *Server) startLiveCall(r *http.Request, conversationID, sessionID string, initialSeq int64, settings liveSettings, progressEnabled bool) error {
+	// Guarded archive uses the same lock. Recheck after the SDP exchange.
+	s.liveCalls.mu.Lock()
+	defer s.liveCalls.mu.Unlock()
+	ctx := r.Context()
 	var call int64
-	err := s.db.QueriesTx(r.Context(), func(q *generated.Queries) error {
-		var err error
-		call, err = q.CreateLiveCall(r.Context(), conversationID)
+	err := s.db.QueriesTx(ctx, func(q *generated.Queries) error {
+		conversation, err := q.GetConversation(ctx, conversationID)
+		if err != nil {
+			return err
+		}
+		if conversation.Archived {
+			return db.ErrConflict
+		}
+		call, err = q.CreateLiveCall(ctx, conversationID)
 		return err
 	})
 	if err != nil {
@@ -143,7 +158,7 @@ func (s *Server) startLiveCall(r *http.Request, conversationID, sessionID string
 	c := newLiveCall(sessionID, conversationID, initialSeq, deliver, save, s.logger)
 	c.call = call
 	c.progressEnabled = progressEnabled
-	s.liveCalls.add(c)
+	s.liveCalls.addLocked(c)
 	go s.watchLiveCall(c, initialSeq)
 	return nil
 }

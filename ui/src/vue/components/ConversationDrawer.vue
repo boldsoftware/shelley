@@ -564,8 +564,60 @@
       </div>
     </div>
 
+    <div v-if="showPriorityTools && !selectionMode" class="priority-tools">
+      <div class="nav-tabs" role="group" aria-label="Sort conversations">
+        <button
+          v-for="mode in (['priority', 'none'] as const)"
+          :key="mode"
+          type="button"
+          class="nav-tab"
+          :class="{ active: groupBy === mode }"
+          :aria-pressed="groupBy === mode"
+          :title="groupBy === mode ? t('resortNow') : undefined"
+          @click="changeSort(mode)"
+        >
+          {{ mode === "priority" ? "Priority" : "Recent" }}
+          <i
+            v-if="groupBy === mode && ((parsedQuery.unreadOnly && inbox.held) || (mode === 'priority' && priorityChanged))"
+            class="pi pi-refresh"
+            aria-hidden="true"
+          />
+        </button>
+      </div>
+      <div v-if="groupBy === 'priority' || requests.length || requestsOnly || bulkDismissal" class="priority-actions">
+        <button
+          type="button"
+          class="nav-tab request-filter"
+          :aria-pressed="requestsOnly"
+          @click="toggleRequests"
+        >
+          <ActivityMark mark="input" aria-hidden="true" />
+          Needs me {{ requests.length }}
+        </button>
+        <button
+          v-if="bulkDismissal"
+          type="button"
+          class="nav-tab undo-request"
+          :disabled="bulkDismissal.saving"
+          title="Restore dismissed requests"
+          @click="bulkDismissal.undo"
+        >
+          Undo
+        </button>
+        <button
+          v-else-if="requests.length"
+          type="button"
+          class="nav-tab"
+          title="Dismiss requests without marking chats read"
+          @click="dismissInput(requests)"
+        >
+          Dismiss all
+        </button>
+      </div>
+    </div>
+
     <!-- Conversations list -->
-    <div class="drawer-body scrollable">
+    <div ref="drawerBody" class="drawer-body scrollable">
       <div
         v-if="isSearching && searching && searchResults === null"
         class="text-secondary drawer-empty-state"
@@ -581,6 +633,12 @@
         class="text-secondary drawer-empty-state"
       >
         <p>{{ t("loading") }}</p>
+      </div>
+      <div
+        v-else-if="showPriorityTools && requestsOnly && !topLevelConversations.length"
+        class="text-secondary drawer-empty-state"
+      >
+        No chats need you right now.
       </div>
       <div
         v-else-if="emptiedByTagFilter"
@@ -786,7 +844,11 @@
       </div>
       <div v-else-if="groupedConversations" class="conversation-list">
         <div v-for="[key, group] in groupedConversations" :key="key" class="conversation-group">
-          <button class="conversation-group-header" @click="toggleGroup(key)">
+          <button
+            class="conversation-group-header"
+            :aria-expanded="!collapsedGroups.has(key)"
+            @click="toggleGroup(key)"
+          >
             <svg
               fill="none"
               stroke="currentColor"
@@ -815,9 +877,13 @@
           </template>
         </div>
       </div>
-      <div v-else-if="cacheActiveTopLevelRows" class="conversation-list">
+      <div
+        v-else-if="cacheActiveTopLevelRows"
+        class="conversation-list"
+        :class="{ 'priority-list': showPriorityTools }"
+      >
         <div
-          v-for="conv in stableTopLevelConversations"
+          v-for="conv in orderedTopLevelConversations"
           v-show="displayedConversationIds.has(conv.conversation_id)"
           :key="conv.conversation_id"
           class="conversation-row-cache"
@@ -944,6 +1010,7 @@ import {
 } from "./conversationDrawerShared";
 import { foldedProjectMark } from "../../utils/workingConversations";
 import { useConversationActivity } from "../composables/conversationActivity";
+import { bulkDismissal, dismissalError, dismissInput, pendingUndo } from "../composables/inputDismissals";
 import type { EphemeralTerminal } from "./terminalTypes";
 import {
   UNTAGGED_TERM,
@@ -976,6 +1043,7 @@ const props = defineProps<{
   isOpen: boolean;
   isCollapsed: boolean;
   conversations: ConversationWithState[];
+  readMarksReady: boolean;
   // All live terminals, used to badge conversations that have more than one
   // terminal pinned to them.
   ephemeralTerminals: EphemeralTerminal[];
@@ -993,7 +1061,7 @@ const emit = defineEmits<{
   (e: "open"): void;
   (e: "close"): void;
   (e: "toggle-collapse"): void;
-  (e: "select-conversation", c: Conversation): void;
+  (e: "select-conversation", c: Conversation, question?: number): void;
   (e: "new-conversation"): void;
   (e: "removed", id: string, next?: Conversation | null): void;
   (e: "unarchived", c: Conversation): void;
@@ -1015,6 +1083,16 @@ const customizationByConversation = computed(
 );
 const customizationFor = (id: string) => customizationByConversation.value.get(id);
 const rowError = ref("");
+watch(dismissalError, (message) => { rowError.value = message; });
+const activity = useConversationActivity(() => props.conversations);
+// On phones, tapping a mark opens the chat just like tapping the title.
+const compactInput = window.matchMedia("(max-width: 768px), (pointer: coarse)");
+const showAttentionPopovers = ref(!compactInput.matches);
+function updateAttentionPopovers() {
+  showAttentionPopovers.value = !compactInput.matches;
+}
+compactInput.addEventListener("change", updateAttentionPopovers);
+onUnmounted(() => compactInput.removeEventListener("change", updateAttentionPopovers));
 // The project whose view the main pane shows, or null.
 const shownProjectId = computed(() => workspace.projectView.value?.id ?? null);
 // Clicking a project's name shows its view; a modified or middle click opens
@@ -1309,9 +1387,10 @@ watch(
   { immediate: true },
 );
 // "project" groups by project (see the workspace).
-const groupBy = ref<GroupBy>(
+const preferredGroup = ref<GroupBy>(
   (() => {
     const stored = localStorage.getItem("shelley-group-by");
+    if (stored === null || stored === "priority") return "priority";
     return stored === "cwd" ||
       stored === "git_repo" ||
       stored === "tag" ||
@@ -1322,17 +1401,30 @@ const groupBy = ref<GroupBy>(
       : "none";
   })(),
 );
+const groupBy = computed<GroupBy>(() =>
+  preferredGroup.value === "priority" && !activity.judged.value ? "none" : preferredGroup.value,
+);
 if (groupBy.value === "daily") selectedDay.value = shiftLocalDay(new Date(), 0);
 // Kept per browser.
-const rowSize = ref<RowSize>(
-  (() => {
-    const stored = localStorage.getItem("shelley-row-size");
-    return ROW_SIZES.find((size) => size === stored) ?? "full";
-  })(),
-);
-watch(rowSize, (size) => localStorage.setItem("shelley-row-size", size));
+const savedRowSize = localStorage.getItem("shelley-row-size");
+const preferredRowSize = ref(ROW_SIZES.find((size) => size === savedRowSize));
+const rowSize = computed<RowSize>({
+  get: () => preferredRowSize.value ?? (groupBy.value === "priority" ? "short" : "full"),
+  set(size) {
+    preferredRowSize.value = size;
+    localStorage.setItem("shelley-row-size", size);
+  },
+});
 const collapsedGroups = ref(loadCollapsedGroups(localStorage));
 watch(collapsedGroups, (groups) => saveCollapsedGroups(groups, localStorage));
+const focusStorage = "shelley-focused-conversations";
+const focused = shallowRef(new Set((localStorage.getItem(focusStorage) || "").split(",").filter(Boolean)));
+function toggleFocus(id: string) {
+  const next = new Set(focused.value);
+  if (!next.delete(id)) next.add(id);
+  focused.value = next;
+  localStorage.setItem(focusStorage, [...next].join(","));
+}
 const groupMenuOpen = ref(false);
 const resortKey = ref(0);
 const seenIds = ref<Set<string> | null>(null);
@@ -1383,11 +1475,12 @@ const multipleParticipantsAvailable = computed(
 // "Group by participants" is offered only when some conversation actually has
 // several participants; a list of disjoint single-user conversations has
 // nothing to group by.
-const groupByOptions = computed<GroupBy[]>(() =>
-  hasMultiParticipantConversation(activeParticipantConversations.value)
-    ? ["none", "cwd", "git_repo", "tag", "daily", "project", "participants"]
-    : ["none", "cwd", "git_repo", "tag", "daily", "project"],
-);
+const groupByOptions = computed(() => {
+  const options: GroupBy[] = ["none", "cwd", "git_repo", "tag", "daily", "project"];
+  if (activity.judged.value) options.unshift("priority");
+  if (hasMultiParticipantConversation(activeParticipantConversations.value)) options.push("participants");
+  return options;
+});
 let participantDefaultsSeeded = false;
 watch(
   multipleParticipantsAvailable,
@@ -1838,6 +1931,21 @@ function conversationActions(conversation: Conversation): MenuItem[] {
           command: () => void markConversationUnread(id),
         },
       ];
+  const currentRow = props.conversations.find((c) => c.conversation_id === id);
+  if (currentRow && activity.mark(id) === "input") {
+    markUnread.unshift({
+      label: "Dismiss request",
+      icon: "pi pi-times",
+      command: () => dismissInput(currentRow),
+    });
+  }
+  if (groupBy.value === "priority" && !conversation.parent_conversation_id && !conversation.archived) {
+    markUnread.unshift({
+      label: focused.value.has(id) ? "Remove from focus" : "Keep in focus",
+      icon: focused.value.has(id) ? "pi pi-bookmark-fill" : "pi pi-bookmark",
+      command: () => toggleFocus(id),
+    });
+  }
   const note = workspace.archiveNote(id);
   const pinned = parseTags(conversation).includes("pin");
   const items: MenuItem[] = [
@@ -1888,7 +1996,7 @@ function conversationActions(conversation: Conversation): MenuItem[] {
   }
   return items;
 }
-const activity = useConversationActivity(() => props.conversations);
+
 const workingIds = activity.workingIds;
 async function moveConversation(id: string, project: string) {
   try {
@@ -1982,13 +2090,15 @@ function toggleProjectGroup(group: { id: string; conversations: unknown[] }) {
 }
 
 function handleGroupByChange(value: GroupBy) {
-  groupBy.value = value;
+  if (value !== groupBy.value) resortKey.value++;
+  preferredGroup.value = value;
   selectDay(value === "daily" ? shiftLocalDay(new Date(), 0) : null);
   localStorage.setItem("shelley-group-by", value);
   collapsedGroups.value = new Set();
 }
 function groupByLabel(value: GroupBy): string {
   const labels: Record<GroupBy, string> = {
+    priority: "Priority",
     none: t("noGrouping"),
     project: t("groupByProject"),
     daily: "Daily",
@@ -2134,12 +2244,31 @@ function onNewConversationClick(e: MouseEvent) {
 const unreadConversationIds = computed(
   () => new Set(props.conversations.filter((c) => c.unread).map((c) => c.conversation_id)),
 );
+// Reading changes the styling immediately, not the position. Keep the slot
+// until the next turn or an explicit re-sort, never the unread flag itself.
+const inbox = computed<{ epoch: number; slots: Map<string, number>; held: boolean }>((previous) => {
+  const epoch = resortKey.value;
+  const slots = new Map<string, number>();
+  let held = false;
+  for (const c of props.conversations) {
+    const id = c.conversation_id;
+    const old = previous?.epoch === epoch ? previous.slots.get(id) : undefined;
+    if (c.unread) {
+      slots.set(id, c.last_attention_at ?? 0);
+    } else if (old === (c.last_attention_at ?? 0) && !c.working) {
+      slots.set(id, old);
+      held = true;
+    }
+  }
+  return { epoch, slots, held };
+});
 
 function filterUnread<T extends Conversation>(conversations: T[]): T[] {
   return parsedQuery.value.unreadOnly
     ? conversations.filter(
         (c) =>
-          unreadConversationIds.value.has(c.conversation_id) ||
+          (showPriorityTools.value ? inbox.value.slots : unreadConversationIds.value).has(c.conversation_id) ||
+          pendingUndo(c.conversation_id) ||
           activity.activity(c.conversation_id) !== null,
       )
     : conversations;
@@ -2170,16 +2299,96 @@ const stableTopLevelConversations = computed(() => {
   topOrder = order;
   return pinnedFirst(items);
 });
-const topLevelConversations = computed(() =>
+
+const priorityOrder = ["blocked", "unread", "active", "waiting", "rest"] as const;
+type Priority = (typeof priorityOrder)[number];
+function priorityKey(c: ConversationWithState): Priority {
+  const id = c.conversation_id;
+  if (activity.request(id)) return "blocked";
+  const progress = activity.progress(id);
+  if (progress === "turn") return "active";
+  // Include interrupted turns and unread replies with no verdict or ongoing work.
+  if (
+    c.turn_interrupted ||
+    (c.unread && (c.awaiting === "user" || (!c.awaiting && !progress)))
+  ) return "unread";
+  if (progress === "work") return "waiting";
+  return progress ? "active" : "rest";
+}
+
+// Freeze only the sort key, before filtering. The first read snapshot
+// establishes the initial unread ranks even if the list arrived first.
+const prioritySlots = computed<{
+  epoch: number;
+  readMarksReady: boolean;
+  slots: Map<string, Priority>;
+}>((previous) => {
+  const epoch = resortKey.value;
+  const readMarksReady = props.readMarksReady;
+  const prior =
+    previous?.epoch === epoch && previous.readMarksReady === readMarksReady
+      ? previous.slots
+      : undefined;
+  const slots = new Map<string, Priority>();
+  for (const c of stableTopLevelConversations.value) {
+    slots.set(c.conversation_id, prior?.get(c.conversation_id) ?? priorityKey(c));
+  }
+  return { epoch, readMarksReady, slots };
+});
+const orderedTopLevelConversations = computed(() => {
+  const rows = stableTopLevelConversations.value;
+  if (groupBy.value === "priority") {
+    const { slots } = prioritySlots.value;
+    const rank = (c: ConversationWithState) =>
+      focused.value.has(c.conversation_id) ? -1 : priorityOrder.indexOf(slots.get(c.conversation_id)!);
+    return [...rows].sort((a, b) => rank(a) - rank(b));
+  }
+  if (groupBy.value === "none" && activity.judged.value) {
+    return pinnedFirst([...rows].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)));
+  }
+  return rows;
+});
+const matchingConversations = computed(() =>
   filterDrawerQuery(
     filterConversationsByParticipantQuery(
-      filterConversationsByDay(stableTopLevelConversations.value, selectedDay.value),
+      filterConversationsByDay(orderedTopLevelConversations.value, selectedDay.value),
       selectedUsers.value,
       parsedQuery.value.includeUnattributed,
     ),
     parsedQuery.value,
   ),
 );
+const priorityChanged = computed(() =>
+  matchingConversations.value.some(
+    (c) => !focused.value.has(c.conversation_id) &&
+      prioritySlots.value.slots.get(c.conversation_id) !== priorityKey(c),
+  ),
+);
+
+const drawerBody = ref<HTMLElement | null>(null);
+const requestsOnly = ref(false);
+const showPriorityTools = computed(() =>
+  activity.judged.value && !isSearching.value && !showArchived.value &&
+  (groupBy.value === "priority" || groupBy.value === "none"),
+);
+const requests = computed(() =>
+  matchingConversations.value.filter((c) => activity.request(c.conversation_id)),
+);
+const topLevelConversations = computed(() =>
+  showPriorityTools.value && requestsOnly.value
+    ? matchingConversations.value.filter((c) => activity.input(c.conversation_id) || pendingUndo(c.conversation_id))
+    : matchingConversations.value,
+);
+function changeSort(mode: "priority" | "none") {
+  if (mode !== groupBy.value) handleGroupByChange(mode);
+  else resortKey.value++;
+  drawerBody.value?.scrollTo(0, 0);
+}
+function toggleRequests() {
+  requestsOnly.value = !requestsOnly.value;
+  drawerBody.value?.scrollTo(0, 0);
+}
+
 
 const draftLabels = computed<Record<string, string>>(() => {
   const drafts = props.conversations.filter((c) => c.is_draft);
@@ -2239,6 +2448,9 @@ const stableArchivedConversations = computed(() => {
 // is a filter over the normal list, not a search — so the list keeps its
 // grouping and ordering instead of collapsing into flat search results.
 const isSearching = computed(() => searchText.value.trim().length > 0);
+watch(showPriorityTools, (visible) => {
+  if (!visible) requestsOnly.value = false;
+});
 
 // A search or filter shows every matching project unfolded, whatever its saved
 // fold. Folding one then lasts only as long as the search: searchFolds, never
@@ -2501,7 +2713,7 @@ const cacheActiveTopLevelRows = computed(
   () =>
     !showArchived.value &&
     !isSearching.value &&
-    (groupBy.value === "none" || groupBy.value === "daily"),
+    (groupBy.value === "priority" || groupBy.value === "none" || groupBy.value === "daily"),
 );
 
 // The list the tag dropdown describes: whichever list is on screen,
@@ -2756,8 +2968,10 @@ interface Group {
   label: string;
   conversations: ConversationWithState[];
 }
+
 const groupedConversations = computed<[string, Group][] | null>(() => {
   if (
+    groupBy.value === "priority" ||
     groupBy.value === "none" ||
     groupBy.value === "daily" ||
     groupBy.value === "project" ||
@@ -2767,6 +2981,7 @@ const groupedConversations = computed<[string, Group][] | null>(() => {
     return null;
   resetOrderRefsForResort();
   void resortKey.value;
+
 
   const groups = new Map<string, Group>();
   const ungrouped: ConversationWithState[] = [];
@@ -2950,6 +3165,10 @@ provide(DrawerCtxKey, {
   pendingDeleteRef,
   activity: activity.activity,
   activityMark: activity.mark,
+  waitDetails: activity.waitDetails,
+  activityColumns: activity.judged,
+  showAttentionPopovers,
+
   editingId,
   editingSlug,
   renameInputRef,
@@ -2967,7 +3186,7 @@ provide(DrawerCtxKey, {
   workingDirectory,
   handleModifiedClick,
   handleAuxClick,
-  selectConversation: (c: Conversation) => emit("select-conversation", c),
+  selectConversation: (c, question) => emit("select-conversation", c, question),
   toggleSubagents,
   handleStartRename,
   conversationActions,
@@ -3006,5 +3225,74 @@ button.drawer-search-shelley:disabled {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.nav-tabs {
+  display: flex;
+  gap: 0.125rem;
+  padding: 0.125rem;
+  border-radius: 0.5rem;
+  background: var(--bg-secondary);
+}
+.nav-tab {
+  padding: 0.125rem 0.625rem;
+  border: none;
+  border-radius: 0.375rem;
+  background: none;
+  color: var(--text-secondary);
+  font-size: var(--font-size-13);
+  font-weight: 500;
+  cursor: pointer;
+}
+.nav-tab.active {
+  background: var(--bg-base);
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+.priority-tools {
+  padding: 0.375rem 0.75rem;
+  border-bottom: 1px solid var(--border-color);
+}
+.priority-tools .nav-tabs .nav-tab {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.125rem;
+}
+.priority-tools .pi-refresh {
+  margin-inline-start: 0.375rem;
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+}
+.priority-tools .nav-tab {
+  min-height: 1.875rem;
+  padding-inline: 0.5rem;
+}
+.priority-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.25rem;
+}
+.priority-actions .nav-tab {
+  padding-inline: 0.25rem;
+  font-size: var(--font-size-12);
+  white-space: nowrap;
+}
+.request-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-primary);
+}
+.priority-tools .nav-tab:not(.active):hover {
+  background: var(--bg-hover);
+}
+.priority-actions .request-filter[aria-pressed="true"] {
+  background: var(--text-primary);
+  color: var(--bg-base);
+}
+.priority-list {
+  padding-block: 5px 8px;
 }
 </style>

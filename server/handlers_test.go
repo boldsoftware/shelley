@@ -132,6 +132,38 @@ func TestHandleArchivedConversations(t *testing.T) {
 	}
 }
 
+func TestArchiveFinishedDuringLiveCall(t *testing.T) {
+	h := NewTestHarness(t)
+	ctx := t.Context()
+	conv, err := h.db.CreateConversation(ctx, nil, true, nil, nil, db.ConversationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := conv.ConversationID
+	msg, err := h.db.CreateMessage(ctx, db.CreateMessageParams{ConversationID: id, Type: db.MessageTypeAgent, MarkAgentDone: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := db.TurnEnd{SequenceID: msg.SequenceID, Awaiting: db.AwaitingUser, WaitDetails: &db.WaitDetails{ArchiveReason: "verified_delivery"}}
+	if _, err := h.db.RecordTurnEnd(ctx, id, end); err != nil {
+		t.Fatal(err)
+	}
+	archive := func(want int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/conversation/%s/archive?finished_seq=%d", id, msg.SequenceID), nil)
+		w := httptest.NewRecorder()
+		h.server.handleArchiveConversation(w, req, id)
+		if w.Code != want {
+			t.Fatalf("archive: got %d, want %d: %s", w.Code, want, w.Body.String())
+		}
+	}
+	call := &liveCall{id: "remote", conversationID: id, done: make(chan struct{})}
+	h.server.liveCalls.add(call)
+	archive(http.StatusConflict)
+	close(call.done)
+	archive(http.StatusOK)
+}
+
 func TestHandleArchiveConversation(t *testing.T) {
 	t.Parallel()
 	h := NewTestHarness(t)

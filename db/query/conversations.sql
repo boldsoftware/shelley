@@ -63,8 +63,8 @@ WHERE conversation_id = ?;
 -- name: GetConversationAwaiting :one
 -- See conversation_awaiting; '' where it has no row.
 SELECT CAST(COALESCE((
-  SELECT a.awaiting FROM conversation_awaiting a
-   WHERE a.conversation_id = sqlc.arg('conversation_id')), '') AS TEXT) AS awaiting;
+  SELECT a.verdict FROM conversation_awaiting a
+   WHERE a.conversation_id = sqlc.arg('conversation_id')), '') AS TEXT) AS verdict;
 
 -- name: GetConversationBySlug :one
 SELECT * FROM conversations
@@ -105,8 +105,8 @@ SELECT sqlc.embed(c),
          WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
   -- See conversation_awaiting; '' where it has no row.
   CAST(COALESCE((
-    SELECT a.awaiting FROM conversation_awaiting a
-     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
+    SELECT a.verdict FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS verdict
 FROM conversations c
 WHERE c.archived = FALSE AND c.parent_conversation_id IS NULL
 ORDER BY c.updated_at DESC
@@ -140,8 +140,8 @@ SELECT sqlc.embed(c),
          WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
   -- See conversation_awaiting; '' where it has no row.
   CAST(COALESCE((
-    SELECT a.awaiting FROM conversation_awaiting a
-     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
+    SELECT a.verdict FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS verdict
 FROM conversations c
 WHERE c.conversation_id IN (sqlc.slice('ids'));
 
@@ -177,8 +177,8 @@ SELECT sqlc.embed(c),
          WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
   -- See conversation_awaiting; '' where it has no row.
   CAST(COALESCE((
-    SELECT a.awaiting FROM conversation_awaiting a
-     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
+    SELECT a.verdict FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS verdict
 FROM conversations c
 WHERE c.archived = FALSE
 ORDER BY c.updated_at DESC
@@ -219,8 +219,8 @@ SELECT sqlc.embed(c),
          WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
   -- See conversation_awaiting; '' where it has no row.
   CAST(COALESCE((
-    SELECT a.awaiting FROM conversation_awaiting a
-     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
+    SELECT a.verdict FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS verdict
 FROM conversations c
 WHERE c.slug LIKE '%' || ? || '%' AND c.archived = FALSE AND c.parent_conversation_id IS NULL
 ORDER BY c.updated_at DESC
@@ -258,8 +258,8 @@ SELECT DISTINCT sqlc.embed(c),
          WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
   -- See conversation_awaiting; '' where it has no row.
   CAST(COALESCE((
-    SELECT a.awaiting FROM conversation_awaiting a
-     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
+    SELECT a.verdict FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS verdict
 FROM conversations c
 LEFT JOIN messages m ON c.conversation_id = m.conversation_id AND m.type IN ('user', 'agent')
 WHERE c.archived = FALSE
@@ -317,8 +317,8 @@ SELECT sqlc.embed(c),
          WHERE bj.conversation_id = c.conversation_id AND NOT bj.exited) AS INTEGER) AS running_background_jobs,
   -- See conversation_awaiting; '' where it has no row.
   CAST(COALESCE((
-    SELECT a.awaiting FROM conversation_awaiting a
-     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS awaiting
+    SELECT a.verdict FROM conversation_awaiting a
+     WHERE a.conversation_id = c.conversation_id), '') AS TEXT) AS verdict
 FROM conversations c
 WHERE c.parent_conversation_id IS NULL
   AND c.archived = sqlc.arg('archived')
@@ -377,6 +377,27 @@ SELECT COUNT(*) FROM conversations WHERE archived = FALSE AND parent_conversatio
 UPDATE conversations
 SET archived = TRUE
 WHERE conversation_id = ?
+RETURNING *;
+
+-- name: ArchiveFinishedConversation :one
+-- Recheck the clicked turn, and never archive anything that would unpin
+-- the Assistant or delete a VM (including one the conversation left).
+UPDATE conversations SET archived = TRUE
+WHERE conversations.conversation_id = sqlc.arg(conversation_id)
+  AND NOT archived AND NOT is_draft AND parent_conversation_id IS NULL
+  AND NOT agent_working AND NOT turn_interrupted AND draft = '' AND queued_messages = '[]'
+  AND EXISTS (
+    SELECT 1 FROM conversation_awaiting a WHERE a.conversation_id = conversations.conversation_id
+      AND a.verdict ->> '$.sequence_id' = CAST(sqlc.arg(finished_seq) AS INTEGER)
+      AND a.awaiting = 'user'
+      AND a.verdict ->> '$.wait_details.archive_reason' IN ('user_closed', 'verified_delivery', 'standalone_answer'))
+  AND NOT EXISTS (SELECT 1 FROM background_jobs j WHERE j.conversation_id = conversations.conversation_id
+                  AND (NOT j.exited OR NOT j.notified))
+  AND NOT EXISTS (SELECT 1 FROM action_runs r WHERE r.conversation_id = conversations.conversation_id
+                  AND r.status = 'running')
+  AND NOT EXISTS (SELECT 1 FROM pinned_assistant p WHERE p.conversation_id = conversations.conversation_id)
+  AND NOT EXISTS (SELECT 1 FROM conversation_vms v WHERE v.conversation_id = conversations.conversation_id
+                  AND NOT v.shared AND v.status NOT IN ('deleted', 'kept'))
 RETURNING *;
 
 -- name: UnarchiveConversation :one

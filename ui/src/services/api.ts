@@ -262,6 +262,13 @@ class ApiService {
     });
   }
 
+  async dismissInput(id: string, sequence: number, undo: boolean): Promise<void> {
+    await apiFetch(`/api/conversation/${id}/dismiss-input`, "Failed to update request", {
+      ...sendJSON("POST", { input_sequence_id: sequence, undo }),
+      keepalive: true,
+    });
+  }
+
   async markConversationUnread(conversationId: string): Promise<ConversationUnreadMark> {
     return apiJSON(
       `/api/conversation/${conversationId}/unread`,
@@ -842,9 +849,10 @@ class ApiService {
     return apiJSON("/api/conversations/archived", "Failed to get archived conversations");
   }
 
-  async archiveConversation(conversationId: string): Promise<Conversation> {
+  async archiveConversation(conversationId: string, finishedSeq?: number): Promise<Conversation> {
+    const guard = finishedSeq === undefined ? "" : `?finished_seq=${finishedSeq}`;
     return apiJSON(
-      `/api/conversation/${conversationId}/archive`,
+      `/api/conversation/${conversationId}/archive${guard}`,
       "Failed to archive conversation",
       "POST",
     );

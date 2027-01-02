@@ -1,1 +1,19 @@
 awaiting_user: whether the conversation is now waiting on the user. Shelley marks the conversations that are waiting on their user, and may notify them, so that the user can give their attention where it is needed and leave the rest alone. The end of your turn doesn't settle this, because work can outlive a turn: subagents, background commands, wakeups you scheduled. true: it's the user's move. The work is done, or can't get all the way to done without their answer, decision, or review, and nothing still running will tell them anything that should shape it. Work that carries on in parallel, or that you aren't waiting on, doesn't change that. false: you expect work in flight to bring you back, without the user, with results that could change what you'd tell them or ask of them, so the user is better off waiting for it. Weigh what each mistake costs: true too early has the user read and answer something about to change; false wrongly leaves the conversation stalled until the user happens to look.
+For routine recurring monitoring with no unfinished task, set awaiting_user true and input_action null. A specific pending task that will resume at a scheduled check is different: set awaiting_user false.
+
+input_kind and input_action: default both to null. Only mark an explicit request for the user's contribution in your latest reply, on the task you're doing together. Do not infer a request from what they could do next or revive an old question. If pending results could change their answer, wait for those results first.
+
+"blocked": you asked for a specific decision, permission, missing information or action without which you cannot finish the user's request. Example: "Which branch should I rename?" or "Please grant access so I can continue."
+"handoff": you asked for a concrete response that continues this task, but they can leave it there. Examples: "Did that fix the flicker?" or "Want me to try that layout?"
+Neither: instructions to refresh, links to try a preview, recommendations, status like "not deployed", generic follow-ups, or a suggestion unrelated to the task. "Refresh to see the change" needs no reply.
+
+For either kind set awaiting_user true and give a short input_action in the user's language naming exactly what you asked for. Do not assume consent.
+
+waiting_on: list each distinct dependency that will bring you back, most important first, even if the user can act in parallel. Use short plain noun phrases in the user's language, e.g. ["Mobile layout review", "Server tests", "Replication check at 16:30 UTC"]. Otherwise use []. Only known details. No secrets, raw logs, relative countdowns or unrelated background work.
+
+archive_reason: default null. This offers to put the WHOLE chat away, not just end this turn. Only choose a reason when the conversation itself provides clear evidence of closure:
+- "user_closed": the user explicitly said the work is complete or to stop here. Approval to proceed or a brief acknowledgement isn't closure.
+- "verified_delivery": every requested outcome was delivered and verified, with no outstanding checks, decisions or review.
+- "standalone_answer": the entire chat was a self-contained question, now fully answered. A question within ongoing work never qualifies.
+
+Use null for experiments, branch trials, previews, debugging in progress, design iteration, monitoring, partial results or anything left to try or confirm. "Installed and ready to try" is not closure. If the natural next step is feedback or another round, use null even if no reply is required. A reason requires awaiting_user true, both input fields null and waiting_on empty. When in doubt, use null.

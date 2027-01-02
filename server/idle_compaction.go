@@ -98,8 +98,9 @@ func (cm *ConversationManager) scheduleIdleWork(endSeq int64) bool {
 		cm.idleCompacting = false
 		// The conversation waits on its user as much after the server's
 		// own turn as before it.
-		if awaiting := cm.idleCompactingAwaiting; awaiting != "" {
-			go cm.server.recordTurnEnd(context.Background(), cm.conversationID, db.TurnEnd{SequenceID: endSeq, Awaiting: awaiting})
+		if end := cm.idleCompactingAwaiting; end.Awaiting != "" {
+			end.SequenceID = endSeq
+			go cm.server.recordTurnEnd(context.Background(), cm.conversationID, end)
 		}
 		return false
 	}
@@ -209,7 +210,7 @@ func (s *Server) compactIdleConversation(cm *ConversationManager, version uint64
 		return err
 	}
 	// Starting the turn ends the verdict on the last one.
-	awaiting, err := s.db.Awaiting(ctx, cm.conversationID)
+	awaiting, err := s.db.CurrentTurnEnd(ctx, cm.conversationID)
 	if err != nil {
 		return err
 	}
@@ -285,16 +286,20 @@ func (s *Server) conversationQuiet(ctx context.Context, conversation *generated.
 	}
 	s.liveCalls.mu.Lock()
 	defer s.liveCalls.mu.Unlock()
-	for _, call := range s.liveCalls.calls {
-		if call.conversationID == conversation.ConversationID {
+	return !s.liveCalls.activeLocked(conversation.ConversationID), nil
+}
+
+func (l *liveCalls) activeLocked(id string) bool {
+	for _, call := range l.calls {
+		if call.conversationID == id {
 			select {
 			case <-call.done:
 			default:
-				return false, nil
+				return true
 			}
 		}
 	}
-	return true, nil
+	return false
 }
 
 // claimIdleCompaction reports whether the conversation is still idle, has a

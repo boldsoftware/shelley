@@ -1,0 +1,117 @@
+{
+  "_README": "This file is managed by LazyCue (see shelley/lazycue). Do NOT edit by hand — it is the cached, machine-generated DSL for a self-healing browser test. To change behavior, edit the test description and re-run LazyCue.",
+  "description": "The viewport is 1280x900. The finished row is .conversation-item[data-conversation-id=\"{{DONE}}\"] and the other row is .conversation-item[data-conversation-id=\"{{OTHER}}\"]. Every selector you need is given here, so do not explore the source code or read other tests (the old Playwright spec is being replaced and does not apply): write all the steps in one run_steps call right away, and look something up only if a step fails. \n1. Navigate to /c/{{DONE_SLUG}}. Click .archive-finished button. The same .archive-finished says Archived and its button says Undo. The finished row is still visible and the URL still ends in /c/{{DONE_SLUG}}.\n2. Click Undo there. The button says Archive chat again. Click the other row's .conversation-title. Wait for /c/{{OTHER_SLUG}}. Click the finished row's .conversation-title to return.\n3. Click .archive-finished button. Wait for Undo there. Click the other row's .conversation-title. Wait for /c/{{OTHER_SLUG}} and for the finished row to disappear. The other row stays visible.",
+  "version": 1,
+  "steps": [
+    {
+      "action": "set_viewport",
+      "width": 1280,
+      "height": 900,
+      "scale": 2.75,
+      "mobile": false,
+      "touch": false
+    },
+    {
+      "action": "navigate",
+      "url": "/c/{{DONE_SLUG}}"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".archive-finished"
+    },
+    {
+      "action": "click",
+      "selector": ".archive-finished button"
+    },
+    {
+      "action": "wait_text",
+      "text": "Archived"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": ".archive-finished",
+      "text": "Archived"
+    },
+    {
+      "action": "assert_visible",
+      "selector": ".archive-finished button",
+      "has_text": "Undo"
+    },
+    {
+      "action": "assert_visible",
+      "selector": ".conversation-item[data-conversation-id=\"{{DONE}}\"]"
+    },
+    {
+      "action": "assert_url",
+      "text": "/c/{{DONE_SLUG}}"
+    },
+    {
+      "action": "click",
+      "selector": ".archive-finished button",
+      "has_text": "Undo"
+    },
+    {
+      "action": "wait_text",
+      "text": "Archive chat"
+    },
+    {
+      "action": "assert_text_contains",
+      "selector": ".archive-finished button",
+      "text": "Archive chat"
+    },
+    {
+      "action": "click",
+      "selector": ".conversation-item[data-conversation-id=\"{{OTHER}}\"] .conversation-title"
+    },
+    {
+      "action": "assert_url",
+      "text": "/c/{{OTHER_SLUG}}"
+    },
+    {
+      "action": "click",
+      "selector": ".conversation-item[data-conversation-id=\"{{DONE}}\"] .conversation-title"
+    },
+    {
+      "action": "assert_url",
+      "text": "/c/{{DONE_SLUG}}"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".archive-finished"
+    },
+    {
+      "action": "click",
+      "selector": ".archive-finished button"
+    },
+    {
+      "action": "wait_visible",
+      "selector": ".archive-finished button",
+      "has_text": "Undo"
+    },
+    {
+      "action": "click",
+      "selector": ".conversation-item[data-conversation-id=\"{{OTHER}}\"] .conversation-title"
+    },
+    {
+      "action": "assert_url",
+      "text": "/c/{{OTHER_SLUG}}"
+    },
+    {
+      "action": "wait_hidden",
+      "selector": ".conversation-item[data-conversation-id=\"{{DONE}}\"]"
+    },
+    {
+      "action": "assert_visible",
+      "selector": ".conversation-item[data-conversation-id=\"{{OTHER}}\"]"
+    }
+  ],
+  "metadata": {
+    "created_at": "2027-01-02T07:11:58.33817853Z",
+    "hostname": "exedevwork",
+    "model": "claude-sonnet-4-6",
+    "input_tokens": 16353,
+    "output_tokens": 1367,
+    "estimated_cost_usd": 0.05565825,
+    "mode": "generated"
+  }
+}

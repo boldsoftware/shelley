@@ -2195,6 +2195,41 @@ func importCreatedAt(updatedAt time.Time) time.Time {
 	return mirror.Add(-updatedAt.Sub(mirror))
 }
 
+func TestArchiveFinishedConversationWaitsForChildQueue(t *testing.T) {
+	database := setupTestDB(t)
+	defer database.Close()
+	ctx := t.Context()
+	parent, err := database.CreateConversation(ctx, nil, true, nil, nil, ConversationOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := parent.ConversationID
+	child, err := database.CreateSubagentConversation(ctx, "helper", id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, err := database.CreateMessage(ctx, CreateMessageParams{ConversationID: id, Type: MessageTypeAgent, MarkAgentDone: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := TurnEnd{SequenceID: msg.SequenceID, Awaiting: AwaitingUser, WaitDetails: &WaitDetails{ArchiveReason: "verified_delivery"}}
+	if _, err := database.RecordTurnEnd(ctx, id, end); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.AppendQueuedMessage(ctx, child.ConversationID, QueuedMessage{ID: "report"}, SentDraft{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.ArchiveFinishedConversation(ctx, id, msg.SequenceID); !errors.Is(err, ErrConflict) {
+		t.Fatalf("archive with a report queued: got %v, want conflict", err)
+	}
+	if _, err := database.ClearQueuedMessages(ctx, child.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.ArchiveFinishedConversation(ctx, id, msg.SequenceID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A turn end's verdict on what the conversation awaits holds while that turn
 // end is the conversation's latest word, and no longer.
 func TestConversationAwaiting(t *testing.T) {

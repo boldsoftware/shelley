@@ -1,6 +1,19 @@
 <template>
-  <section v-if="count > 0 || open" class="running-work" aria-label="Running work">
+  <section
+    v-if="count > 0 || waitingOn?.length || open"
+    class="running-work"
+    aria-label="Running work"
+  >
+    <div
+      v-if="waitingOn?.length === 1 && !count && !open"
+      class="single-wait"
+    >
+      <ActivityMark mark="hourglass" />
+      <span>Waiting on {{ waitingOn[0] }}</span>
+    </div>
     <button
+      v-else
+
       type="button"
       class="running-work-toggle"
       data-testid="running-work-toggle"
@@ -8,8 +21,16 @@
       :aria-controls="`running-work-${conversationId}`"
       @click="toggleWork"
     >
-      <span v-if="count > 0" class="running-work-dot" aria-hidden="true" />
-      <span ref="summary" class="running-work-summary">
+      <ActivityMark v-if="waitingOn?.length" mark="hourglass" />
+      <span v-else-if="count > 0" class="running-work-dot" aria-hidden="true" />
+      <template v-if="waitingOn?.length">
+        <span v-if="open">Waiting on</span>
+        <template v-else>
+          <span class="wait-summary">Waiting on {{ waitingOn[0] }}</span>
+          <span v-if="waitingOn.length > 1" class="wait-more">+{{ waitingOn.length - 1 }} more</span>
+        </template>
+      </template>
+      <span v-else ref="summary" class="running-work-summary">
         <span v-if="!open && names.length" class="running-work-names">
           <template v-for="(name, index) in names" :key="index">
             <span v-if="index > 0" class="running-work-separator">,</span>
@@ -41,10 +62,14 @@
         </span>
       </span>
       <span class="running-work-view">
-        <RunningToolTime v-if="!open && startedAt" v-slot="{ elapsed }" :start-time="startedAt">
+        <RunningToolTime
+          v-if="!waitingOn?.length && !open && startedAt"
+          v-slot="{ elapsed }"
+          :start-time="startedAt"
+        >
           {{ elapsed }}
         </RunningToolTime>
-        <span v-if="open">Hide work</span>
+        <span v-if="open">{{ waitingOn?.length ? "Hide" : "Hide work" }}</span>
         <ToolChevron :expanded="open" />
       </span>
     </button>
@@ -56,6 +81,12 @@
       role="region"
       aria-label="Running work details"
     >
+      <ul v-if="waitingOn?.length" class="wait-reasons">
+        <li v-for="(reason, i) in waitingOn" :key="i">{{ reason }}</li>
+      </ul>
+      <div v-if="waitingOn?.length && count" class="live-work-label">
+        Running now · {{ counts }}
+      </div>
       <RunningWorkAgent
         v-for="sub in seenSubagents"
         :key="sub.conversation_id"
@@ -77,10 +108,11 @@ import { ConversationsListKey, useSubagentLive } from "../composables/subagentLi
 import { useSubagentJobPreviews } from "../composables/subagentJobPreviews";
 import BackgroundJobsList from "./BackgroundJobsList.vue";
 import RunningWorkAgent from "./RunningWorkAgent.vue";
+import ActivityMark from "./ActivityMark.vue";
 import ToolChevron from "./tools/ToolChevron.vue";
 import RunningToolTime from "./tools/RunningToolTime.vue";
 
-const props = defineProps<{ conversationId: string }>();
+const props = defineProps<{ conversationId: string; waitingOn?: string[] | null }>();
 const emit = defineEmits<{ toggle: [] }>();
 
 const conversations = inject(ConversationsListKey);
@@ -89,6 +121,7 @@ const backgroundJobs = inject(BackgroundJobsKey);
 if (!backgroundJobs) throw new Error("RunningWorkStrip requires BackgroundJobsKey");
 
 const open = ref(false);
+
 const seenSubagents = shallowRef<ConversationWithState[]>([]);
 const seenJobs = shallowRef<BackgroundJob[]>([]);
 
@@ -111,6 +144,12 @@ const runningSubagentIds = computed(
 );
 
 const count = computed(() => jobCount.value + subagents.value.length);
+watch(
+  () => props.waitingOn,
+  (next, prev) => {
+    if (prev?.length && !next?.length && !count.value) open.value = false;
+  },
+);
 
 const counts = computed(() => {
   const parts = [];
@@ -239,6 +278,14 @@ watch([open, subagents, backgroundJobs.jobs], ([expanded, agents, jobs]) => {
   font-size: var(--font-size-13);
 }
 
+.single-wait {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 14px;
+  overflow-wrap: anywhere;
+}
+
 .running-work-toggle {
   display: flex;
   align-items: center;
@@ -255,6 +302,29 @@ watch([open, subagents, backgroundJobs.jobs], ([expanded, agents, jobs]) => {
 
 .running-work-toggle:hover {
   background: var(--bg-tertiary);
+}
+
+.wait-summary {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wait-more {
+  white-space: nowrap;
+}
+
+.live-work-label {
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.wait-reasons {
+  margin: 10px 14px;
+  padding-left: 18px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
 }
 
 .running-work-summary {

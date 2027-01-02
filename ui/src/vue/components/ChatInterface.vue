@@ -413,10 +413,18 @@
             :origin-title="liveExchangeOriginTitle"
             @return-to-call="liveVoiceRef?.returnToCall()"
           />
+
+          <ArchiveFinishedChat
+            v-if="finishedChat && onArchiveConversation"
+            :key="finishedChat.message_id"
+            v-model="archiveOnLeave"
+          />
           <RunningWorkStrip
+
             v-if="conversationId && !currentConversation?.archived"
             :key="conversationId"
             :conversation-id="conversationId"
+            :waiting-on="currentWait?.waiting_on"
             @toggle="handleRunningWorkToggle"
           />
           <div ref="bottomSentinelRef" class="messages-bottom-sentinel" aria-hidden="true" />
@@ -1082,7 +1090,8 @@ import {
 } from "../../services/draftCache";
 import { automaticModelRediscovery, retryModelLookup } from "../../services/modelLookupRetry";
 import { setFaviconStatus } from "../../services/favicon";
-import { useConversationActivity } from "../composables/conversationActivity";
+import { inputRequestKey, useConversationActivity } from "../composables/conversationActivity";
+import { forgetInputDismissal, pendingRequest } from "../composables/inputDismissals";
 import {
   modelAvailabilityAction,
   modelSetupHintKeys,
@@ -1183,6 +1192,7 @@ import {
   bookmarkletTracing,
 } from "../composables/bookmarklet";
 import RunningWorkStrip from "./RunningWorkStrip.vue";
+import ArchiveFinishedChat from "./ArchiveFinishedChat.vue";
 import { BackgroundJobsKey, useBackgroundJobs } from "../composables/backgroundJobs";
 import { ConversationsListKey } from "../composables/subagentLive";
 import type { RecordingMode, RecordingPreparation } from "./recordingDestination";
@@ -1271,7 +1281,8 @@ const props = withDefaults(
     onNewConversation: () => Promise<boolean>;
     isAssistant?: boolean;
     onSelectConversation?: (conversation: Conversation) => void;
-    onArchiveConversation?: (conversationId: string) => Promise<void>;
+    onArchiveConversation?: (conversationId: string, finishedSeq?: number) => Promise<void>;
+
     /** Marks the conversation unread; absent when it can't be (it is unread). */
     onMarkUnread?: () => void;
     currentConversation?: Conversation;
@@ -1309,6 +1320,7 @@ const props = withDefaults(
     navigateUserMessageTrigger?: number;
     /** Incremented when app navigation explicitly selects a conversation. */
     scrollToBottomTrigger?: number;
+    questionTarget?: { id: string; sequence: number };
     onConversationUnarchived?: (conversation: Conversation) => void;
     onDraftCreated?: (conversation: Conversation) => void;
     /** The composer text of a new conversation or draft changed. */
@@ -2121,6 +2133,21 @@ const currentActivity = computed(() => {
   if (agentWorking.value) return "turn";
   return props.conversationId ? activity.activity(props.conversationId) : null;
 });
+
+const currentWait = computed(() =>
+  !agentWorking.value && props.conversationId
+    ? activity.waitDetails(props.conversationId)
+    : undefined,
+);
+// The verdict points at the reply, not at the later marker that carries it.
+provide(inputRequestKey, computed(() => {
+  const id = props.conversationId;
+  if (!id) return null;
+  const row = !agentWorking.value && activity.request(id);
+  if (row) return { row, dismissed: false };
+  const pending = pendingRequest(id);
+  return pending ? { row: pending, dismissed: true } : null;
+}));
 const resumingInterrupted = ref(false);
 const cancelling = ref(false);
 const contextWindowSize = ref(0);
@@ -2249,6 +2276,7 @@ let currentConversationId: string | null = props.conversationId;
 let conversationWatchInitialized = false;
 let lastScrollToBottomTrigger = props.scrollToBottomTrigger ?? 0;
 let conversationLoadEpoch = 0;
+const transcriptLoad = shallowRef<Promise<void>>();
 let catchingUp = false;
 // Layout-free "is the viewport at/near the bottom" signal, maintained by the
 // bottom sentinel's IntersectionObserver. Persisted (instead of a raw scrollTop)
@@ -3196,6 +3224,50 @@ const canArchive = computed(
     !!props.conversationId &&
     !!props.onArchiveConversation &&
     !props.currentConversation?.archived,
+);
+// The server checks this exact turn again before archiving.
+const finishedChat = computed(() => {
+  const id = props.conversationId;
+  if (!id || !canArchive.value || agentWorking.value || sending.value || loading.value) return;
+  if (
+    !activity.finished(id) ||
+    props.streamStatus !== "connected" ||
+    queuedGhosts.value.length ||
+    voicePhase.value !== "idle" ||
+    !messageInputRef.value?.idleAndEmpty ||
+    !workspace.data.value ||
+    workspace.isAssistant(id) ||
+    workspace.archiveNote(id) ||
+    workspace.data.value.runs.some((r) => r.conversation_id === id && r.status === "running")
+  ) {
+    return;
+  }
+  // The list and the open stream can receive a rename in either order.
+  // Match the verdict to the actual reply, not the last metadata row.
+  let seq: number | undefined;
+  for (let i = messages.value.length - 1; i >= 0; i--) {
+    const m = messages.value[i];
+    if (m.conversation_id !== id) return;
+    if (m.turn_end && seq === undefined) {
+      if (!m.turn_end.wait_details?.archive_reason) return;
+      seq = m.turn_end.sequence_id;
+    }
+    if (m.type === "agent") return m.sequence_id === seq ? m : undefined;
+    if (m.type === "user" || m.type === "tool" || m.type === "error") return;
+  }
+});
+const archiveOnLeave = ref(false);
+watch(
+  [() => props.conversationId, finishedChat],
+  ([id, current], [previousId, previous]) => {
+    if (!archiveOnLeave.value || !previous) return;
+    if (id === previousId && current?.message_id === previous.message_id) return;
+    archiveOnLeave.value = false;
+    // A draft or new turn in the same chat withdraws the offer.
+    if (id !== previousId) {
+      void props.onArchiveConversation?.(previous.conversation_id, previous.sequence_id);
+    }
+  },
 );
 const proxyURL = computed(() => `https://${hostname}/`);
 // On exe.dev hosts the welcome message advertises the proxy features; off
@@ -5391,6 +5463,10 @@ async function sendMessage(
       await start(message.trim(), skills, keepFoundSecrets);
     } else if (effectiveId) {
       const id = effectiveId;
+      const inputSequence = fromComposer
+        ? (pendingRequest(id)?.wait_details.input_sequence_id ??
+          activity.waitDetails(id)?.input_sequence_id)
+        : undefined;
       const accepted = fromComposer
         ? await postSubmittedDraft(id, submittedDraft, (draftUpdatedAt) =>
             api.sendMessage(id, { ...request, draft_updated_at: draftUpdatedAt }),
@@ -5399,6 +5475,7 @@ async function sendMessage(
             props.onMessageSent?.(id);
             return accepted;
           });
+      if (accepted.status === "accepted" && inputSequence) forgetInputDismissal(id, inputSequence);
       // A queued message starts no turn (e.g. it waits behind a failed
       // recording), so drop the optimistic indicator for the server's state.
       if (accepted.status === "queued" && id === currentConversationId) {
@@ -6258,7 +6335,13 @@ const statusContentProps = computed(() => {
     streamStatus: props.streamStatus,
     error: error.value ?? olderPageError.value,
     agentWorking: agentWorking.value,
-    activity: currentActivity.value,
+    activity: agentWorking.value || conversationInterrupted.value || !props.conversationId
+      ? currentActivity.value
+      : activity.progress(props.conversationId),
+    waitingOn: currentWait.value?.waiting_on,
+    inputAction: props.conversationId && currentWait.value && !conversationInterrupted.value
+      ? activity.request(props.conversationId)?.wait_details?.input_action
+      : undefined,
     interrupted: conversationInterrupted.value,
     resumingInterrupted: resumingInterrupted.value,
     cancelling: cancelling.value,
@@ -6646,7 +6729,8 @@ watch(
   ([id, scrollToBottomTrigger]) => {
     const conversationChanged = !conversationWatchInitialized || id !== currentConversationId;
     const explicitlySelected =
-      conversationWatchInitialized && scrollToBottomTrigger !== lastScrollToBottomTrigger;
+      conversationWatchInitialized && scrollToBottomTrigger !== lastScrollToBottomTrigger &&
+      props.questionTarget?.id !== id;
     conversationWatchInitialized = true;
     lastScrollToBottomTrigger = scrollToBottomTrigger;
 
@@ -6776,7 +6860,7 @@ watch(
     const hot = messageStore.peek(focusedId);
     loading.value = !hot?.messages.length || (pendingScroll != null &&
       (pendingReadingAnchor ? !hasAnchorInMessages(hot.messages, pendingReadingAnchor) : !hot.hasFullHistory));
-    void loadMessages(focusedId);
+    transcriptLoad.value = loadMessages(focusedId);
   },
   { immediate: true },
 );
@@ -6789,7 +6873,7 @@ watch(
   () => [props.conversationId, props.currentConversation?.is_draft] as const,
   ([id, isDraft], [previousID, wasDraft]) => {
     if (id && id === previousID && wasDraft === true && isDraft === false) {
-      void loadMessages(id);
+      transcriptLoad.value = loadMessages(id);
     }
   },
 );
@@ -6969,7 +7053,7 @@ watch(
     if (nonce === 0) return;
     if (!props.conversationId) return;
     olderPageFailed = false;
-    void loadMessages(props.conversationId);
+    transcriptLoad.value = loadMessages(props.conversationId);
     void btwStore.hydrate(props.conversationId).catch((err) => {
       console.error("Failed to refresh BTW exchanges:", err);
     });
@@ -7078,7 +7162,7 @@ function highlightMessage(targetEl: HTMLElement) {
 
 // Scroll to and highlight a message, mounting its chunk and expanding its
 // carried band first if need be.
-async function jumpToMessage(messageId: string, source?: GraphSource) {
+async function jumpToMessage(messageId: string, source?: GraphSource, question = false) {
   const toolUseId = source?.toolUseId;
   if (toolUseId ? !chunkTargetIndex().byTool.has(toolUseId) : !messages.value.some((msg) => msg.message_id === messageId)) {
     const id = currentConversationId;
@@ -7113,9 +7197,13 @@ async function jumpToMessage(messageId: string, source?: GraphSource) {
   // following new messages with nothing to undo it.
   const view = container.getBoundingClientRect();
   const rect = el.getBoundingClientRect();
-  if (rect.top < view.top || rect.bottom > view.bottom) {
+  const tallQuestion = question && rect.height > view.height;
+  const end = tallQuestion && el.querySelector<HTMLElement>(".waiting-on-you");
+  const visible = end ? end.getBoundingClientRect() : rect;
+  if (visible.top < view.top || visible.bottom > view.bottom) {
     markUserScrolledUp();
-    el.scrollIntoView({ behavior: "smooth", block: source && rect.height > view.height ? "start" : "center" });
+    const block = tallQuestion ? "end" : source && rect.height > view.height ? "start" : "center";
+    (end || el).scrollIntoView({ behavior: "smooth", block });
   }
   highlightMessage(el);
   return true;
@@ -7170,6 +7258,30 @@ watch(
     if (!(await jumpToMessage(id))) appliedMessageLink = "";
   },
   { flush: "post" },
+);
+
+// The question can predate the loaded tail after background updates.
+let openedQuestion: typeof props.questionTarget;
+watch(
+  [() => props.questionTarget, transcriptLoad],
+  async ([target, load], _, onCleanup) => {
+    if (!target || target === openedQuestion || target.id !== currentConversationId) return;
+    let cancelled = false;
+    onCleanup(() => { cancelled = true; });
+    // A warm cache can suppress the spinner before the new transcript is applied.
+    await load;
+    if (cancelled || target.id !== currentConversationId) return;
+    const find = () => messages.value.find((m) =>
+      m.conversation_id === target.id && m.sequence_id === target.sequence,
+    );
+    if (!find() && hasOlder.value) await ensureNavigationHistory(false);
+    await nextTick();
+    const question = find();
+    if (!cancelled && question && target.id === currentConversationId && target === props.questionTarget) {
+      if (await jumpToMessage(question.message_id, undefined, true)) openedQuestion = target;
+    }
+  },
+  { flush: "post", immediate: true },
 );
 
 // Auto-scroll after DOM updates (mirrors the useLayoutEffect).

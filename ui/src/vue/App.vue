@@ -49,6 +49,7 @@
         :is-open="drawerOpen"
         :is-collapsed="drawerCollapsed"
         :conversations="drawerConversations"
+        :read-marks-ready="readMarks.firstSeenAt !== null"
         :ephemeral-terminals="ephemeralTerminals"
         :current-conversation-id="drawerCurrentConversationId"
         :composer-projects="drawerComposerProjects"
@@ -124,6 +125,7 @@
           :on-terminal-close="handleTerminalClose"
           :navigate-user-message-trigger="navigateUserMessageTrigger"
           :scroll-to-bottom-trigger="conversationSelectionTrigger"
+          :question-target="questionTarget"
           :on-conversation-unarchived="handleConversationUnarchived"
           :external-comment-text="editorCommentText"
         />
@@ -378,6 +380,7 @@
       <div v-if="drawerOpen" class="backdrop hide-on-desktop" @click="drawerOpen = false" />
     </div>
 
+
     <!-- Recomputation-counter overlay (performance-hud flag). -->
     <PerfHud v-if="perfHudEnabled" />
   </template>
@@ -386,6 +389,7 @@
 <script setup lang="ts">
 import { computed, reactive, onMounted, onUnmounted, provide, ref, watch, shallowRef } from "vue";
 import ChatInterface from "./components/ChatInterface.vue";
+
 import ProjectView from "./components/ProjectView.vue";
 import type { RecordingMode } from "./components/recordingDestination";
 import { isImeComposing } from "../utils/imeComposing";
@@ -653,6 +657,7 @@ const modelsRefreshTrigger = ref(0);
 const cwdSyncTrigger = ref(0);
 const navigateUserMessageTrigger = ref(0);
 const conversationSelectionTrigger = ref(0);
+const questionTarget = ref<{ id: string; sequence: number }>();
 const loading = ref(true);
 // The first load has the conversation list, or has failed.
 const listLoaded = ref(false);
@@ -1198,7 +1203,8 @@ function setConversationCwd(cwd: string) {
   cwdSyncTrigger.value++;
 }
 
-function selectConversation(conversation: Conversation) {
+function selectConversation(conversation: Conversation, question?: number) {
+  questionTarget.value = question ? { id: conversation.conversation_id, sequence: question } : undefined;
   // The composer's placeholder row is the view already on screen, unless it
   // is one left lingering.
   if (conversation.conversation_id === COMPOSER_ROW_ID) {
@@ -1225,10 +1231,10 @@ async function troubleshootHook(status: HookHealthStatus) {
 // clicked row/link takes focus itself, which would make the composer's
 // autofocus defer to it; release it so focus falls back to <body>. If the
 // composer is still disabled while loading, its autoFocus watch retries.
-function selectFromDrawer(conversation: Conversation) {
+function selectFromDrawer(conversation: Conversation, question?: number) {
   const active = document.activeElement;
   if (active instanceof HTMLElement && active.closest(".conversation-item")) active.blur();
-  selectConversation(conversation);
+  selectConversation(conversation, question);
   focusMessageInputIfUnfocused();
 }
 
@@ -1290,11 +1296,18 @@ function handleConversationRenamed(conversation: Conversation) {
   }
 }
 
-async function archiveFromChat(conversationId: string) {
-  await workspace.confirmArchive(conversationId, async () => {
-    await api.archiveConversation(conversationId);
-    handleConversationRemoved(conversationId);
-  });
+async function archiveFromChat(conversationId: string, finishedSeq?: number) {
+  try {
+    await workspace.confirmArchive(conversationId, async () => {
+      await api.archiveConversation(conversationId, finishedSeq);
+      handleConversationRemoved(conversationId);
+    });
+  } catch (err) {
+    error.value =
+      err instanceof ApiError && err.status === 409
+        ? "Chat changed. Not archived."
+        : "Couldn’t archive this chat.";
+  }
 }
 
 async function archiveFromPalette(conversationId: string) {

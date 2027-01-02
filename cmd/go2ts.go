@@ -155,6 +155,7 @@ type conversationWithStateForTS struct {
 	RunningBackgroundJobs   int64                        `json:"running_background_jobs"`
 	SubagentsWorking        int64                        `json:"subagents_working"`
 	Awaiting                string                       `json:"awaiting"`
+	WaitDetails             db.WaitDetails               `json:"wait_details"`
 	Preview                 string                       `json:"preview,omitempty"`
 	PreviewUpdatedAt        string                       `json:"preview_updated_at,omitempty"`
 	SearchSnippet           string                       `json:"search_snippet,omitempty"`

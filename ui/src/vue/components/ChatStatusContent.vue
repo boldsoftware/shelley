@@ -64,7 +64,14 @@
     v-else-if="conversationId && (activity || interrupted || !currentConversation?.is_draft)"
     class="status-bar-active"
   >
-    <template v-if="activity">
+    <template v-if="inputAction || activity === 'work'">
+      <ActivityMark v-if="inputAction" mark="input" :input-action="inputAction" />
+      <ActivityMark v-if="activity === 'work'" mark="hourglass" data-testid="agent-thinking" />
+      <span v-if="!inputAction" class="status-message">
+        {{ waitingOn?.length ? "Waiting" : "Waiting to resume" }}
+      </span>
+    </template>
+    <template v-else-if="activity">
       <AnimatedWorkingStatus data-testid="agent-thinking" />
       <button
         v-if="agentWorking"
@@ -79,7 +86,7 @@
         </svg>
         <span class="status-stop-label">{{ cancelling ? "Cancelling..." : "Stop" }}</span>
       </button>
-      <ActivityMark v-else-if="activity === 'work'" mark="hourglass" />
+
       <span v-else class="working-indicator" title="Background work running" aria-hidden="true" />
     </template>
     <div
@@ -188,6 +195,7 @@ import { useI18n } from "../composables/i18n";
 import type { ThinkingLevel } from "./thinkingLevel";
 import type { SettingsKnob } from "../composables/profiles";
 import ActivityMark from "./ActivityMark.vue";
+
 import AnimatedWorkingStatus from "./AnimatedWorkingStatus.vue";
 import ModelPicker from "./ModelPicker.vue";
 import StatusReadout from "./StatusReadout.vue";
@@ -210,6 +218,8 @@ const props = defineProps<{
   error: string | null;
   agentWorking: boolean;
   activity: Activity | null;
+  waitingOn?: string[] | null;
+  inputAction?: string;
   interrupted: boolean;
   resumingInterrupted: boolean;
   cancelling: boolean;

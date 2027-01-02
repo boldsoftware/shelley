@@ -9,7 +9,15 @@ import type { OfferedTag } from "../../utils/tagFilter";
 import type { Chapter } from "../../utils/chapterSearch";
 import type { Activity, ActivityMark } from "../../utils/workingConversations";
 
-export type GroupBy = "none" | "project" | "daily" | "cwd" | "git_repo" | "tag" | "participants";
+export type GroupBy =
+  | "none"
+  | "priority"
+  | "project"
+  | "daily"
+  | "cwd"
+  | "git_repo"
+  | "tag"
+  | "participants";
 
 // How much of a conversation a drawer row shows: "short" is its title alone,
 // "medium" adds its preview line, "full" adds its tags, place, badges, git
@@ -89,6 +97,10 @@ export interface DrawerCtx {
   workingIds: ComputedRef<Set<string>>;
   activity: (id: string) => Activity | null;
   activityMark: (id: string) => ActivityMark | null;
+  waitDetails: (id: string) => ConversationWithState["wait_details"] | undefined;
+  activityColumns: Ref<boolean>;
+  showAttentionPopovers: Ref<boolean>;
+
   expandedSubagents: Ref<Set<string>>;
   seenIds: Ref<Set<string> | null>;
   copiedConvId: Ref<string | null>;
@@ -115,7 +127,7 @@ export interface DrawerCtx {
   workingDirectory: (c: Conversation) => { text: string; title: string } | null;
   handleModifiedClick: (e: MouseEvent, conversation: Conversation) => boolean;
   handleAuxClick: (e: MouseEvent, conversation: Conversation) => void;
-  selectConversation: (c: Conversation) => void;
+  selectConversation: (c: Conversation, question?: number) => void;
   toggleSubagents: (e: MouseEvent, conversationId: string) => void;
   handleStartRename: (e: MouseEvent, conversation: Conversation) => void;
   // A row's actions, shared by its "…" menu and the drawer's right-click menu.

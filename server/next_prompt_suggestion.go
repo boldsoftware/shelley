@@ -41,6 +41,7 @@ const (
 // turnEndAsk is what a turn-end request asks for.
 type turnEndAsk struct {
 	awaitingUser, suggestion, vocabulary bool
+	previousInput                        *db.WaitDetails
 	// rename, if set, offers the conversation a new name.
 	rename *renameOffer
 }
@@ -63,8 +64,14 @@ func (ask turnEndAsk) purpose() string {
 func turnEndPrompt(ask turnEndAsk) string {
 	var fields, sections []string
 	if ask.awaitingUser {
-		fields = append(fields, `"awaiting_user": true or false`)
+		fields = append(fields, `"awaiting_user": true or false`, `"input_kind": "blocked", "handoff" or null`, `"input_action": string or null`, `"waiting_on": array of short strings`, `"archive_reason": null, "user_closed", "verified_delivery" or "standalone_answer"`)
 		sections = append(sections, awaitingUserPrompt)
+		if previous := ask.previousInput; previous != nil {
+			fields = append(fields, `"previous_input_resolved": true or false`)
+			sections = append(sections, fmt.Sprintf(`
+The user has not replied since this blocker: %q (dismissed: %t).
+previous_input_resolved: true only if the answer is now known, no longer needed, or superseded by a different required decision. Progress on parallel work, silence, and dismissal do not resolve it. Otherwise return false: the original request and its dismissal state will be kept automatically. Do not repeat it as a new input_action. Report only dependencies still outstanding.`, previous.InputAction, previous.InputDismissed))
+		}
 	}
 	if ask.suggestion {
 		fields = append(fields, `"suggestion": "<text>" or null, "quick_replies": ["<reply>", ...]`)
@@ -121,8 +128,8 @@ func (cm *ConversationManager) requestAfterTurnLocked(endSeq int64) bool {
 	return true
 }
 
-// requestAfterTurn returns the model's verdict on what the conversation
-// awaits, once recorded; "" if it wasn't asked or didn't say.
+// requestAfterTurn returns the recorded verdict, including any undismissed
+// carried blocker; "" if neither applies.
 func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int64, modelID string, service llm.Service, req *llm.Request) (string, error) {
 	s := cm.server
 	var ask turnEndAsk
@@ -153,21 +160,29 @@ func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int6
 	if ask == (turnEndAsk{}) {
 		return "", nil
 	}
+	standalone := ask == (turnEndAsk{awaitingUser: true})
+	if ask.awaitingUser {
+		ask.previousInput, err = s.db.PreviousInput(ctx, cm.conversationID, endSeq)
+		if err != nil {
+			return "", fmt.Errorf("look up preceding input request: %w", err)
+		}
+	}
 	history := req.Messages
-	parse := parseAwaiting
 	registry, native := s.llmManager.(*models.Manager)
-	if native && !s.predictableOnly && ask == (turnEndAsk{awaitingUser: true}) {
+	if native && !s.predictableOnly && standalone {
 		recent, older, err := s.awaitingWork(ctx, cm.conversationID)
-		if err != nil {
-			return "", err
+		if err == nil {
+			service, err = registry.GetWorkhorseServiceNoFallback(modelID)
 		}
-		service, err = registry.GetWorkhorseServiceNoFallback(modelID)
 		if err != nil {
-			return "", err
+			if ask.previousInput == nil {
+				return "", err
+			}
+			awaiting, recordErr := cm.recordTurnEndReply(ctx, endSeq, db.TurnEndReply{WaitDetails: ask.previousInput})
+			return awaiting, errors.Join(err, recordErr)
 		}
-		req = awaitingRequest(history, recent, older)
+		req = awaitingRequest(history, recent, older, turnEndPrompt(ask))
 		req.ThinkingLevel = models.WorkhorseThinkingLevel(service)
-		parse = parseWorkhorseVerdict
 	} else {
 		req.Messages = append(history, llm.UserStringMessage(turnEndPrompt(ask)))
 	}
@@ -182,7 +197,7 @@ func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int6
 	var noVerdict error
 	for attempt := 1; ; attempt++ {
 		r, err := service.Do(ctx, req)
-		if err != nil && resp == nil {
+		if err != nil && resp == nil && ask.previousInput == nil {
 			return "", err
 		}
 		if err != nil {
@@ -195,7 +210,7 @@ func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int6
 		if !ask.awaitingUser {
 			break
 		}
-		reply.Awaiting, noVerdict = parse(r)
+		reply.Awaiting, reply.WaitDetails, noVerdict = parseAwaiting(r, ask.previousInput)
 		if noVerdict == nil || attempt == turnEndAttempts || ctx.Err() != nil {
 			break
 		}
@@ -203,48 +218,97 @@ func (cm *ConversationManager) requestAfterTurn(ctx context.Context, endSeq int6
 	if noVerdict != nil && ctx.Err() == nil {
 		cm.logger.Warn("no verdict on whether the conversation awaits the user", "error", noVerdict, "requests", len(reply.Usage))
 	}
+	if noVerdict != nil && ask.previousInput != nil {
+		// A failed judgment is not evidence that the question was answered.
+		reply.WaitDetails = ask.previousInput
+	}
 	// Record what was spent, and the verdict on this turn, even if the
 	// conversation moved on meanwhile.
-	if ask.suggestion {
+	if resp != nil && ask.suggestion {
 		text, quickReplies, err := parseNextPromptSuggestion(resp)
 		if err != nil {
 			cm.logger.Warn("unusable next prompt suggestion", "error", err)
 		}
 		reply.Suggestion = &db.NextPromptSuggestion{Text: text, QuickReplies: quickReplies}
 	}
-	marker, err := s.db.RecordTurnEndReply(context.WithoutCancel(ctx), cm.conversationID, endSeq, reply)
+	awaiting, err := cm.recordTurnEndReply(ctx, endSeq, reply)
 	if err != nil {
 		return "", err
 	}
-	s.notifySubscribers(context.WithoutCancel(ctx), cm.conversationID, *marker)
-	if ask.vocabulary {
+	if resp != nil && ask.vocabulary {
 		cm.learnDictationVocabulary(resp, dictated, req.System, history)
 	}
-	if ask.rename != nil {
+	if resp != nil && ask.rename != nil {
 		// New activity cancels ctx, and the rename with it.
 		if err := cm.autoRename(ctx, ask.rename, endSeq, resp); err != nil && ctx.Err() == nil {
 			cm.logger.Warn("unusable rename", "error", err)
 		}
 	}
-	return reply.Awaiting, nil
+	return awaiting, nil
 }
 
-// parseAwaiting returns what the conversation awaits by the awaiting_user
-// field of resp's JSON reply: db.AwaitingUser or db.AwaitingWork.
-func parseAwaiting(resp *llm.Response) (string, error) {
+func (cm *ConversationManager) recordTurnEndReply(ctx context.Context, endSeq int64, reply db.TurnEndReply) (string, error) {
+	ctx = context.WithoutCancel(ctx)
+	marker, err := cm.server.db.RecordTurnEndReply(ctx, cm.conversationID, endSeq, reply)
+	if err != nil {
+		return "", err
+	}
+	cm.server.notifySubscribers(ctx, cm.conversationID, *marker)
+	var end db.TurnEnd
+	if marker.TurnEnd != nil {
+		if err := json.Unmarshal([]byte(*marker.TurnEnd), &end); err != nil {
+			return "", fmt.Errorf("decode recorded turn end: %w", err)
+		}
+	}
+	return end.Awaiting, nil
+}
+
+// parseAwaiting returns the model's verdict and wait details. Recording the
+// verdict also takes into account the latest dismissal of any carried blocker.
+func parseAwaiting(resp *llm.Response, previous *db.WaitDetails) (string, *db.WaitDetails, error) {
 	var reply struct {
-		AwaitingUser *bool `json:"awaiting_user"`
+		AwaitingUser          *bool `json:"awaiting_user"`
+		PreviousInputResolved bool  `json:"previous_input_resolved"`
+		db.WaitDetails
 	}
 	if err := json.Unmarshal([]byte(unfence(llm.FirstText(resp))), &reply); err != nil {
-		return "", fmt.Errorf("decode %q: %w", llm.FirstText(resp), err)
+		return "", nil, fmt.Errorf("decode %q: %w", llm.FirstText(resp), err)
 	}
-	switch {
-	case reply.AwaitingUser == nil:
-		return "", fmt.Errorf("no awaiting_user in %q", llm.FirstText(resp))
-	case *reply.AwaitingUser:
-		return db.AwaitingUser, nil
+	if reply.AwaitingUser == nil {
+		return "", nil, fmt.Errorf("no awaiting_user in %q", llm.FirstText(resp))
 	}
-	return db.AwaitingWork, nil
+	awaiting := db.AwaitingWork
+	if *reply.AwaitingUser {
+		awaiting = db.AwaitingUser
+	}
+	action := strings.TrimSpace(reply.InputAction)
+	if (action == "") != (reply.InputKind == "") || (reply.InputKind != "" && reply.InputKind != "blocked" && reply.InputKind != "handoff") {
+		return "", nil, fmt.Errorf("expected input_kind and input_action together")
+	}
+	if action != "" && !*reply.AwaitingUser {
+		return "", nil, fmt.Errorf("input_action requires awaiting_user")
+	}
+	var reasons []string
+	for _, reason := range reply.WaitingOn {
+		if reason = strings.TrimSpace(reason); reason != "" {
+			reasons = append(reasons, reason)
+		}
+	}
+	if previous != nil && !reply.PreviousInputResolved {
+		// Update dependencies, not the source of the question or its dismissal.
+		previous.WaitingOn = reasons
+		return awaiting, previous, nil
+	}
+	if action == "" && len(reasons) == 0 {
+		if *reply.AwaitingUser {
+			switch reply.ArchiveReason {
+			case "user_closed", "verified_delivery", "standalone_answer":
+				return awaiting, &db.WaitDetails{ArchiveReason: reply.ArchiveReason}, nil
+			}
+		}
+		return awaiting, nil, nil
+	}
+	return awaiting, &db.WaitDetails{InputKind: reply.InputKind, InputAction: action, WaitingOn: reasons}, nil
 }
 
 // wantNextPromptSuggestion reports whether the composer would show a
