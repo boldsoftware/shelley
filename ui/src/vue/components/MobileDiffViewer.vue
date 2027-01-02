@@ -1620,7 +1620,7 @@ async function loadFileDiff(diffId: string, filePath: string, asText = false) {
 const fileSwipeOffset = ref(0);
 const fileSwipeDirection = ref<"next" | "prev" | null>(null);
 let ignoreFileJumpClickUntil = 0;
-let fileSwipe: { id: number; x: number; y: number; time: number; path: string } | null = null;
+let fileSwipe: { id: number; x: number; y: number; path: string } | null = null;
 
 function cancelFileSwipe() {
   fileSwipe = null;
@@ -1645,7 +1645,7 @@ function startFileSwipe(e: TouchEvent) {
       e.touches.length !== 1) return;
   const touch = e.touches[0];
   fileSwipe = {
-    id: touch.identifier, x: touch.clientX, y: touch.clientY, time: e.timeStamp,
+    id: touch.identifier, x: touch.clientX, y: touch.clientY,
     path: selectedFile.value,
   };
 }
@@ -1823,8 +1823,7 @@ function endFileSwipe(e: TouchEvent) {
   const dy = touch.clientY - start.y;
   if (Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy) * 1.3)
     ignoreFileJumpClickUntil = performance.now() + 500;
-  if (Math.abs(dx) < 72 || Math.abs(dx) < Math.abs(dy) * 1.5 ||
-      e.timeStamp - start.time > 800) return;
+  if (Math.abs(dx) < 72 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
 
   const order = navOrder.value;
   const index = currentFileIndex.value;
