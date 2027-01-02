@@ -119,7 +119,7 @@ func TestE2ETailFirstScrollUpRevealsPlaceholders(t *testing.T) {
 }
 
 func TestE2ETailFirstTOCJumpMountsTarget(t *testing.T) {
-	e2e(t, useful(0), tailFirstSetup+`A table-of-contents jump into unmounted history mounts the target chunk; the background sweep is off.
+	e2e(t, useful(1), tailFirstSetup+`A table-of-contents jump into unmounted history mounts the target chunk; the background sweep is off.
 1. Open the conversation.
 2. Record the counts: window.__before = {pending, mounted}. window.__before.pending must be greater than 0.
 3. Click the table of contents button (".toc-button"), then click the first TOC entry (".toc-entry") whose text contains "Turn 1:" (the first user turn, whose chunk is a placeholder).

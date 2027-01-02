@@ -1149,6 +1149,16 @@ async function handleGoto(entry: TOCEntry) {
   if (!isCurrentNavigation(navigation)) return;
   const el = findMessageElement(container, messageId);
   if (!el) return;
+  // Mounting creates the rows, but content-visibility can still leave their
+  // chunk at its estimated height. Lay out the destination for the jump.
+  const chunk = el.closest<HTMLElement>(".messages-chunk:not(.messages-chunk--live)");
+  if (chunk) {
+    chunk.style.contentVisibility = "visible";
+    // Keep it visible through one layout so the browser remembers its height.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => chunk.style.removeProperty("content-visibility")),
+    );
+  }
   el.scrollIntoView({
     behavior: entry.kind === "chapter" ? "instant" : behaviorFor(el),
     block: "start",
