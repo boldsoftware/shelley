@@ -207,10 +207,9 @@ func TestFindFilesMultiTermQuery(t *testing.T) {
 	})
 }
 
-// TestFindFilesMultiTermRanking verifies a multi-term query doesn't punish long
-// paths once per term. sahilm/fuzzy charges "unmatched characters" per call, so
-// naively summing per-term scores buries the well-separated deep path under a
-// short run-together name — exactly the file the user was aiming for.
+// TestFindFilesMultiTermRanking verifies a multi-term query ranks a
+// well-separated deep path above a short run-together name — exactly the file
+// the user was aiming for.
 func TestFindFilesMultiTermRanking(t *testing.T) {
 	t.Parallel()
 	h := NewTestHarness(t)
@@ -294,9 +293,8 @@ func TestFindFilesMultibyteHighlight(t *testing.T) {
 		t.Errorf("expected first match index to point at 'm', got indexes %v in %q", m.MatchedIndexes, m.Path)
 	}
 
-	// Multi-term queries union the per-term highlights, and a term can itself be
-	// multibyte: refineHighlights works in bytes, so this is where a term's
-	// interior byte offsets could leak through as bogus rune offsets.
+	// Multi-term queries union per-term highlights, and a term can itself be
+	// multibyte; every highlight index must remain a valid rune offset.
 	resp = findFiles(t, h, dir, "café main")
 	if len(resp.Matches) != 1 {
 		t.Fatalf("expected 1 match for the multi-term query, got %+v", resp.Matches)
